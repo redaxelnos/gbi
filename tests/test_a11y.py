@@ -82,6 +82,8 @@ def test_all_decorative_bootstrap_icons_have_aria_hidden():
         assert props.get("aria-hidden") == "true"
 
 
+def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
+    fake_ctx = type("Ctx", (), {"triggered_id": None})()
 def test_update_dashboards_returns_figures_and_live_messages():
     fake_ctx = type("Ctx", (), {"triggered": []})()
 def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
@@ -89,6 +91,9 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
+    with patch.object(gbi_app, "ctx", fake_ctx):
+        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+            "Opportunity_Score", statuses, demos, funding, None
     fig_map, fig_donut, fig_matrix, jurisdiction_options = gbi_app.update_dashboards(
         "Opportunity_Score", statuses, demos, funding
     )
@@ -248,19 +253,19 @@ def test_layout_has_single_h1_continuous_headings_and_persistent_live_regions():
 
 
 def test_update_dashboards_emits_polite_status_and_empty_alert():
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "status-filter.value"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": "status-filter"})()
     all_statuses = gbi_app.df["Status"].unique().tolist()
     all_demos = gbi_app.df["Demographic"].unique().tolist()
     all_funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         _, _, _, status_msg, alert_msg = gbi_app.update_dashboards(
             "Opportunity_Score", all_statuses, all_demos, all_funding, None, None
         )
     assert "Dashboard updated" in status_msg
     assert alert_msg == ""
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         _, _, _, empty_status, empty_alert = gbi_app.update_dashboards(
             "Opportunity_Score", [], all_demos, all_funding, None, None
         )
@@ -289,10 +294,10 @@ def test_render_vendor_chart_emits_polite_status_and_empty_alert():
 
 def test_offcanvas_drawer_uses_sequential_h2_to_h3_headings():
     valid_jurisdiction = gbi_app.df["Jurisdiction"].iloc[0]
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "gbi-map.clickData"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": "gbi-map"})()
     click_data = {"points": [{"hovertext": valid_jurisdiction}]}
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_click_data(click_data, None, False)
 
     assert is_open is True

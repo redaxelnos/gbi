@@ -29,9 +29,9 @@ gbi_app = _import_gbi_app()
 
 def test_tab1_program_selector_and_open_details_opens_offcanvas():
     jurisdiction = gbi_app.df["Jurisdiction"].iloc[0]
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "open-details-btn.n_clicks"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": "open-details-btn"})()
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_keyboard_program_details(
             open_btn_clicks=1,
             selected_rows=[],
@@ -47,11 +47,9 @@ def test_tab1_program_selector_and_open_details_opens_offcanvas():
 
 def test_tab3_datatable_row_selection_opens_offcanvas():
     records = gbi_app.df_table.to_dict("records")
-    fake_ctx = type(
-        "Ctx", (), {"triggered": [{"prop_id": "datatable-interactivity.selected_rows"}]}
-    )()
+    fake_ctx = type("Ctx", (), {"triggered_id": "datatable-interactivity"})()
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_keyboard_program_details(
             open_btn_clicks=None,
             selected_rows=[0],
@@ -70,8 +68,8 @@ def test_sync_funding_filter_from_donut_click_and_reset():
     target_category = all_categories[0]
 
     # Clicking a donut slice updates funding-filter to [target_category]
-    click_ctx = type("Ctx", (), {"triggered": [{"prop_id": "funding-donut.clickData"}]})()
-    with patch.object(dash, "callback_context", click_ctx):
+    click_ctx = type("Ctx", (), {"triggered_id": "funding-donut"})()
+    with patch.object(gbi_app, "ctx", click_ctx):
         updated = gbi_app.sync_funding_filter(
             donut_click={"points": [{"label": target_category}]},
             reset_clicks=None,
@@ -80,7 +78,7 @@ def test_sync_funding_filter_from_donut_click_and_reset():
     assert updated == [target_category]
 
     # Clicking the same slice again returns dash.no_update (prevents redundant loops)
-    with patch.object(dash, "callback_context", click_ctx):
+    with patch.object(gbi_app, "ctx", click_ctx):
         duplicate = gbi_app.sync_funding_filter(
             donut_click={"points": [{"label": target_category}]},
             reset_clicks=None,
@@ -88,6 +86,9 @@ def test_sync_funding_filter_from_donut_click_and_reset():
         )
     assert duplicate is dash.no_update
 
+    # Clicking Reset Chart Filter restores all funding categories
+    reset_ctx = type("Ctx", (), {"triggered_id": "reset-chart-btn"})()
+    with patch.object(gbi_app, "ctx", reset_ctx):
     # Clicking Reset All Filters clears funding-filter to [] (empty-as-all)
     reset_ctx = type("Ctx", (), {"triggered": [{"prop_id": "reset-chart-btn.n_clicks"}]})()
     with patch.object(dash, "callback_context", reset_ctx):

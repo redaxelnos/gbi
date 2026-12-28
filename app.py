@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from dash import Input, Output, State, dash_table, dcc, html
+from dash import Input, Output, State, ctx, dash_table, dcc, html
 
 from a11y_helpers import live_region, semantic_heading
 
@@ -3406,6 +3406,8 @@ def update_kpi_and_badge(selected_statuses, selected_demos, selected_funding, do
         Input("directory-reset-btn", "n_clicks"),
     ],
 )
+def sync_donut_selection(donut_click, selected_funding, reset_clicks):
+    triggered_prop = ctx.triggered_id
 def sync_donut_selection(donut_click, selected_funding, reset_clicks, directory_reset_clicks=None):
     ctx = dash.callback_context
     triggered_prop = ctx.triggered[0]["prop_id"].split(".")[0] if ctx.triggered else None
@@ -3459,6 +3461,24 @@ def update_kpi_and_badge(selected_statuses, selected_demos, selected_funding, do
     return kpi_children, badge_text, badge_color
 
 
+def sync_funding_filter(donut_click, reset_clicks, current_funding):
+    triggered_prop = ctx.triggered_id
+
+    if triggered_prop == "reset-chart-btn":
+        return ALL_FUNDING
+
+    if triggered_prop == "funding-donut" and isinstance(donut_click, dict):
+        points = donut_click.get("points") or []
+        if points and isinstance(points[0], dict) and points[0].get("label"):
+            label = points[0]["label"]
+            if current_funding == [label]:
+                return dash.no_update
+            return [label]
+
+    return dash.no_update
+
+
+def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_funding):
 def render_vendor_chart(
     active_tab,
     selected_statuses,
@@ -4317,11 +4337,10 @@ def display_keyboard_program_details(
     selected_program=None,
     table_data=None,
 ):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
 
-    trigger_id = ctx.triggered[0]["prop_id"].split(".")[0]
     loc_name = None
     if trigger_id == "open-details-btn" and open_btn_clicks and _is_populated(selected_program):
         loc_name = selected_program
@@ -4400,12 +4419,17 @@ def sync_active_jurisdiction(
     active_jurisdiction=None,
     selected_program=None,
 ):
+    if isinstance(active_cell, bool):
+        is_open = active_cell
+        active_cell = None
+
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
     ctx = dash.callback_context
     if not ctx.triggered:
         return active_jurisdiction
         return is_open, dash.no_update
 
-    trigger_id = ctx.triggered[0]["prop_id"].split(".")[0]
     loc_name = None
     if trigger_id == "gbi-map" and isinstance(map_click, dict):
         points = map_click.get("points") or []

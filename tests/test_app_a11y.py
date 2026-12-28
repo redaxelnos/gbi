@@ -5,7 +5,6 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import dash
 from dash import html
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -129,9 +128,9 @@ def test_heading_hierarchy_across_all_tabs_and_offcanvas():
     assert isinstance(directory_heading, html.H2)
 
     valid_jurisdiction = gbi_app.df["Jurisdiction"].iloc[0]
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "gbi-map.clickData"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": "gbi-map"})()
     click_data = {"points": [{"hovertext": valid_jurisdiction}]}
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_click_data(click_data, None, False)
 
     assert is_open is True
