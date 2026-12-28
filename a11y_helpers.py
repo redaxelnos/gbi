@@ -1,11 +1,8 @@
-"""Reusable visualization accessibility helpers for Dash applications.
+"""Reusable visualization and layout accessibility helpers for Dash applications.
 
-Implements WCAG 2.2 SC 1.1.1 (G95, G74, G92, Situation F), SC 1.4.13 (SCR39),
-and SC 4.1.2 (ARIA14, G108) patterns consistently for Dash visualizations.
-"""Dash accessibility helpers for semantic headings, lists, and ARIA live regions.
-
-Implements WCAG 2.2 SC 1.3.1 (Info and Relationships) and SC 4.1.3 (Status Messages)
-using Techniques G115, G140, G141, C22, ARIA22, and ARIA19.
+Implements WCAG 2.2 SC 1.1.1 (G95, G74, G92, Situation F), SC 1.3.1 (Info and
+Relationships), SC 1.4.13 (SCR39), SC 4.1.2 (ARIA14, G108), and SC 4.1.3 (Status
+Messages) using Techniques G115, G140, G141, C22, ARIA22, and ARIA19.
 """
 
 from __future__ import annotations

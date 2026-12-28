@@ -138,13 +138,6 @@ def test_keyboard_selector_opens_offcanvas_with_aria_hidden_icons():
     for icon in detail_icons:
         props = icon.to_plotly_json().get("props", {})
         assert props.get("aria-hidden") == "true"
-    yield node
-    children = getattr(node, "children", None)
-    if isinstance(children, (list, tuple)):
-        for child in children:
-            yield from _walk_components(child)
-    elif children is not None and not isinstance(children, (str, int, float, bool)):
-        yield from _walk_components(children)
 
 
 def _heading_levels(node):
