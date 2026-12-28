@@ -1,3 +1,4 @@
+import itertools
 import os
 import sys
 import tempfile
@@ -64,7 +65,7 @@ def _heading_level(comp):
 
 def _assert_sequential_headings(levels):
     assert levels, "Expected at least one heading"
-    for prev, curr in zip(levels, levels[1:]):
+    for prev, curr in itertools.pairwise(levels):
         assert curr <= prev + 1, f"Skipped heading level from h{prev} to h{curr} in {levels}"
 
 
