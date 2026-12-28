@@ -992,30 +992,41 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
     [Input("gbi-map", "clickData"), Input("risk-matrix", "clickData"), Input("datatable-interactivity", "active_cell")],
     [State("offcanvas-details", "is_open"), State("datatable-interactivity", "derived_viewport_data"), State("datatable-interactivity", "data")]
 )
-def display_click_data(map_click, matrix_click, active_cell, is_open, derived_viewport_data, table_data):
+def display_click_data(map_click, matrix_click, active_cell=None, is_open=False, derived_viewport_data=None, table_data=None):
+    if isinstance(active_cell, bool):
+        is_open = active_cell
+        active_cell = None
+
     ctx = dash.callback_context
     if not ctx.triggered:
         return is_open, dash.no_update
 
     trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
-    if trigger_id == 'gbi-map' and map_click:
-        loc_name = map_click['points'][0].get('hovertext')
-    elif trigger_id == 'risk-matrix' and matrix_click:
-        loc_name = matrix_click['points'][0].get('customdata')[0]
-    elif trigger_id == 'datatable-interactivity' and active_cell:
+    if trigger_id == 'gbi-map' and isinstance(map_click, dict):
+        points = map_click.get('points') or []
+        if points and isinstance(points[0], dict):
+            loc_name = points[0].get('hovertext')
+    elif trigger_id == 'risk-matrix' and isinstance(matrix_click, dict):
+        points = matrix_click.get('points') or []
+        if points and isinstance(points[0], dict):
+            customdata = points[0].get('customdata') or []
+            if customdata:
+                loc_name = customdata[0]
+    elif trigger_id == 'datatable-interactivity' and isinstance(active_cell, dict):
         rows = derived_viewport_data if derived_viewport_data is not None else table_data
         row_idx = active_cell.get('row')
-        if rows and row_idx is not None and 0 <= row_idx < len(rows):
+        if isinstance(rows, list) and isinstance(row_idx, int) and 0 <= row_idx < len(rows) and isinstance(rows[row_idx], dict):
             loc_name = rows[row_idx].get('Jurisdiction')
 
     if not loc_name:
         return is_open, dash.no_update
 
-    matching = df[df['Jurisdiction'] == loc_name]
-    if matching.empty:
+    matching_rows = df[df['Jurisdiction'] == loc_name]
+    if matching_rows.empty:
         return is_open, dash.no_update
-    loc_data = matching.iloc[0]
+
+    loc_data = matching_rows.iloc[0]
     status_color = "warning" if loc_data['Status'] == "Target Opportunity" else "success" if "Active Pilot" in loc_data['Status'] else "secondary" if "Completed" in loc_data['Status'] else "danger"
 
     content_elements = [
@@ -1124,6 +1135,10 @@ def display_click_data(map_click, matrix_click, active_cell, is_open, derived_vi
 
     return True, html.Div(content_elements)
 
+def is_debug_enabled() -> bool:
+    return os.getenv("DASH_DEBUG", "").strip().lower() in {"true", "1"}
+
+
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(debug=is_debug_enabled())
     
