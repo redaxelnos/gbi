@@ -104,21 +104,6 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
             "Opportunity_Score", statuses, demos, funding, None
         )
 
-    (
-        _fig_map,
-        fig_donut,
-        _fig_matrix,
-        map_summary,
-        map_table,
-        donut_summary,
-        donut_table,
-        matrix_summary,
-        matrix_table,
-        jurisdiction_options,
-        _status_msg,
-        _alert_msg,
-    ) = result
-
     assert fig_map is not None
     assert fig_matrix is not None
     assert fig_donut.data[0].textinfo == "percent+label"
@@ -136,11 +121,10 @@ def test_render_vendor_chart_returns_summary_and_table():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig, summary, table, _status_msg, _alert_msg = gbi_app.render_vendor_chart(
-        "tab-market", statuses, demos, funding
-    )
     fig, _ = gbi_app.render_vendor_charts("tab-market", statuses, demos, funding, None)
-    summary, table, _, _ = gbi_app.update_vendor_a11y_summary("tab-market", statuses, demos, funding, None)
+    summary, table, _, _ = gbi_app.update_vendor_a11y_summary(
+        "tab-market", statuses, demos, funding, None
+    )
     assert fig is not dash.no_update
     assert isinstance(summary, html.P)
     assert isinstance(table, dbc.Table)
@@ -241,14 +225,14 @@ def test_update_dashboards_emits_polite_status_and_empty_alert():
     all_funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     with patch.object(dash, "callback_context", fake_ctx):
-        *_, status_msg, alert_msg = gbi_app.update_dashboards(
+        _, _, _, status_msg, alert_msg = gbi_app.update_dashboards(
             "Opportunity_Score", all_statuses, all_demos, all_funding, None, None
         )
     assert "Dashboard updated" in status_msg
     assert alert_msg == ""
 
     with patch.object(dash, "callback_context", fake_ctx):
-        *_, empty_status, empty_alert = gbi_app.update_dashboards(
+        _, _, _, empty_status, empty_alert = gbi_app.update_dashboards(
             "Opportunity_Score", [], all_demos, all_funding, None, None
         )
     assert empty_status == ""
@@ -260,14 +244,14 @@ def test_render_vendor_chart_emits_polite_status_and_empty_alert():
     all_demos = gbi_app.df["Demographic"].unique().tolist()
     all_funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig, _summary, _table, status_msg, alert_msg = gbi_app.render_vendor_chart(
+    fig, status_msg, alert_msg = gbi_app.render_vendor_chart(
         "tab-market", all_statuses, all_demos, all_funding
     )
     assert fig is not dash.no_update
     assert "Vendor market share chart updated" in status_msg
     assert alert_msg == ""
 
-    _, _empty_summary, _empty_table, empty_status, empty_alert = gbi_app.render_vendor_chart(
+    _, empty_status, empty_alert = gbi_app.render_vendor_chart(
         "tab-market", [], all_demos, all_funding
     )
     assert empty_status == ""

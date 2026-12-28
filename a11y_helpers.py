@@ -3,8 +3,6 @@
 Implements WCAG 2.2 SC 1.1.1 (G95, G74, G92, Situation F), SC 1.3.1 (Info and Relationships),
 SC 1.4.13 (SCR39), SC 4.1.2 (ARIA14, G108), and SC 4.1.3 (Status Messages) patterns consistently
 for Dash visualizations using Techniques G115, G140, G141, C22, ARIA22, and ARIA19.
-Implements WCAG 2.2 SC 1.1.1 (G95, G74, G92, Situation F), SC 1.3.1 (G115, G140, G141, C22),
-SC 1.4.13 (SCR39), SC 4.1.2 (ARIA14, G108), and SC 4.1.3 (ARIA22, ARIA19).
 """
 
 from __future__ import annotations
