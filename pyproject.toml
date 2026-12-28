@@ -1,0 +1,13 @@
+[project]
+name = "gbi"
+version = "0.1.0"
+description = "Guaranteed Basic Income Dash application"
+requires-python = ">=3.11"
+dependencies = [
+    "dash",
+    "dash-bootstrap-components",
+    "gunicorn",
+    "numpy",
+    "pandas",
+    "plotly",
+]
