@@ -125,7 +125,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
     badges = [
         dbc.Badge(
             [
-                html.I(className="bi bi-patch-check-fill me-1"),
+                html.I(className="bi bi-patch-check-fill me-1", **{"aria-hidden": "true"}),
                 f"Data Verified: {latest_date}",
             ],
             id="freshness-badge",
@@ -139,7 +139,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
         badges.append(
             dbc.Badge(
                 [
-                    html.I(className="bi bi-exclamation-triangle-fill me-1"),
+                    html.I(className="bi bi-exclamation-triangle-fill me-1", **{"aria-hidden": "true"}),
                     f"{stale_count} of {total_count} Records Stale (>{threshold}d)",
                 ],
                 id="staleness-badge",
@@ -151,7 +151,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
         badges.append(
             dbc.Badge(
                 [
-                    html.I(className="bi bi-clock-history me-1"),
+                    html.I(className="bi bi-clock-history me-1", **{"aria-hidden": "true"}),
                     f"All {total_count} Records Current (≤{threshold}d)",
                 ],
                 id="staleness-badge",
@@ -192,13 +192,24 @@ TABLE_COLUMNS = [
 
 df_table = df[TABLE_COLUMNS].copy()
 
+ACCESSIBLE_CHART_PALETTE = [
+    "#005a9c",
+    "#c43e00",
+    "#007256",
+    "#6b3fa0",
+    "#8a5a00",
+    "#a61c5c",
+    "#2c3e50",
+    "#4f6d1a",
+]
+
 PARTNER_LAYER_CONFIG = {
     'Intake_Partner': {
         'title': 'Verified Market Share: Guaranteed Income Intake Providers',
         'partner_label': 'Intake Partner',
         'header': 'Verified Intake Market Share',
         'subtitle': 'Analyzing verified technology platforms managing municipal guaranteed income pilot intake.',
-        'color_sequence': px.colors.qualitative.Plotly,
+        'color_sequence': ACCESSIBLE_CHART_PALETTE,
         'icon': 'bi bi-cpu me-2',
     },
     'Disbursement_Partner': {
@@ -206,7 +217,7 @@ PARTNER_LAYER_CONFIG = {
         'partner_label': 'Disbursement Partner',
         'header': 'Verified Disbursement Partner Share',
         'subtitle': 'Comparing verified fintech and disbursement partners executing direct cash transfers.',
-        'color_sequence': px.colors.qualitative.Set2,
+        'color_sequence': ACCESSIBLE_CHART_PALETTE,
         'icon': 'bi bi-credit-card-2-front me-2',
     },
 }
@@ -327,7 +338,7 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
         title=title,
         labels={column: partner_label, 'Program Count': 'Number of Verified Pilots'},
         color=column,
-        color_discrete_sequence=color_sequence or px.colors.qualitative.Plotly,
+        color_discrete_sequence=color_sequence or ACCESSIBLE_CHART_PALETTE,
     )
     fig.update_layout(
         showlegend=False,
@@ -372,7 +383,7 @@ def build_kpi_cards(filtered_df):
                 dbc.CardBody([
                     html.Div([
                         html.Span(title, className="text-muted small fw-semibold text-uppercase"),
-                        html.I(className=f"bi {icon} text-{accent} fs-5"),
+                        html.I(className=f"bi {icon} text-{accent} fs-5", **{"aria-hidden": "true"}),
                     ], className="d-flex justify-content-between align-items-center mb-1"),
                     html.Div(value, className=f"h4 fw-bold text-{accent} mb-0"),
                     html.Div(subtitle, className="text-muted small"),
@@ -447,14 +458,14 @@ def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None
 
     content_elements.append(
         html.Div([
-            html.P([html.I(className="bi bi-calendar-event me-2 text-primary"), html.B("Active Timeline: "), loc_data['Timeline']], className="mb-1"),
-            html.P([html.I(className="bi bi-people-fill me-2 text-primary"), html.B("Cohort Size: "), f"{int(loc_data['Cohort_Size']):,}" if pd.notna(loc_data['Cohort_Size']) else "N/A"], className="mb-1"),
-            html.P([html.I(className="bi bi-cash-coin me-2 text-success"), html.B("Monthly Disbursement: "), f"{disb_text}{numeric_range_label}"], className="mb-0"),
+            html.P([html.I(className="bi bi-calendar-event me-2 text-primary", **{"aria-hidden": "true"}), html.B("Active Timeline: "), loc_data['Timeline']], className="mb-1"),
+            html.P([html.I(className="bi bi-people-fill me-2 text-primary", **{"aria-hidden": "true"}), html.B("Cohort Size: "), f"{int(loc_data['Cohort_Size']):,}" if pd.notna(loc_data['Cohort_Size']) else "N/A"], className="mb-1"),
+            html.P([html.I(className="bi bi-cash-coin me-2 text-success", **{"aria-hidden": "true"}), html.B("Monthly Disbursement: "), f"{disb_text}{numeric_range_label}"], className="mb-0"),
         ], className="small text-muted mb-3 bg-light p-2 rounded border")
     )
 
     provenance_children = [
-        semantic_heading([html.I(className="bi bi-shield-check me-2"), "Verified Provenance & Evaluation"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
+        semantic_heading([html.I(className="bi bi-shield-check me-2", **{"aria-hidden": "true"}), "Verified Provenance & Evaluation"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
         html.P([
             html.B("Last Verified: "),
             verified_date or "Unknown",
@@ -495,7 +506,7 @@ def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None
 
     content_elements.append(
         html.Div([
-            semantic_heading([html.I(className="bi bi-server me-2"), "Administration & Tech Stack"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
+            semantic_heading([html.I(className="bi bi-server me-2", **{"aria-hidden": "true"}), "Administration & Tech Stack"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
             html.P([html.B("Intake Partner: "), loc_data['Intake_Partner']], className="small text-primary mb-1"),
             html.P([html.B("Disbursement Partner: "), loc_data['Disbursement_Partner']], className="small text-success mb-2"),
             html.P(loc_data['Vendor_Rationale'], className="small text-muted mb-0 bg-white p-2 rounded border"),
@@ -504,7 +515,7 @@ def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None
 
     content_elements.append(
         html.Div([
-            semantic_heading([html.I(className="bi bi-wallet2 me-2"), "Funding Source & Mechanism"], level=3, visual_level=6, class_name="fw-bold text-dark mb-1"),
+            semantic_heading([html.I(className="bi bi-wallet2 me-2", **{"aria-hidden": "true"}), "Funding Source & Mechanism"], level=3, visual_level=6, class_name="fw-bold text-dark mb-1"),
             html.P(f"Category: {loc_data.get('Funding_Category', 'N/A')}", className="small fw-bold text-primary mb-1"),
             html.P(loc_data.get('Funding_Detail', 'Detailed funding data verified.'), className="small text-muted mb-0 bg-white p-2 rounded border"),
         ], className="bg-light p-3 rounded border mb-3")
@@ -525,7 +536,7 @@ def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None
     dynamic_opp_math = f"Viability ({loc_data.get('Viability_Score', 0)} × 0.6) + Need ({loc_data.get('Need_Index', 0)} × 0.4) = {loc_data.get('Opportunity_Score', 0)}"
     content_elements.extend([
         html.Div([
-            semantic_heading([html.I(className="bi bi-calculator me-2"), f"Opportunity Score: {loc_data.get('Opportunity_Score', 0)}/100"], level=3, visual_level=6, class_name="fw-bold text-primary mb-1"),
+            semantic_heading([html.I(className="bi bi-calculator me-2", **{"aria-hidden": "true"}), f"Opportunity Score: {loc_data.get('Opportunity_Score', 0)}/100"], level=3, visual_level=6, class_name="fw-bold text-primary mb-1"),
             html.P(html.I(dynamic_opp_math), className="small fw-bold text-dark mb-0 bg-white p-2 rounded border"),
         ], className="bg-light p-3 rounded border mb-3"),
     ])
@@ -556,15 +567,15 @@ def build_offcanvas_content(loc_data):
 
     content_elements.append(
         html.Div([
-            html.P([html.I(className="bi bi-calendar-event me-2 text-primary"), html.B("Active Timeline: "), timeline], className="mb-1"),
-            html.P([html.I(className="bi bi-people-fill me-2 text-primary"), html.B("Cohort Size: "), cohort_display], className="mb-1"),
-            html.P([html.I(className="bi bi-cash-coin me-2 text-success"), html.B("Monthly Disbursement: "), str(disbursement_monthly)], className="mb-0"),
+            html.P([html.I(className="bi bi-calendar-event me-2 text-primary", **{"aria-hidden": "true"}), html.B("Active Timeline: "), timeline], className="mb-1"),
+            html.P([html.I(className="bi bi-people-fill me-2 text-primary", **{"aria-hidden": "true"}), html.B("Cohort Size: "), cohort_display], className="mb-1"),
+            html.P([html.I(className="bi bi-cash-coin me-2 text-success", **{"aria-hidden": "true"}), html.B("Monthly Disbursement: "), str(disbursement_monthly)], className="mb-0"),
         ], className="small text-muted mb-3 bg-light p-2 rounded border")
     )
 
     content_elements.append(
         html.Div([
-            semantic_heading([html.I(className="bi bi-server me-2"), "Administration & Tech Stack"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
+            semantic_heading([html.I(className="bi bi-server me-2", **{"aria-hidden": "true"}), "Administration & Tech Stack"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
             html.P([html.B("Intake Partner: "), loc_data.get('Intake_Partner', 'N/A')], className="small text-primary mb-1"),
             html.P([html.B("Disbursement Partner: "), loc_data.get('Disbursement_Partner', 'N/A')], className="small text-success mb-2"),
             html.P(loc_data.get('Vendor_Rationale', 'N/A'), className="small text-muted mb-0 bg-white p-2 rounded border"),
@@ -573,7 +584,7 @@ def build_offcanvas_content(loc_data):
 
     content_elements.append(
         html.Div([
-            semantic_heading([html.I(className="bi bi-wallet2 me-2"), "Funding Source & Mechanism"], level=3, visual_level=6, class_name="fw-bold text-dark mb-1"),
+            semantic_heading([html.I(className="bi bi-wallet2 me-2", **{"aria-hidden": "true"}), "Funding Source & Mechanism"], level=3, visual_level=6, class_name="fw-bold text-dark mb-1"),
             html.P(f"Category: {loc_data.get('Funding_Category', 'N/A')}", className="small fw-bold text-primary mb-1"),
             html.P(loc_data.get('Funding_Detail', 'Detailed funding data verified.'), className="small text-muted mb-0 bg-white p-2 rounded border"),
         ], className="bg-light p-3 rounded border mb-3")
@@ -584,7 +595,7 @@ def build_offcanvas_content(loc_data):
     if _is_populated(deployment_playbook):
         content_elements.append(
             html.Div([
-                semantic_heading([html.I(className="bi bi-compass me-2 text-warning"), "Deployment Playbook"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
+                semantic_heading([html.I(className="bi bi-compass me-2 text-warning", **{"aria-hidden": "true"}), "Deployment Playbook"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
                 html.P(str(deployment_playbook).strip(), className="small text-dark mb-0 bg-white p-2 rounded border border-warning-subtle"),
             ], className="bg-light p-3 rounded border mb-3")
         )
@@ -599,7 +610,7 @@ def build_offcanvas_content(loc_data):
 
     if has_eff_score or has_eval_summary or has_safe_link:
         eval_children = [
-            semantic_heading([html.I(className="bi bi-award me-2 text-success"), "Impact & Evaluation Outcomes"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
+            semantic_heading([html.I(className="bi bi-award me-2 text-success", **{"aria-hidden": "true"}), "Impact & Evaluation Outcomes"], level=3, visual_level=6, class_name="fw-bold text-dark mb-2"),
         ]
         if has_eff_score:
             eval_children.append(
@@ -618,7 +629,7 @@ def build_offcanvas_content(loc_data):
         if has_safe_link:
             eval_children.append(
                 html.A(
-                    [html.I(className="bi bi-box-arrow-up-right me-1"), "View Official Evaluation Report"],
+                    [html.I(className="bi bi-box-arrow-up-right me-1", **{"aria-hidden": "true"}), "View Official Evaluation Report"],
                     href=str(eval_link).strip(),
                     target="_blank",
                     rel="noopener noreferrer",
@@ -637,7 +648,7 @@ def build_offcanvas_content(loc_data):
     dynamic_opp_math = f"Viability ({loc_data.get('Viability_Score', 0)} × 0.6) + Need ({loc_data.get('Need_Index', 0)} × 0.4) = {loc_data.get('Opportunity_Score', 0)}"
 
     score_breakdown_children = [
-        semantic_heading([html.I(className="bi bi-calculator me-2"), "Score Calculations & Formulas"], level=3, visual_level=6, class_name="fw-bold text-primary mb-2"),
+        semantic_heading([html.I(className="bi bi-calculator me-2", **{"aria-hidden": "true"}), "Score Calculations & Formulas"], level=3, visual_level=6, class_name="fw-bold text-primary mb-2"),
         html.P([html.B(f"Structural Need ({loc_data.get('Need_Index', 0)}/100): "), html.Span(str(need_math) if _is_populated(need_math) else "N/A")], className="small text-dark mb-2 bg-white p-2 rounded border"),
         html.P([html.B(f"Launch Viability ({loc_data.get('Viability_Score', 0)}/100): "), html.Span(str(viability_math) if _is_populated(viability_math) else "N/A")], className="small text-dark mb-2 bg-white p-2 rounded border"),
         html.P([html.B(f"Opportunity Score ({loc_data.get('Opportunity_Score', 0)}/100): "), html.I(dynamic_opp_math)], className="small fw-bold text-dark mb-0 bg-white p-2 rounded border"),
@@ -672,9 +683,32 @@ def build_offcanvas_content(loc_data):
 # ---------------------------------------------------------
 app = dash.Dash(__name__, external_stylesheets=[dbc.themes.FLATLY, dbc.icons.BOOTSTRAP])
 app.title = "GBI Strategic Evaluation Engine"
+app.index_string = """<!DOCTYPE html>
+<html lang="en">
+    <head>
+        {%metas%}
+        <title>{%title%}</title>
+        {%favicon%}
+        {%css%}
+    </head>
+    <body>
+        {%app_entry%}
+        <footer>
+            {%config%}
+            {%scripts%}
+            {%renderer%}
+        </footer>
+    </body>
+</html>"""
 server = app.server
 
 app.layout = dbc.Container([
+    html.A(
+        "Skip to main content",
+        href="#main-content",
+        className="visually-hidden-focusable btn btn-primary position-absolute top-0 start-0 m-2",
+        style={"zIndex": 2000},
+    ),
     dcc.Store(id='donut-funding-store', data=None),
     dcc.Store(
         id='shared-filter-store',
@@ -687,22 +721,24 @@ app.layout = dbc.Container([
     ),
 
     # GLOBAL HEADER
-    dbc.Row([
-        dbc.Col([
-            semantic_heading(
-                [html.I(className="bi bi-bank me-2 text-primary"), "GBI: Strategic Partnership & Evaluation Engine"],
-                level=1,
-                visual_level=2,
-                class_name="mt-4 fw-bold text-dark",
-            ),
-            html.P(
-                "National directory tracking verified municipal partnerships, software market share, and compliance frameworks.",
-                className="lead text-muted mb-3",
-            ),
-        ], md=8),
-        dbc.Col([
-            build_freshness_badges(freshness_summary),
-        ], md=4, className="d-flex justify-content-md-end align-items-start"),
+    html.Header([
+        dbc.Row([
+            dbc.Col([
+                semantic_heading(
+                    [html.I(className="bi bi-bank me-2 text-primary", **{"aria-hidden": "true"}), "GBI: Strategic Partnership & Evaluation Engine"],
+                    level=1,
+                    visual_level=2,
+                    class_name="mt-4 fw-bold text-dark",
+                ),
+                html.P(
+                    "National directory tracking verified municipal partnerships, software market share, and compliance frameworks.",
+                    className="lead text-muted mb-3",
+                ),
+            ], md=8),
+            dbc.Col([
+                build_freshness_badges(freshness_summary),
+            ], md=4, className="d-flex justify-content-md-end align-items-start"),
+        ]),
     ]),
 
     # PERSISTENT ACCESSIBLE LIVE REGIONS
@@ -714,95 +750,137 @@ app.layout = dbc.Container([
     # GLOBAL DYNAMIC KPI SUMMARY STRIP
     dbc.Row(id='kpi-summary-strip', children=build_kpi_cards(df), className="mb-3"),
 
-    # DASHBOARD TABS
-    dbc.Tabs([
+    # DASHBOARD TABS NAVIGATION
+    html.Nav(
+        dbc.Tabs([
+            dbc.Tab(label="Strategic Forecast Matrix", tab_id="tab-1"),
+            dbc.Tab(label="Software & Platform Landscape", tab_id="tab-market"),
+            dbc.Tab(label="National GBI/UBI Directory", tab_id="tab-2"),
+        ], id="tabs", active_tab="tab-1", className="mt-2"),
+        **{"aria-label": "Dashboard sections"},
+    ),
 
+    # MAIN CONTENT LANDMARK WITH TAB PANELS
+    html.Main([
         # ---------------------------------------------------------
         # TAB 1: GEOGRAPHIC & STRATEGIC MATRIX
         # ---------------------------------------------------------
-        dbc.Tab(label="Strategic Forecast Matrix", tab_id="tab-1", children=[
+        html.Div(id="tab-1-panel", style={"display": "block"}, children=[
             dbc.Row([
                 # Left Control Panel
                 dbc.Col([
-                    dbc.Card([
-                        dbc.CardHeader(
-                            semantic_heading(
-                                [html.I(className="bi bi-funnel me-2"), "Evaluation Filters"],
-                                level=2,
-                                visual_level=6,
-                                class_name="fw-bold text-white mb-0",
+                    html.Aside(
+                        dbc.Card([
+                            dbc.CardHeader(
+                                semantic_heading(
+                                    [html.I(className="bi bi-funnel me-2", **{"aria-hidden": "true"}), "Evaluation Filters"],
+                                    level=2,
+                                    visual_level=6,
+                                    class_name="fw-bold text-white mb-0",
+                                ),
+                                className="bg-dark text-white",
                             ),
-                            className="bg-dark text-white",
-                        ),
-                        dbc.CardBody([
-                            html.Div([
-                                dbc.Badge(
-                                    f"All {TOTAL_PROGRAMS} / {TOTAL_PROGRAMS} programs · No active filters",
-                                    id='active-filter-badge',
-                                    color="secondary",
-                                    className="w-100 py-2 text-wrap fw-normal",
-                                )
-                            ], className="mb-3"),
+                            dbc.CardBody([
+                                html.Div([
+                                    dbc.Badge(
+                                        f"All {TOTAL_PROGRAMS} / {TOTAL_PROGRAMS} programs · No active filters",
+                                        id='active-filter-badge',
+                                        color="secondary",
+                                        className="w-100 py-2 text-wrap fw-normal",
+                                    )
+                                ], className="mb-3"),
 
-                            html.Label("1. Forecast Overlay:", className="fw-bold mb-2 text-dark"),
-                            dcc.Dropdown(
-                                id='metric-toggle',
-                                options=[
-                                    {'label': ' Gap Analysis (Structural Need Index)', 'value': 'Need_Index'},
-                                    {'label': ' Launch Viability (Risk Score)', 'value': 'Viability_Score'},
-                                    {'label': ' Proactive Pipeline (Opportunity Score)', 'value': 'Opportunity_Score'},
-                                    {'label': ' Program Scale (Cohort Size Area)', 'value': 'Cohort_Size'}
-                                ],
-                                value=DEFAULT_METRIC, clearable=False, className="mb-3"
-                            ),
+                                html.Label("1. Forecast Overlay:", id="metric-toggle-label", htmlFor="metric-toggle", className="fw-bold mb-2 text-dark"),
+                                dcc.Dropdown(
+                                    id='metric-toggle',
+                                    options=[
+                                        {'label': ' Gap Analysis (Structural Need Index)', 'value': 'Need_Index'},
+                                        {'label': ' Launch Viability (Risk Score)', 'value': 'Viability_Score'},
+                                        {'label': ' Proactive Pipeline (Opportunity Score)', 'value': 'Opportunity_Score'},
+                                        {'label': ' Program Scale (Cohort Size Area)', 'value': 'Cohort_Size'}
+                                    ],
+                                    value=DEFAULT_METRIC, clearable=False, className="mb-3"
+                                ),
 
-                            html.Label("2. Project Status:", className="fw-bold mb-2 text-dark"),
-                            dcc.Checklist(
-                                id='status-filter',
-                                options=[{'label': f" {s}", 'value': s} for s in ALL_STATUSES],
-                                value=ALL_STATUSES,
-                                labelStyle={'display': 'block', 'marginBottom': '5px', 'color': '#2c3e50'},
-                                inputStyle={'marginRight': '8px'}, className="mb-3"
-                            ),
+                                html.Fieldset([
+                                    html.Legend("2. Project Status:", id="status-filter-legend", className="fw-bold mb-2 text-dark fs-6"),
+                                    dcc.Checklist(
+                                        id='status-filter',
+                                        options=[{'label': f" {s}", 'value': s} for s in ALL_STATUSES],
+                                        value=ALL_STATUSES,
+                                        labelStyle={'display': 'block', 'marginBottom': '5px', 'color': '#2c3e50'},
+                                        inputStyle={'marginRight': '8px'}, className="mb-2"
+                                    ),
+                                ], className="border-0 p-0 mb-3"),
 
-                            html.Label("3. Target Demographic:", className="fw-bold mb-2 text-dark"),
-                            dcc.Dropdown(
-                                id='demo-filter',
-                                options=[{'label': d, 'value': d} for d in ALL_DEMOS],
-                                value=ALL_DEMOS,
-                                multi=True, className="mb-3"
-                            ),
+                                html.Label("3. Target Demographic:", id="demo-filter-label", htmlFor="demo-filter", className="fw-bold mb-2 text-dark"),
+                                dcc.Dropdown(
+                                    id='demo-filter',
+                                    options=[{'label': d, 'value': d} for d in ALL_DEMOS],
+                                    value=ALL_DEMOS,
+                                    multi=True, className="mb-3"
+                                ),
 
-                            html.Label("4. Funding Mechanism:", className="fw-bold mb-2 text-dark"),
-                            dcc.Dropdown(
-                                id='funding-filter',
-                                options=[{'label': f, 'value': f} for f in ALL_FUNDING],
-                                value=ALL_FUNDING,
-                                multi=True, className="mb-2"
-                            ),
-                            dbc.Button("Reset Chart Filter", id='reset-chart-btn', color="outline-primary", size="sm", className="w-100 mb-2"),
-                        ], className="bg-light")
-                    ], className="shadow-sm border-0 rounded h-100 mt-4"),
+                                html.Label("4. Funding Mechanism:", id="funding-filter-label", htmlFor="funding-filter", className="fw-bold mb-2 text-dark"),
+                                dcc.Dropdown(
+                                    id='funding-filter',
+                                    options=[{'label': f, 'value': f} for f in ALL_FUNDING],
+                                    value=ALL_FUNDING,
+                                    multi=True, className="mb-2"
+                                ),
+                                dbc.Button("Reset Chart Filter", id='reset-chart-btn', color="outline-primary", size="sm", className="w-100 mb-3"),
+
+                                html.Hr(className="my-2"),
+                                html.Label("Inspect Program Details (Keyboard):", id="program-selector-label", htmlFor="program-selector", className="fw-bold mb-1 text-dark small"),
+                                dcc.Dropdown(
+                                    id='program-selector',
+                                    options=[{'label': j, 'value': j} for j in sorted(df['Jurisdiction'].unique())],
+                                    placeholder="Select a jurisdiction...",
+                                    className="mb-2",
+                                ),
+                                dbc.Button("Open Program Details", id='open-details-btn', color="primary", size="sm", className="w-100"),
+                            ], className="bg-light")
+                        ], className="shadow-sm border-0 rounded h-100 mt-4"),
+                        **{"aria-label": "Evaluation Filters"},
+                    ),
                 ], md=3),
 
                 # Right Multi-Chart Layout
                 dbc.Col([
                     # Map
                     dbc.Card([
-                        dbc.CardBody([dcc.Graph(id='gbi-map', style={'height': '48vh'})], className="p-0")
+                        dbc.CardBody([
+                            html.Div(
+                                [dcc.Graph(id='gbi-map', style={'height': '48vh', 'minHeight': '360px'})],
+                                role="region",
+                                **{"aria-label": "Geographic map of guaranteed income programs"},
+                            )
+                        ], className="p-0")
                     ], className="shadow-sm border-0 rounded overflow-hidden mt-4 mb-4"),
 
                     # Comparative Analytics
                     dbc.Row([
                         dbc.Col([
                             dbc.Card([
-                                dbc.CardBody([dcc.Graph(id='funding-donut', style={'height': '32vh'})], className="p-1")
+                                dbc.CardBody([
+                                    html.Div(
+                                        [dcc.Graph(id='funding-donut', style={'height': '32vh', 'minHeight': '300px'})],
+                                        role="region",
+                                        **{"aria-label": "Funding distribution donut chart"},
+                                    )
+                                ], className="p-1")
                             ], className="shadow-sm border-0 rounded")
                         ], md=4),
 
                         dbc.Col([
                             dbc.Card([
-                                dbc.CardBody([dcc.Graph(id='risk-matrix', style={'height': '36vh'})], className="p-1")
+                                dbc.CardBody([
+                                    html.Div(
+                                        [dcc.Graph(id='risk-matrix', style={'height': '36vh', 'minHeight': '320px'})],
+                                        role="region",
+                                        **{"aria-label": "Strategic evaluation need versus viability scatter chart"},
+                                    )
+                                ], className="p-1")
                             ], className="shadow-sm border-0 rounded")
                         ], md=8),
                     ])
@@ -813,13 +891,13 @@ app.layout = dbc.Container([
         # ---------------------------------------------------------
         # TAB 2: VENDOR MARKET SHARE
         # ---------------------------------------------------------
-        dbc.Tab(label="Software & Platform Landscape", tab_id="tab-market", children=[
+        html.Div(id="tab-market-panel", style={"display": "none"}, children=[
             dbc.Row([
                 dbc.Col([
                     dbc.Card([
                         dbc.CardHeader(
                             semantic_heading(
-                                [html.I(className="bi bi-cpu me-2"), "Verified Intake Market Share"],
+                                [html.I(className="bi bi-cpu me-2", **{"aria-hidden": "true"}), "Verified Intake Market Share"],
                                 id="vendor-chart-header",
                                 level=2,
                                 visual_level=6,
@@ -851,7 +929,11 @@ app.layout = dbc.Container([
                                     ),
                                 ], className="d-flex align-items-center flex-wrap gap-1"),
                             ], className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"),
-                            dcc.Graph(id='vendor-bar-chart', style={'height': '55vh', 'minHeight': '360px'})
+                            html.Div(
+                                [dcc.Graph(id='vendor-bar-chart', style={'height': '55vh', 'minHeight': '360px'})],
+                                role="region",
+                                **{"aria-label": "Verified partner market share bar chart"},
+                            ),
                         ])
                     ], className="shadow-sm border-0 rounded mt-4 mb-4"),
                 ], md=8),
@@ -859,7 +941,7 @@ app.layout = dbc.Container([
                     dbc.Card([
                         dbc.CardHeader(
                             semantic_heading(
-                                [html.I(className="bi bi-journal-text me-2"), "Procurement Strategy: Why Methodologies Are Chosen"],
+                                [html.I(className="bi bi-journal-text me-2", **{"aria-hidden": "true"}), "Procurement Strategy: Why Methodologies Are Chosen"],
                                 level=2,
                                 visual_level=6,
                                 class_name="fw-bold text-white mb-0",
@@ -895,12 +977,17 @@ app.layout = dbc.Container([
         # ---------------------------------------------------------
         # TAB 3: EXHAUSTIVE DIRECTORY (Data Table)
         # ---------------------------------------------------------
-        dbc.Tab(label="National GBI/UBI Directory", tab_id="tab-2", children=[
+        html.Div(id="tab-2-panel", style={"display": "none"}, children=[
             dbc.Row([
                 dbc.Col([
                     dbc.Card([
                         dbc.CardBody([
-                            semantic_heading(html.B("Complete Verified National Pilot Database"), level=2, visual_level=5),
+                            semantic_heading(
+                                html.B("Complete Verified National Pilot Database"),
+                                id="directory-table-heading",
+                                level=2,
+                                visual_level=5,
+                            ),
                             html.P("Search, sort, and export comprehensive program parameters, timelines, and administrators. Click any row to inspect full program intelligence.", className="text-muted small mb-3"),
                             html.Div([
                                 dbc.Badge(
@@ -910,7 +997,7 @@ app.layout = dbc.Container([
                                     className="py-2 px-3 fw-normal text-wrap",
                                 ),
                                 dbc.Button(
-                                    [html.I(className="bi bi-arrow-counterclockwise me-1"), "Reset All Filters"],
+                                    [html.I(className="bi bi-arrow-counterclockwise me-1", **{"aria-hidden": "true"}), "Reset All Filters"],
                                     id='directory-reset-btn',
                                     color="outline-primary",
                                     size="sm",
@@ -932,6 +1019,7 @@ app.layout = dbc.Container([
                                     {"name": "Cohort Size", "id": "Cohort_Size", "type": "numeric"},
                                 ],
                                 data=build_table_records(df),
+                                row_selectable="single",
                                 filter_action="native",
                                 sort_action="native",
                                 sort_mode="multi",
@@ -968,7 +1056,7 @@ app.layout = dbc.Container([
                 ])
             ])
         ]),
-    ], id="tabs", active_tab="tab-1", className="mt-2"),
+    ], id="main-content", tabIndex="-1"),
 
     # Offcanvas Side Panel
     dbc.Offcanvas(
@@ -984,6 +1072,19 @@ app.layout = dbc.Container([
 # ---------------------------------------------------------
 # 3. Callbacks & Interactivity
 # ---------------------------------------------------------
+
+@app.callback(
+    [Output("tab-1-panel", "style"),
+     Output("tab-market-panel", "style"),
+     Output("tab-2-panel", "style")],
+    [Input("tabs", "active_tab")],
+)
+def toggle_tab_panels(active_tab):
+    return (
+        {"display": "block"} if active_tab == "tab-1" else {"display": "none"},
+        {"display": "block"} if active_tab == "tab-market" else {"display": "none"},
+        {"display": "block"} if active_tab == "tab-2" else {"display": "none"},
+    )
 
 @app.callback(
     [Output('metric-toggle', 'value'),
@@ -1080,10 +1181,11 @@ def render_vendor_chart(
         color_sequence=cfg['color_sequence'],
     )
     if valid_df.empty:
+        empty_noun = "intake providers" if layer == 'Intake_Partner' else f"{cfg['partner_label'].lower()}s"
         return (
             fig,
             "",
-            f"No verified {cfg['partner_label'].lower()}s match the current filters.",
+            f"No verified {empty_noun} match the current filters.",
         )
 
     provider_count = valid_df[layer].nunique()
@@ -1107,7 +1209,7 @@ def render_vendor_chart(
 def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
     layer = partner_layer if partner_layer in PARTNER_LAYER_CONFIG else 'Intake_Partner'
     cfg = PARTNER_LAYER_CONFIG[layer]
-    header = [html.I(className=cfg['icon']), cfg['header']]
+    header = [html.I(className=cfg['icon'], **{"aria-hidden": "true"}), cfg['header']]
     subtitle = cfg['subtitle']
 
     state = filter_state or {}
@@ -1171,6 +1273,74 @@ def sync_directory_from_filter_store(filter_state):
     return records, page, badge_text, badge_color
 
 
+def sync_funding_filter(donut_click, reset_clicks, current_funding):
+    ctx = dash.callback_context
+    triggered = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    if triggered == 'reset-chart-btn' and reset_clicks:
+        return ALL_FUNDING
+    if triggered == 'funding-donut' and isinstance(donut_click, dict):
+        points = donut_click.get('points') or []
+        if points and isinstance(points[0], dict) and points[0].get('label'):
+            label = points[0]['label']
+            if current_funding == [label]:
+                return dash.no_update
+            return [label]
+    return dash.no_update
+
+
+def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
+    """Build accessible text summaries and companion tables for Tab 1 charts."""
+    metric = selected_metric or DEFAULT_METRIC
+    metric_label = METRIC_LEGEND_LABELS.get(metric, metric)
+    count = len(filtered_df)
+    map_summary = html.P(
+        f"Map showing {count} guaranteed income programs colored by {metric_label}."
+    )
+    map_table = dbc.Table.from_dataframe(
+        filtered_df[['Jurisdiction', 'Status', metric]].head(10),
+        striped=True,
+        bordered=True,
+        hover=True,
+        size="sm",
+    )
+
+    funding_counts = filtered_df.groupby('Funding_Category').size().reset_index(name='Programs')
+    donut_summary = html.P(
+        f"Funding distribution across {len(funding_counts)} funding categories covering {count} programs."
+    )
+    donut_table = dbc.Table.from_dataframe(
+        funding_counts, striped=True, bordered=True, hover=True, size="sm"
+    )
+
+    matrix_summary = html.P(
+        f"Strategic evaluation scatter plot comparing Structural Need and Launch Viability for {count} programs."
+    )
+    matrix_table = dbc.Table.from_dataframe(
+        filtered_df[['Jurisdiction', 'Status', 'Need_Index', 'Viability_Score', 'Cohort_Size']].head(10),
+        striped=True,
+        bordered=True,
+        hover=True,
+        size="sm",
+    )
+    return map_summary, map_table, donut_summary, donut_table, matrix_summary, matrix_table
+
+
+def build_vendor_a11y_summary(filtered_df, partner_column='Intake_Partner'):
+    """Build accessible text summary and companion table for Tab 2 partner chart."""
+    layer = partner_column if partner_column in PARTNER_LAYER_CONFIG else 'Intake_Partner'
+    cfg = PARTNER_LAYER_CONFIG[layer]
+    valid_df = filtered_df[
+        filtered_df[layer].notna() &
+        (~filtered_df[layer].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {''}))
+    ]
+    counts = valid_df.groupby(layer).size().reset_index(name='Programs')
+    summary = html.P(
+        f"{cfg['partner_label']} share across {len(valid_df)} verified pilots and {len(counts)} providers."
+    )
+    table = dbc.Table.from_dataframe(counts, striped=True, bordered=True, hover=True, size="sm")
+    return summary, table
+
+
 @app.callback(
     [Output('gbi-map', 'figure'),
      Output('funding-donut', 'figure'),
@@ -1189,18 +1359,22 @@ def update_dashboards(
     selected_statuses,
     selected_demos,
     selected_funding,
-    donut_funding=None,
+    donut_funding=_UNSET,
     reset_clicks=_UNSET,
 ):
+    return_program_options = donut_funding is _UNSET and reset_clicks is _UNSET
     include_live_status = reset_clicks is not _UNSET
     selected_metric = selected_metric or DEFAULT_METRIC
-    effective_donut = donut_funding
-    if isinstance(donut_funding, dict):
-        points = donut_funding.get('points') or []
+    effective_donut = None if donut_funding is _UNSET else donut_funding
+    if isinstance(effective_donut, dict):
+        points = effective_donut.get('points') or []
         effective_donut = points[0].get('label') if points and isinstance(points[0], dict) else None
 
     filtered_df = filter_dataframe(selected_statuses, selected_demos, selected_funding, effective_donut)
     current_label = METRIC_LEGEND_LABELS.get(selected_metric, 'Value')
+    program_options = [
+        {'label': j, 'value': j} for j in sorted(filtered_df['Jurisdiction'].unique())
+    ]
 
     if filtered_df.empty:
         fig_map = build_empty_figure("Geographic Program Distribution")
@@ -1214,6 +1388,8 @@ def update_dashboards(
                 "",
                 "No programs match the current filter selection. Strategic evaluation charts are empty.",
             )
+        if return_program_options:
+            return fig_map, fig_donut, fig_matrix, program_options
         return fig_map, fig_donut, fig_matrix
 
     hover_metric_label = METRIC_HOVER_LABELS.get(selected_metric, current_label)
@@ -1256,30 +1432,37 @@ def update_dashboards(
         hovertemplate=map_hovertemplate,
     )
     fig_map.update_layout(
-        margin={"r": 0, "t": 0, "l": 0, "b": 0}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)'
+        autosize=True,
+        margin={"r": 0, "t": 0, "l": 0, "b": 0},
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
     )
 
     # 2. Donut Chart
     fig_donut = px.pie(
         filtered_df, names='Funding_Category', hole=0.6,
-        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=px.colors.qualitative.Pastel
+        title="Funding Distribution (Click slice to filter)",
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE,
     )
     fig_donut.update_traces(
         hovertemplate="<b>Funding Source:</b> %{label}<br><b>Programs:</b> %{value}<br><b>Share:</b> %{percent}<extra></extra>",
-        textinfo='none'
+        textinfo='percent+label',
+        marker=dict(line=dict(color='#ffffff', width=2)),
     )
     fig_donut.update_layout(
-        margin={"r": 10, "t": 40, "l": 10, "b": 100},
-        paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
-        legend=dict(orientation="h", yanchor="top", y=-0.1, xanchor="center", x=0.5)
+        autosize=True,
+        margin={"r": 10, "t": 40, "l": 10, "b": 40},
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
+        legend=dict(orientation="h", yanchor="top", y=-0.1, xanchor="center", x=0.5),
     )
 
     # 3. Risk Matrix
     status_color_map = {
-        'Active Pilot': '#005A9C',
-        'Target Opportunity': '#B84000',
+        'Active Pilot': '#005a9c',
+        'Target Opportunity': '#c43e00',
         'Completed': '#007256',
-        'Banned / Blocked': '#6A3D9A',
+        'Banned / Blocked': '#6b3fa0',
     }
     status_symbol_map = {
         'Active Pilot': 'circle',
@@ -1301,10 +1484,12 @@ def update_dashboards(
     )
     fig_matrix.update_layout(
         autosize=True,
-        margin={"r": 20, "t": 40, "l": 20, "b": 80}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
+        margin={"r": 20, "t": 40, "l": 20, "b": 50},
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         xaxis=dict(automargin=True),
         yaxis=dict(automargin=True),
-        legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5)
+        legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5),
     )
 
     if include_live_status:
@@ -1314,7 +1499,94 @@ def update_dashboards(
         )
         return fig_map, fig_donut, fig_matrix, status_msg, ""
 
+    if return_program_options:
+        return fig_map, fig_donut, fig_matrix, program_options
+
     return fig_map, fig_donut, fig_matrix
+
+
+@app.callback(
+    Output('program-selector', 'options'),
+    [Input('shared-filter-store', 'data')],
+)
+def sync_program_selector_options(filter_state):
+    state = filter_state or {}
+    filtered_df = filter_dataframe(
+        state.get('statuses', ALL_STATUSES),
+        state.get('demos', ALL_DEMOS),
+        state.get('funding', ALL_FUNDING),
+        state.get('donut_funding'),
+    )
+    return [{'label': j, 'value': j} for j in sorted(filtered_df['Jurisdiction'].unique())]
+
+
+def display_selected_jurisdiction(selected_jurisdiction, is_open):
+    if not _is_populated(selected_jurisdiction):
+        return is_open, dash.no_update
+    matching_rows = df[df['Jurisdiction'] == selected_jurisdiction]
+    if matching_rows.empty:
+        return is_open, dash.no_update
+    return True, build_offcanvas_content(matching_rows.iloc[0])
+
+
+@app.callback(
+    [Output("offcanvas-details", "is_open", allow_duplicate=True),
+     Output("offcanvas-content", "children", allow_duplicate=True)],
+    [Input("open-details-btn", "n_clicks"),
+     Input("datatable-interactivity", "selected_rows")],
+    [State("offcanvas-details", "is_open"),
+     State("program-selector", "value"),
+     State("datatable-interactivity", "derived_virtual_data"),
+     State("datatable-interactivity", "data")],
+    prevent_initial_call=True,
+)
+def _keyboard_program_details_callback(
+    open_btn_clicks,
+    selected_rows,
+    is_open,
+    selected_program,
+    derived_virtual_data,
+    table_data,
+):
+    rows = derived_virtual_data if isinstance(derived_virtual_data, list) else table_data
+    return display_keyboard_program_details(
+        open_btn_clicks=open_btn_clicks,
+        selected_rows=selected_rows,
+        open_table_btn_clicks=None,
+        is_open=is_open,
+        selected_program=selected_program,
+        table_data=rows,
+    )
+
+
+def display_keyboard_program_details(
+    open_btn_clicks=None,
+    selected_rows=None,
+    open_table_btn_clicks=None,
+    is_open=False,
+    selected_program=None,
+    table_data=None,
+):
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return is_open, dash.no_update
+
+    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
+    loc_name = None
+    if trigger_id == 'open-details-btn' and open_btn_clicks and _is_populated(selected_program):
+        loc_name = selected_program
+    elif trigger_id in ('datatable-interactivity', 'open-table-details-btn') and selected_rows:
+        row_idx = selected_rows[0]
+        if isinstance(table_data, list) and isinstance(row_idx, int) and 0 <= row_idx < len(table_data):
+            loc_name = table_data[row_idx].get('Jurisdiction')
+
+    if not loc_name:
+        return is_open, dash.no_update
+
+    matching_rows = df[df['Jurisdiction'] == loc_name]
+    if matching_rows.empty:
+        return is_open, dash.no_update
+    return True, build_offcanvas_content(matching_rows.iloc[0])
 
 
 @app.callback(

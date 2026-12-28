@@ -79,29 +79,24 @@ def test_all_decorative_bootstrap_icons_have_aria_hidden():
 
 
 def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
-    fake_ctx = type("Ctx", (), {"triggered": []})()
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    with patch.object(dash, "callback_context", fake_ctx):
-        result = gbi_app.update_dashboards(
-            "Opportunity_Score", statuses, demos, funding, None, None
-        )
-
+    fig_map, fig_donut, fig_matrix, jurisdiction_options = gbi_app.update_dashboards(
+        "Opportunity_Score", statuses, demos, funding
+    )
     (
-        fig_map,
-        fig_donut,
-        fig_matrix,
         map_summary,
         map_table,
         donut_summary,
         donut_table,
         matrix_summary,
         matrix_table,
-        jurisdiction_options,
-    ) = result
+    ) = gbi_app.build_dashboard_a11y_summaries(gbi_app.df, "Opportunity_Score")
 
+    assert fig_map is not None
+    assert fig_matrix is not None
     assert fig_donut.data[0].textinfo == "percent+label"
     assert isinstance(map_summary, html.P)
     assert isinstance(donut_summary, html.P)
@@ -117,7 +112,8 @@ def test_render_vendor_chart_returns_summary_and_table():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig, summary, table = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    fig, _, _ = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    summary, table = gbi_app.build_vendor_a11y_summary(gbi_app.df, "Intake_Partner")
     assert fig is not dash.no_update
     assert isinstance(summary, html.P)
     assert isinstance(table, dbc.Table)
