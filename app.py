@@ -635,12 +635,13 @@ def build_empty_figure(title, message="No programs match the current filters.<br
         align="center",
     )
     fig.update_layout(
+        autosize=True,
         title=title,
         xaxis=dict(visible=False),
         yaxis=dict(visible=False),
         paper_bgcolor='rgba(0,0,0,0)',
         plot_bgcolor='rgba(0,0,0,0)',
-        margin={"r": 20, "t": 50, "l": 20, "b": 20},
+        margin={"r": 20, "t": 44, "l": 20, "b": 20},
     )
     return fig
 
@@ -670,8 +671,11 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
         color_discrete_sequence=color_sequence or px.colors.qualitative.Plotly,
     )
     fig.update_layout(
+        autosize=True,
         showlegend=False,
-        margin={"r": 20, "t": 50, "l": 20, "b": 20},
+        margin={"r": 20, "t": 44, "l": 20, "b": 20},
+        xaxis=dict(automargin=True),
+        yaxis=dict(automargin=True),
         paper_bgcolor='rgba(0,0,0,0)',
         plot_bgcolor='rgba(0,0,0,0)',
     )
@@ -985,17 +989,15 @@ app.layout = dbc.Container([
                     dbc.Card([
                         dbc.CardHeader([html.I(className="bi bi-cpu me-2"), "Verified Intake Market Share"], className="fw-bold bg-dark text-white"),
                         dbc.CardBody([
-                            html.P("Analyzing verified technology platforms managing municipal guaranteed income pilots.", className="text-muted small mb-2"),
-                            dcc.Graph(id='vendor-bar-chart', style={'height': '50vh', 'minHeight': '360px'})
                             html.P("Analyzing verified technology platforms managing municipal guaranteed income pilot intake.", className="text-muted small mb-2"),
-                            dcc.Graph(id='vendor-bar-chart', style={'height': '44vh'})
+                            dcc.Graph(id='vendor-bar-chart', style={'height': '44vh', 'minHeight': '360px'})
                         ])
                     ], className="shadow-sm border-0 rounded mt-4 mb-4"),
                     dbc.Card([
                         dbc.CardHeader([html.I(className="bi bi-credit-card-2-front me-2"), "Verified Disbursement Partner Share"], className="fw-bold bg-dark text-white"),
                         dbc.CardBody([
                             html.P("Comparing verified fintech and disbursement partners executing direct cash transfers.", className="text-muted small mb-2"),
-                            dcc.Graph(id='disbursement-bar-chart', style={'height': '44vh'})
+                            dcc.Graph(id='disbursement-bar-chart', style={'height': '44vh', 'minHeight': '360px'})
                         ])
                     ], className="shadow-sm border-0 rounded mb-4"),
                 ], md=8),
@@ -1098,36 +1100,6 @@ app.layout = dbc.Container([
     [Input('reset-chart-btn', 'n_clicks')],
     prevent_initial_call=True,
 )
-def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_funding):
-    if active_tab == 'tab-market':
-        filtered_df = df[
-            (df['Status'].isin(selected_statuses)) &
-            (df['Demographic'].isin(selected_demos)) &
-            (df['Funding_Category'].isin(selected_funding)) &
-            (df['Intake_Partner'] != 'Unknown') &
-            (df['Intake_Partner'] != 'Pending RFP')
-        ]
-        
-        vendor_counts = filtered_df.groupby('Intake_Partner').size().reset_index(name='Program Count')
-        vendor_counts = vendor_counts.sort_values(by='Program Count', ascending=True)
-        
-        fig = px.bar(
-            vendor_counts, x='Program Count', y='Intake_Partner', orientation='h',
-            title='Verified Market Share: Guaranteed Income Intake Providers',
-            labels={'Intake_Partner': 'Intake Partner', 'Program Count': 'Number of Verified Pilots'},
-            color='Intake_Partner', color_discrete_sequence=px.colors.qualitative.Plotly
-        )
-        fig.update_layout(
-            autosize=True,
-            showlegend=False,
-            margin={"r": 20, "t": 44, "l": 20, "b": 20},
-            xaxis=dict(automargin=True),
-            yaxis=dict(automargin=True),
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)',
-        )
-        return fig
-    return dash.no_update
 def reset_all_filters(reset_clicks):
     if not reset_clicks:
         return (dash.no_update,) * 5
@@ -1209,7 +1181,6 @@ def update_directory_table(selected_statuses, selected_demos, selected_funding, 
     filtered_df = filter_dataframe(selected_statuses, selected_demos, selected_funding, donut_funding)
     return build_table_records(filtered_df), 0
 
-
 @app.callback(
     [Output('gbi-map', 'figure'),
      Output('funding-donut', 'figure'),
@@ -1288,8 +1259,7 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
     )
     fig_donut.update_layout(
         autosize=True,
-        margin={"r": 10, "t": 36, "l": 10, "b": 40}, 
-        margin={"r": 10, "t": 40, "l": 10, "b": 100},
+        margin={"r": 10, "t": 36, "l": 10, "b": 40},
         paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
         legend=dict(orientation="h", yanchor="top", y=-0.05, xanchor="center", x=0.5)
     )

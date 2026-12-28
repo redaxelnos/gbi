@@ -2,9 +2,6 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
-
-import dash
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -55,6 +52,7 @@ def test_graphs_have_minimum_pixel_heights():
         "funding-donut": "300px",
         "risk-matrix": "320px",
         "vendor-bar-chart": "360px",
+        "disbursement-bar-chart": "360px",
     }
     for graph_id, expected_min_height in expected_min_heights.items():
         graph = _find_component_by_id(gbi_app.app.layout, graph_id)
@@ -67,12 +65,10 @@ def test_dashboard_figures_use_autosize_and_trimmed_margins():
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
-    fake_ctx = type("Ctx", (), {"triggered": []})()
 
-    with patch.object(dash, "callback_context", fake_ctx):
-        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-            "Opportunity_Score", statuses, demos, funding, None, None
-        )
+    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+        "Opportunity_Score", statuses, demos, funding, None
+    )
 
     assert fig_map.layout.autosize is True
     assert fig_donut.layout.autosize is True
@@ -91,8 +87,11 @@ def test_vendor_bar_chart_uses_autosize_and_automargin():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    fig_intake, fig_disbursement = gbi_app.render_vendor_charts(
+        "tab-market", statuses, demos, funding, None
+    )
 
-    assert fig.layout.autosize is True
-    assert fig.layout.xaxis.automargin is True
-    assert fig.layout.yaxis.automargin is True
+    for fig in (fig_intake, fig_disbursement):
+        assert fig.layout.autosize is True
+        assert fig.layout.xaxis.automargin is True
+        assert fig.layout.yaxis.automargin is True
