@@ -84,9 +84,22 @@ def test_all_decorative_bootstrap_icons_have_aria_hidden():
 
 def test_update_dashboards_returns_figures_and_live_messages():
     fake_ctx = type("Ctx", (), {"triggered": []})()
+def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
+
+    fig_map, fig_donut, fig_matrix, jurisdiction_options = gbi_app.update_dashboards(
+        "Opportunity_Score", statuses, demos, funding
+    )
+    (
+        map_summary,
+        map_table,
+        donut_summary,
+        donut_table,
+        matrix_summary,
+        matrix_table,
+    ) = gbi_app.build_dashboard_a11y_summaries(gbi_app.df, "Opportunity_Score")
 
     with patch.object(dash, "callback_context", fake_ctx):
         fig_map, fig_donut, fig_matrix, status_msg, alert_msg = gbi_app.update_dashboards(
@@ -109,6 +122,8 @@ def test_update_dashboards_returns_figures_and_live_messages():
     assert len(fig_matrix.data) >= 1
     assert "Dashboard updated" in status_msg
     assert alert_msg == ""
+    assert fig_map is not None
+    assert fig_matrix is not None
     assert fig_donut.data[0].textinfo == "percent+label"
     assert isinstance(map_summary, html.P)
     assert isinstance(donut_summary, html.P)
@@ -131,6 +146,8 @@ def test_render_vendor_chart_returns_figure_and_status():
     summary, table, disb_summary, disb_table = gbi_app.update_vendor_a11y_summary(
         "tab-market", statuses, demos, funding, None
     )
+    fig, _, _ = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    summary, table = gbi_app.build_vendor_a11y_summary(gbi_app.df, "Intake_Partner")
     assert fig is not dash.no_update
     assert fig_intake is not dash.no_update
     assert fig_disb is not dash.no_update
