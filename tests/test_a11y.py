@@ -83,10 +83,21 @@ def test_all_decorative_bootstrap_icons_have_aria_hidden():
 
 
 def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
-    fake_ctx = type("Ctx", (), {"triggered": []})()
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
+
+    fig_map, fig_donut, fig_matrix, jurisdiction_options = gbi_app.update_dashboards(
+        "Opportunity_Score", statuses, demos, funding
+    )
+    (
+        map_summary,
+        map_table,
+        donut_summary,
+        donut_table,
+        matrix_summary,
+        matrix_table,
+    ) = gbi_app.build_dashboard_a11y_summaries(gbi_app.df, "Opportunity_Score")
 
     with patch.object(dash, "callback_context", fake_ctx):
         fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
@@ -120,10 +131,8 @@ def test_render_vendor_chart_returns_summary_and_table():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig, _ = gbi_app.render_vendor_charts("tab-market", statuses, demos, funding, None)
-    summary, table, _, _ = gbi_app.update_vendor_a11y_summary(
-        "tab-market", statuses, demos, funding, None
-    )
+    fig, _, _ = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    summary, table = gbi_app.build_vendor_a11y_summary(gbi_app.df, "Intake_Partner")
     assert fig is not dash.no_update
     assert isinstance(summary, html.P)
     assert isinstance(table, dbc.Table)

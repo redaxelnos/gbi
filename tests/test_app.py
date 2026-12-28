@@ -1,4 +1,5 @@
 import json
+import math
 from contextvars import copy_context
 
 import pandas as pd
@@ -411,3 +412,158 @@ def test_kpi_strip_and_active_filter_badge_values():
     assert f"{gbi_app.df['Opportunity_Score'].mean():.1f} / 100" in kpi_text
     assert f"{gbi_app.df['Effectiveness_Score'].dropna().mean():.1f} / 100" in kpi_text
     assert "across 20 evaluated pilots" in kpi_text
+
+
+def test_shared_filter_store_and_directory_filter_badge_and_reset():
+    assert _find_component_by_id(gbi_app.app.layout, "shared-filter-store") is not None
+    assert _find_component_by_id(gbi_app.app.layout, "directory-filter-badge") is not None
+    assert _find_component_by_id(gbi_app.app.layout, "directory-reset-btn") is not None
+
+    state = gbi_app.sync_shared_filter_state(
+        ["Active Pilot"], ["Maternal Health"], gbi_app.ALL_FUNDING, None
+    )
+    assert state == {
+        "statuses": ["Active Pilot"],
+        "demos": ["Maternal Health"],
+        "funding": gbi_app.ALL_FUNDING,
+        "donut_funding": None,
+    }
+
+    records, page, badge_text, badge_color = gbi_app.sync_directory_from_filter_store(state)
+    assert page == 0
+    assert len(records) > 0
+    assert all(
+        r["Status"] == "Active Pilot" and r["Demographic"] == "Maternal Health" for r in records
+    )
+    assert "2 active filters" in badge_text
+    assert badge_color == "primary"
+
+    # Reset via directory reset button
+    metric, statuses, demos, funding, click_data = gbi_app.reset_all_filters(None, 1)
+    assert metric == gbi_app.DEFAULT_METRIC
+    assert statuses == gbi_app.ALL_STATUSES
+    assert demos == gbi_app.ALL_DEMOS
+    assert funding == gbi_app.ALL_FUNDING
+    assert click_data is None
+
+
+def test_datatable_includes_timeline_and_effectiveness_score_without_nan():
+    table = _find_component_by_id(gbi_app.app.layout, "datatable-interactivity")
+    assert table is not None
+    props = table["props"]
+    col_ids = [c["id"] for c in props["columns"]]
+    for expected_col in (
+        "Timeline",
+        "Disbursement_Monthly",
+        "Opportunity_Score",
+        "Effectiveness_Score",
+    ):
+        assert expected_col in col_ids
+    assert props["export_format"] == "csv"
+    assert props["style_table"]["overflowX"] == "auto"
+
+    for record in props["data"]:
+        for key, val in record.items():
+            if isinstance(val, float):
+                assert not math.isnan(val), f"Found NaN in column {key}"
+            assert str(val) != "nan" and str(val) != "NaN"
+
+
+def test_display_click_data_resolves_from_derived_virtual_data_after_sort_and_filter():
+    sorted_records = gbi_app.build_table_records(
+        gbi_app.df.sort_values("Jurisdiction", ascending=False)
+    )
+    # Page 1 (second page) with page_size=2, row=1 -> index 3 in derived_virtual_data
+    expected_jurisdiction = sorted_records[3]["Jurisdiction"]
+
+    is_open, content = _run_with_triggered(
+        "datatable-interactivity.active_cell",
+        gbi_app.display_click_data,
+        None,
+        None,
+        {"row": 1, "column": 0},  # intentionally omit row_id to test derived_virtual_data
+        False,
+        sorted_records,
+        None,
+        1,
+        2,
+    )
+    assert is_open is True
+    assert expected_jurisdiction in _extract_text(content)
+
+
+def test_offcanvas_specific_jurisdictions_and_collapsed_methodology_accordion():
+    # Completed program: Stockton, CA (SEED)
+    stockton_row = gbi_app.df[gbi_app.df["Jurisdiction"] == "Stockton, CA (SEED)"].iloc[0]
+    stockton_content = gbi_app.build_offcanvas_content(stockton_row)
+    stockton_text = _extract_text(stockton_content)
+
+    assert str(stockton_row["Disbursement_Monthly"]) in stockton_text
+    assert str(stockton_row["Need_Math"]) in stockton_text
+    assert str(stockton_row["Viability_Math"]) in stockton_text
+    assert (
+        f"Effectiveness Score: {gbi_app._format_score(stockton_row['Effectiveness_Score'])}/100"
+        in stockton_text
+    )
+    assert str(stockton_row["Eval_Summary"]) in stockton_text
+    assert "Deployment Playbook" not in stockton_text
+    stockton_anchors = _find_anchors(stockton_content)
+    assert len(stockton_anchors) == 1
+    assert stockton_anchors[0]["href"] == str(stockton_row["Eval_Link"]).strip()
+
+    # Collapsed methodology accordion
+    accordion = _find_component_by_id(stockton_content, "methodology-accordion")
+    assert accordion is not None
+    assert accordion["props"]["start_collapsed"] is True
+    assert "Methodology & Framework Rationale" in _extract_text(accordion)
+
+    # Active pilot: King County, WA (GRIT)
+    king_row = gbi_app.df[gbi_app.df["Jurisdiction"] == "King County, WA (GRIT)"].iloc[0]
+    king_content = gbi_app.build_offcanvas_content(king_row)
+    king_text = _extract_text(king_content)
+
+    assert "Deployment Playbook" in king_text
+    assert str(king_row["Deployment_Playbook"]) in king_text
+    assert "Impact & Evaluation Outcomes" not in king_text
+    assert _find_anchors(king_content) == []
+
+
+def test_tab2_partner_layer_selector_switches_intake_and_disbursement():
+    selector = _find_component_by_id(gbi_app.app.layout, "partner-layer-selector")
+    assert selector is not None
+    option_values = [opt["value"] for opt in selector["props"]["options"]]
+    assert option_values == ["Intake_Partner", "Disbursement_Partner"]
+
+    arpa_filter_state = {
+        "statuses": gbi_app.ALL_STATUSES,
+        "demos": gbi_app.ALL_DEMOS,
+        "funding": ["Public ARPA"],
+        "donut_funding": None,
+    }
+
+    fig_intake, header_in, subtitle_in, _status_in, alert_in = (
+        gbi_app._render_vendor_chart_callback("tab-market", "Intake_Partner", arpa_filter_state)
+    )
+    assert "Intake" in fig_intake.layout.title.text
+    assert fig_intake.layout.yaxis.title.text == "Intake Partner"
+    assert "Intake" in _extract_text(header_in)
+    assert alert_in == ""
+    intake_partners = {y for trace in fig_intake.data for y in trace.y}
+    assert "Unknown" not in intake_partners
+    assert "Pending RFP" not in intake_partners
+    assert len(intake_partners) > 0
+
+    fig_disb, header_disb, subtitle_disb, _status_disb, alert_disb = (
+        gbi_app._render_vendor_chart_callback(
+            "tab-market", "Disbursement_Partner", arpa_filter_state
+        )
+    )
+    assert "Disbursement" in fig_disb.layout.title.text
+    assert fig_disb.layout.yaxis.title.text == "Disbursement Partner"
+    assert "Disbursement" in _extract_text(header_disb)
+    assert subtitle_disb != subtitle_in
+    assert alert_disb == ""
+    disb_partners = {y for trace in fig_disb.data for y in trace.y}
+    assert "Unknown" not in disb_partners
+    assert "Pending RFP" not in disb_partners
+    assert len(disb_partners) > 0
