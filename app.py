@@ -8,6 +8,18 @@ import numpy as np
 
 CSV_FILENAME = 'gbi_master_database.csv'
 
+# Colorblind-safe (Okabe-Ito / Tol inspired) palette with >= 5.20:1 contrast on #ffffff
+ACCESSIBLE_CHART_PALETTE = [
+    '#005a9c',
+    '#c43e00',
+    '#007256',
+    '#6b3fa0',
+    '#8a5a00',
+    '#a61c5c',
+    '#2c3e50',
+    '#4f6d1a',
+]
+
 # ---------------------------------------------------------
 # 1. 100% Fact-Checked & Verified Master Directory
 # ---------------------------------------------------------
@@ -751,7 +763,7 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
             vendor_counts, x='Program Count', y='Intake_Partner', orientation='h',
             title='Verified Market Share: Guaranteed Income Intake Providers',
             labels={'Intake_Partner': 'Intake Partner', 'Program Count': 'Number of Verified Pilots'},
-            color='Intake_Partner', color_discrete_sequence=px.colors.qualitative.Plotly
+            color='Intake_Partner', color_discrete_sequence=ACCESSIBLE_CHART_PALETTE
         )
         fig.update_layout(showlegend=False, margin={"r": 20, "t": 50, "l": 20, "b": 20}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
         return fig
@@ -826,11 +838,12 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
     # 2. Donut Chart
     fig_donut = px.pie(
         filtered_df, names='Funding_Category', hole=0.6, 
-        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=px.colors.qualitative.Pastel
+        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=ACCESSIBLE_CHART_PALETTE
     )
     fig_donut.update_traces(
         hovertemplate="<b>Funding Source:</b> %{label}<br><b>Programs:</b> %{value}<br><b>Share:</b> %{percent}<extra></extra>",
-        textinfo='none'
+        textinfo='none',
+        marker=dict(line=dict(color='#ffffff', width=2))
     )
     fig_donut.update_layout(
         margin={"r": 10, "t": 40, "l": 10, "b": 100}, 
@@ -845,7 +858,7 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
             filtered_df, x='Need_Index', y='Viability_Score', color='Status', size='Bubble_Size', hover_name='Jurisdiction',
             custom_data=['Jurisdiction'], title="Strategic Evaluation: Need vs. Pilot Viability",
             labels={'Need_Index': 'Structural Need (0-100)', 'Viability_Score': 'Launch Viability (0-100)'},
-            color_discrete_sequence=px.colors.qualitative.Plotly
+            color_discrete_sequence=ACCESSIBLE_CHART_PALETTE
         )
         fig_matrix.update_traces(hovertemplate="<b>%{customdata[0]}</b><br>Structural Need: %{x}<br>Launch Viability: %{y}<br>Cohort Size: %{marker.size}<extra></extra>")
     else:

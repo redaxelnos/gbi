@@ -1,0 +1,36 @@
+/* WCAG 2.2 Level AA contrast overrides for Bootswatch Flatly (Bootstrap 5) */
+:root,
+[data-bs-theme="light"] {
+  --bs-dark: #2c3e50;
+  --bs-dark-rgb: 44, 62, 80;
+
+  --bs-secondary: #495057;
+  --bs-secondary-rgb: 73, 80, 87;
+  --bs-secondary-color: #495057;
+  --bs-secondary-color-rgb: 73, 80, 87;
+
+  --bs-success: #0f6b58;
+  --bs-success-rgb: 15, 107, 88;
+  --bs-link-color: #0f6b58;
+  --bs-link-color-rgb: 15, 107, 88;
+  --bs-link-hover-color: #0b5143;
+  --bs-link-hover-color-rgb: 11, 81, 67;
+
+  --bs-info: #155a8a;
+  --bs-info-rgb: 21, 90, 138;
+
+  --bs-warning: #8a5300;
+  --bs-warning-rgb: 138, 83, 0;
+
+  --bs-danger: #b02a20;
+  --bs-danger-rgb: 176, 42, 32;
+
+  --bs-border-color: #767676;
+}
+
+.nav-tabs {
+  --bs-nav-tabs-link-active-color: var(--bs-link-color);
+  --bs-nav-tabs-border-color: var(--bs-border-color);
+  --bs-nav-tabs-link-active-border-color: var(--bs-border-color) var(--bs-border-color) transparent;
+  --bs-nav-tabs-link-hover-border-color: var(--bs-border-color) var(--bs-border-color) transparent;
+}
