@@ -1,31 +1,57 @@
-name: Validate Data and Tests
+name: Validate GBI Dataset
 
 on:
   pull_request:
+    branches: [main]
   push:
-    branches:
-      - main
+    branches: [main]
+  schedule:
+    # Weekly Monday at 09:00 UTC for external link reachability and freshness checks
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  validate-and-test:
+  validate-schema:
+    name: Schema, Arithmetic & Unit Tests
     runs-on: ubuntu-latest
-
     steps:
-      - name: Check out repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: '3.12'
 
-      - name: Validate structured data and verify CSV is up to date
+      - name: Validate structured JSON source and verify CSV is up to date
         run: python scripts/build_csv.py --check
 
-      - name: Install runtime and test dependencies
+      - name: Validate CSV schema, math, disbursements, and URL paths
+        run: python scripts/validate_data.py
+
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest requests
 
-      - name: Run test suite
+      - name: Run unit tests
         run: pytest -v
+
+  check-links-and-freshness:
+    name: Weekly Link Reachability & Freshness Audit
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check external URL reachability and verification freshness
+        run: python scripts/validate_data.py --check-links --check-freshness --retries 3 --timeout 15 --max-stale-days 180

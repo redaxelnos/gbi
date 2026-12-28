@@ -421,11 +421,6 @@ def compute_opportunity_score(viability_score: int, need_index: int) -> float:
 
 def render_csv(programs: list[dict[str, Any]]) -> str:
     """Deterministically render validated program records to CSV text."""
-    sorted_programs = sorted(
-        programs,
-        key=lambda r: (r["Jurisdiction"].lower(), r["Jurisdiction"]),
-    )
-
     buffer = io.StringIO()
     writer = csv.DictWriter(
         buffer,
@@ -435,7 +430,7 @@ def render_csv(programs: list[dict[str, Any]]) -> str:
     )
     writer.writeheader()
 
-    for record in sorted_programs:
+    for record in programs:
         row: dict[str, Any] = {}
         for col in CSV_COLUMNS:
             if col == "Opportunity_Score":
