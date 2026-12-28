@@ -26,13 +26,16 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+      - name: Validate structured JSON source and verify CSV is up to date
+        run: python scripts/build_csv.py --check
 
       - name: Validate CSV schema, math, disbursements, and URL paths
         run: python scripts/validate_data.py
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest requests
 
       - name: Run unit tests
         run: pytest -v

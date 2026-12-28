@@ -26,6 +26,18 @@ STALE_THRESHOLD_DAYS = 180
 DEFAULT_METRIC = "Opportunity_Score"
 _UNSET = object()
 
+# Colorblind-safe (Okabe-Ito / Tol inspired) palette with >= 5.20:1 contrast on #ffffff
+ACCESSIBLE_CHART_PALETTE = [
+    "#005a9c",
+    "#c43e00",
+    "#007256",
+    "#6b3fa0",
+    "#8a5a00",
+    "#a61c5c",
+    "#2c3e50",
+    "#4f6d1a",
+]
+
 REQUIRED_COLUMNS = (
     "Jurisdiction",
     "Lat",
@@ -288,10 +300,11 @@ def build_empty_figure(
         align="center",
     )
     fig.update_layout(
+        autosize=True,
         title=title,
         xaxis=dict(visible=False),
         yaxis=dict(visible=False),
-        margin={"r": 20, "t": 45, "l": 20, "b": 20},
+        margin={"r": 20, "t": 36, "l": 20, "b": 20},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
     )
@@ -326,11 +339,14 @@ def build_partner_bar_chart(
         title=title,
         labels={column: partner_label, "Program Count": "Number of Verified Pilots"},
         color=column,
-        color_discrete_sequence=color_sequence or px.colors.qualitative.Plotly,
+        color_discrete_sequence=color_sequence or ACCESSIBLE_CHART_PALETTE,
     )
     fig.update_layout(
+        autosize=True,
         showlegend=False,
-        margin={"r": 20, "t": 50, "l": 20, "b": 20},
+        margin={"r": 20, "t": 44, "l": 20, "b": 20},
+        xaxis=dict(automargin=True),
+        yaxis=dict(automargin=True),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
     )
@@ -850,6 +866,11 @@ server = app.server
 
 app.layout = dbc.Container(
     [
+        html.A(
+            "Skip to main content",
+            href="#main-content",
+            className="visually-hidden-focusable",
+        ),
         dcc.Store(id="selected-donut-funding", data=None),
         # Persistent ARIA live regions for screen reader status & alert announcements
         live_region("dashboard-status-live", politeness="polite"),
@@ -857,207 +878,238 @@ app.layout = dbc.Container(
         live_region("vendor-status-live", politeness="polite"),
         live_region("vendor-alert-live", politeness="assertive"),
         # GLOBAL HEADER
-        dbc.Row(
+        html.Header(
             [
-                dbc.Col(
+                dbc.Row(
                     [
-                        semantic_heading(
+                        dbc.Col(
                             [
-                                decorative_icon("bi bi-bank me-2 text-primary"),
-                                "GBI: Strategic Partnership & Evaluation Engine",
+                                semantic_heading(
+                                    [
+                                        decorative_icon("bi bi-bank me-2 text-primary"),
+                                        "GBI: Strategic Partnership & Evaluation Engine",
+                                    ],
+                                    level=1,
+                                    visual_level=2,
+                                    class_name="mt-4 fw-bold text-dark",
+                                ),
+                                html.P(
+                                    "National directory tracking verified municipal partnerships, software market share, and compliance frameworks.",
+                                    className="lead text-muted mb-2",
+                                ),
                             ],
-                            level=1,
-                            visual_level=2,
-                            class_name="mt-4 fw-bold text-dark",
+                            md=8,
                         ),
-                        html.P(
-                            "National directory tracking verified municipal partnerships, software market share, and compliance frameworks.",
-                            className="lead text-muted mb-2",
-                        ),
-                    ],
-                    md=8,
-                ),
-                dbc.Col(
-                    [
-                        build_freshness_badges(freshness_summary),
-                        html.Div(
-                            dbc.Badge(
-                                "No active filters",
-                                id="active-filter-badge",
-                                color="secondary",
-                                className="px-3 py-2",
-                            ),
-                            className="mt-1",
+                        dbc.Col(
+                            [
+                                build_freshness_badges(freshness_summary),
+                                html.Div(
+                                    dbc.Badge(
+                                        "No active filters",
+                                        id="active-filter-badge",
+                                        color="secondary",
+                                        className="px-3 py-2",
+                                    ),
+                                    className="mt-1",
+                                ),
+                            ],
+                            md=4,
+                            className="d-flex flex-column align-items-md-end align-items-start",
                         ),
                     ],
-                    md=4,
-                    className="d-flex flex-column align-items-md-end align-items-start",
+                    className="align-items-center",
                 ),
-            ],
-            className="align-items-center",
+            ]
         ),
         # KPI SUMMARY STRIP
         html.Div(id="kpi-strip", children=build_kpi_cards(df)),
-        # DASHBOARD TABS
-        dbc.Tabs(
+        # DASHBOARD TABS NAVIGATION
+        html.Nav(
+            dbc.Tabs(
+                [
+                    dbc.Tab(label="Strategic Forecast Matrix", tab_id="tab-1"),
+                    dbc.Tab(label="Software & Platform Landscape", tab_id="tab-market"),
+                    dbc.Tab(label="National GBI/UBI Directory", tab_id="tab-2"),
+                ],
+                id="tabs",
+                active_tab="tab-1",
+                className="mt-2",
+            ),
+            **{"aria-label": "Dashboard sections"},
+        ),
+        # MAIN CONTENT PANELS
+        html.Main(
             [
                 # ---------------------------------------------------------
                 # TAB 1: GEOGRAPHIC & STRATEGIC MATRIX
                 # ---------------------------------------------------------
-                dbc.Tab(
-                    label="Strategic Forecast Matrix",
-                    tab_id="tab-1",
+                html.Div(
+                    id="tab-1-panel",
+                    style={"display": "block"},
                     children=[
                         dbc.Row(
                             [
                                 # Left Control Panel
                                 dbc.Col(
                                     [
-                                        dbc.Card(
+                                        html.Aside(
                                             [
-                                                dbc.CardHeader(
-                                                    semantic_heading(
-                                                        [
-                                                            decorative_icon("bi bi-funnel me-2"),
-                                                            "Evaluation Filters",
-                                                        ],
-                                                        level=2,
-                                                        visual_level=6,
-                                                        class_name="mb-0 fw-bold text-white",
-                                                    ),
-                                                    className="bg-dark text-white",
-                                                ),
-                                                dbc.CardBody(
+                                                dbc.Card(
                                                     [
-                                                        html.Label(
-                                                            "1. Forecast Overlay:",
-                                                            htmlFor="metric-toggle",
-                                                            className="fw-bold mb-2 text-dark",
+                                                        dbc.CardHeader(
+                                                            semantic_heading(
+                                                                [
+                                                                    decorative_icon("bi bi-funnel me-2"),
+                                                                    "Evaluation Filters",
+                                                                ],
+                                                                level=2,
+                                                                visual_level=6,
+                                                                class_name="mb-0 fw-bold text-white",
+                                                            ),
+                                                            className="bg-dark text-white",
                                                         ),
-                                                        dcc.Dropdown(
-                                                            id="metric-toggle",
-                                                            options=[
-                                                                {
-                                                                    "label": " Gap Analysis (Structural Need Index)",
-                                                                    "value": "Need_Index",
-                                                                },
-                                                                {
-                                                                    "label": " Launch Viability (Risk Score)",
-                                                                    "value": "Viability_Score",
-                                                                },
-                                                                {
-                                                                    "label": " Proactive Pipeline (Opportunity Score)",
-                                                                    "value": "Opportunity_Score",
-                                                                },
-                                                                {
-                                                                    "label": " Program Scale (Cohort Size Area)",
-                                                                    "value": "Cohort_Size",
-                                                                },
+                                                        dbc.CardBody(
+                                                            [
+                                                                html.Label(
+                                                                    "1. Forecast Overlay:",
+                                                                    id="metric-toggle-label",
+                                                                    htmlFor="metric-toggle",
+                                                                    className="fw-bold mb-2 text-dark",
+                                                                ),
+                                                                dcc.Dropdown(
+                                                                    id="metric-toggle",
+                                                                    options=[
+                                                                        {
+                                                                            "label": " Gap Analysis (Structural Need Index)",
+                                                                            "value": "Need_Index",
+                                                                        },
+                                                                        {
+                                                                            "label": " Launch Viability (Risk Score)",
+                                                                            "value": "Viability_Score",
+                                                                        },
+                                                                        {
+                                                                            "label": " Proactive Pipeline (Opportunity Score)",
+                                                                            "value": "Opportunity_Score",
+                                                                        },
+                                                                        {
+                                                                            "label": " Program Scale (Cohort Size Area)",
+                                                                            "value": "Cohort_Size",
+                                                                        },
+                                                                    ],
+                                                                    value=DEFAULT_METRIC,
+                                                                    clearable=False,
+                                                                    className="mb-3",
+                                                                ),
+                                                                html.Fieldset(
+                                                                    [
+                                                                        html.Legend(
+                                                                            "2. Project Status:",
+                                                                            id="status-filter-legend",
+                                                                            className="fw-bold mb-2 text-dark fs-6 float-none",
+                                                                        ),
+                                                                        dcc.Checklist(
+                                                                            id="status-filter",
+                                                                            options=[
+                                                                                {"label": f" {s}", "value": s}
+                                                                                for s in ALL_STATUSES
+                                                                            ],
+                                                                            value=ALL_STATUSES,
+                                                                            labelStyle={
+                                                                                "display": "block",
+                                                                                "marginBottom": "5px",
+                                                                                "color": "#2c3e50",
+                                                                            },
+                                                                            inputStyle={"marginRight": "8px"},
+                                                                        ),
+                                                                    ],
+                                                                    className="border-0 p-0 mb-3",
+                                                                ),
+                                                                html.Label(
+                                                                    "3. Target Demographic:",
+                                                                    id="demo-filter-label",
+                                                                    htmlFor="demo-filter",
+                                                                    className="fw-bold mb-2 text-dark",
+                                                                ),
+                                                                dcc.Dropdown(
+                                                                    id="demo-filter",
+                                                                    options=[
+                                                                        {"label": d, "value": d}
+                                                                        for d in ALL_DEMOS
+                                                                    ],
+                                                                    value=ALL_DEMOS,
+                                                                    multi=True,
+                                                                    className="mb-3",
+                                                                ),
+                                                                html.Label(
+                                                                    "4. Funding Mechanism:",
+                                                                    id="funding-filter-label",
+                                                                    htmlFor="funding-filter",
+                                                                    className="fw-bold mb-2 text-dark",
+                                                                ),
+                                                                dcc.Dropdown(
+                                                                    id="funding-filter",
+                                                                    options=[
+                                                                        {"label": f, "value": f}
+                                                                        for f in ALL_FUNDING
+                                                                    ],
+                                                                    value=ALL_FUNDING,
+                                                                    multi=True,
+                                                                    className="mb-2",
+                                                                ),
+                                                                dbc.Button(
+                                                                    "Reset Chart Filter",
+                                                                    id="reset-chart-btn",
+                                                                    color="outline-primary",
+                                                                    size="sm",
+                                                                    className="w-100 mb-3",
+                                                                ),
+                                                                html.Hr(),
+                                                                html.Label(
+                                                                    "5. Inspect Jurisdiction Details (Keyboard):",
+                                                                    htmlFor="jurisdiction-detail-selector",
+                                                                    className="fw-bold mb-2 text-dark",
+                                                                ),
+                                                                dcc.Dropdown(
+                                                                    id="jurisdiction-detail-selector",
+                                                                    options=[
+                                                                        {"label": j, "value": j}
+                                                                        for j in ALL_JURISDICTIONS
+                                                                    ],
+                                                                    value=None,
+                                                                    placeholder="Select a jurisdiction to inspect...",
+                                                                    className="mb-3",
+                                                                ),
+                                                                html.Label(
+                                                                    "6. Program Detail Selector:",
+                                                                    htmlFor="program-detail-selector",
+                                                                    className="fw-bold mb-2 text-dark",
+                                                                ),
+                                                                dcc.Dropdown(
+                                                                    id="program-detail-selector",
+                                                                    options=[
+                                                                        {"label": j, "value": j}
+                                                                        for j in ALL_JURISDICTIONS
+                                                                    ],
+                                                                    value=None,
+                                                                    placeholder="Choose program...",
+                                                                    className="mb-2",
+                                                                ),
+                                                                dbc.Button(
+                                                                    "Open Program Details",
+                                                                    id="open-details-btn",
+                                                                    color="primary",
+                                                                    size="sm",
+                                                                    className="w-100",
+                                                                ),
                                                             ],
-                                                            value=DEFAULT_METRIC,
-                                                            clearable=False,
-                                                            className="mb-3",
-                                                        ),
-                                                        html.Label(
-                                                            "2. Project Status:",
-                                                            htmlFor="status-filter",
-                                                            className="fw-bold mb-2 text-dark",
-                                                        ),
-                                                        dcc.Checklist(
-                                                            id="status-filter",
-                                                            options=[
-                                                                {"label": f" {s}", "value": s}
-                                                                for s in ALL_STATUSES
-                                                            ],
-                                                            value=ALL_STATUSES,
-                                                            labelStyle={
-                                                                "display": "block",
-                                                                "marginBottom": "5px",
-                                                                "color": "#2c3e50",
-                                                            },
-                                                            inputStyle={"marginRight": "8px"},
-                                                            className="mb-3",
-                                                        ),
-                                                        html.Label(
-                                                            "3. Target Demographic:",
-                                                            htmlFor="demo-filter",
-                                                            className="fw-bold mb-2 text-dark",
-                                                        ),
-                                                        dcc.Dropdown(
-                                                            id="demo-filter",
-                                                            options=[
-                                                                {"label": d, "value": d}
-                                                                for d in ALL_DEMOS
-                                                            ],
-                                                            value=ALL_DEMOS,
-                                                            multi=True,
-                                                            className="mb-3",
-                                                        ),
-                                                        html.Label(
-                                                            "4. Funding Mechanism:",
-                                                            htmlFor="funding-filter",
-                                                            className="fw-bold mb-2 text-dark",
-                                                        ),
-                                                        dcc.Dropdown(
-                                                            id="funding-filter",
-                                                            options=[
-                                                                {"label": f, "value": f}
-                                                                for f in ALL_FUNDING
-                                                            ],
-                                                            value=ALL_FUNDING,
-                                                            multi=True,
-                                                            className="mb-2",
-                                                        ),
-                                                        dbc.Button(
-                                                            "Reset Chart Filter",
-                                                            id="reset-chart-btn",
-                                                            color="outline-primary",
-                                                            size="sm",
-                                                            className="w-100 mb-3",
-                                                        ),
-                                                        html.Hr(),
-                                                        html.Label(
-                                                            "5. Inspect Jurisdiction Details (Keyboard):",
-                                                            htmlFor="jurisdiction-detail-selector",
-                                                            className="fw-bold mb-2 text-dark",
-                                                        ),
-                                                        dcc.Dropdown(
-                                                            id="jurisdiction-detail-selector",
-                                                            options=[
-                                                                {"label": j, "value": j}
-                                                                for j in ALL_JURISDICTIONS
-                                                            ],
-                                                            value=None,
-                                                            placeholder="Select a jurisdiction to inspect...",
-                                                            className="mb-3",
-                                                        ),
-                                                        html.Label(
-                                                            "6. Program Detail Selector:",
-                                                            htmlFor="program-detail-selector",
-                                                            className="fw-bold mb-2 text-dark",
-                                                        ),
-                                                        dcc.Dropdown(
-                                                            id="program-detail-selector",
-                                                            options=[
-                                                                {"label": j, "value": j}
-                                                                for j in ALL_JURISDICTIONS
-                                                            ],
-                                                            value=None,
-                                                            placeholder="Choose program...",
-                                                            className="mb-2",
-                                                        ),
-                                                        dbc.Button(
-                                                            "Open Program Details",
-                                                            id="open-details-btn",
-                                                            color="primary",
-                                                            size="sm",
-                                                            className="w-100",
+                                                            className="bg-light",
                                                         ),
                                                     ],
-                                                    className="bg-light",
+                                                    className="shadow-sm border-0 rounded h-100 mt-4",
                                                 ),
                                             ],
-                                            className="shadow-sm border-0 rounded h-100 mt-4",
+                                            **{"aria-label": "Evaluation Filters"},
+                                            className="h-100",
                                         ),
                                     ],
                                     md=3,
@@ -1073,7 +1125,7 @@ app.layout = dbc.Container(
                                                         accessible_graph_region(
                                                             dcc.Graph(
                                                                 id="gbi-map",
-                                                                style={"height": "48vh"},
+                                                                style={"height": "48vh", "minHeight": "360px"},
                                                             ),
                                                             region_label="National GBI Geographic Forecast Map",
                                                             summary_id="map-summary",
@@ -1098,7 +1150,7 @@ app.layout = dbc.Container(
                                                                         accessible_graph_region(
                                                                             dcc.Graph(
                                                                                 id="funding-donut",
-                                                                                style={"height": "32vh"},
+                                                                                style={"height": "32vh", "minHeight": "300px"},
                                                                             ),
                                                                             region_label="Funding Source Distribution Donut Chart",
                                                                             summary_id="donut-summary",
@@ -1123,7 +1175,7 @@ app.layout = dbc.Container(
                                                                         accessible_graph_region(
                                                                             dcc.Graph(
                                                                                 id="risk-matrix",
-                                                                                style={"height": "36vh"},
+                                                                                style={"height": "36vh", "minHeight": "320px"},
                                                                             ),
                                                                             region_label="Strategic Evaluation Need vs. Pilot Viability Matrix",
                                                                             summary_id="matrix-summary",
@@ -1151,9 +1203,9 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 # TAB 2: VENDOR MARKET SHARE
                 # ---------------------------------------------------------
-                dbc.Tab(
-                    label="Software & Platform Landscape",
-                    tab_id="tab-market",
+                html.Div(
+                    id="tab-market-panel",
+                    style={"display": "none"},
                     children=[
                         dbc.Row(
                             [
@@ -1182,7 +1234,7 @@ app.layout = dbc.Container(
                                                         accessible_graph_region(
                                                             dcc.Graph(
                                                                 id="vendor-bar-chart",
-                                                                style={"height": "42vh"},
+                                                                style={"height": "42vh", "minHeight": "360px"},
                                                             ),
                                                             region_label="Verified Intake Partner Market Share Bar Chart",
                                                             summary_id="vendor-summary",
@@ -1193,7 +1245,7 @@ app.layout = dbc.Container(
                                                         accessible_graph_region(
                                                             dcc.Graph(
                                                                 id="disbursement-bar-chart",
-                                                                style={"height": "42vh"},
+                                                                style={"height": "42vh", "minHeight": "360px"},
                                                             ),
                                                             region_label="Verified Disbursement Partner Market Share Bar Chart",
                                                             summary_id="disbursement-summary",
@@ -1318,9 +1370,9 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 # TAB 3: EXHAUSTIVE DIRECTORY (Data Table)
                 # ---------------------------------------------------------
-                dbc.Tab(
-                    label="National GBI/UBI Directory",
-                    tab_id="tab-2",
+                html.Div(
+                    id="tab-2-panel",
+                    style={"display": "none"},
                     children=[
                         dbc.Row(
                             [
@@ -1330,11 +1382,10 @@ app.layout = dbc.Container(
                                             [
                                                 dbc.CardBody(
                                                     [
-                                                        semantic_heading(
+                                                        html.H2(
                                                             "Complete Verified National Pilot Database",
-                                                            level=2,
-                                                            visual_level=5,
-                                                            class_name="fw-bold",
+                                                            id="directory-table-heading",
+                                                            className="h5 fw-bold",
                                                         ),
                                                         html.P(
                                                             "Search, sort, and export comprehensive program parameters, timelines, and administrators.",
@@ -1443,9 +1494,8 @@ app.layout = dbc.Container(
                     ],
                 ),
             ],
-            id="tabs",
-            active_tab="tab-1",
-            className="mt-2",
+            id="main-content",
+            tabIndex="-1",
         ),
         # Offcanvas Side Panel
         dbc.Offcanvas(
@@ -1453,7 +1503,7 @@ app.layout = dbc.Container(
             title="Program Intelligence Details",
             is_open=False,
             placement="end",
-            style={"width": "480px"},
+            style={"width": "min(480px, 100vw)", "maxWidth": "100vw"},
             children=[html.Div(id="offcanvas-content")],
         ),
     ],
@@ -1465,6 +1515,21 @@ app.layout = dbc.Container(
 # ---------------------------------------------------------
 # 3. Callbacks & Interactivity
 # ---------------------------------------------------------
+@app.callback(
+    [
+        Output("tab-1-panel", "style"),
+        Output("tab-market-panel", "style"),
+        Output("tab-2-panel", "style"),
+    ],
+    [Input("tabs", "active_tab")],
+)
+def toggle_tab_panels(active_tab):
+    """Switch visible tab panel inside the main landmark."""
+    return (
+        {"display": "block"} if active_tab == "tab-1" else {"display": "none"},
+        {"display": "block"} if active_tab == "tab-market" else {"display": "none"},
+        {"display": "block"} if active_tab == "tab-2" else {"display": "none"},
+    )
 @app.callback(
     [
         Output("metric-toggle", "value"),
@@ -1580,14 +1645,14 @@ def render_vendor_charts(
         "Intake_Partner",
         "Verified Market Share: Guaranteed Income Intake Providers",
         "Intake Partner",
-        px.colors.qualitative.Plotly,
+        ACCESSIBLE_CHART_PALETTE,
     )
     fig_disb = build_partner_bar_chart(
         filtered_df,
         "Disbursement_Partner",
         "Verified Market Share: Disbursement Partners",
         "Disbursement Partner",
-        px.colors.qualitative.Safe,
+        ACCESSIBLE_CHART_PALETTE,
     )
     return fig_intake, fig_disb
 
@@ -1607,7 +1672,7 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
         "Intake_Partner",
         "Verified Market Share: Guaranteed Income Intake Providers",
         "Intake Partner",
-        px.colors.qualitative.Plotly,
+        ACCESSIBLE_CHART_PALETTE,
     )
     if verified.empty:
         return fig, "", "No verified intake providers match the current filters."
@@ -1761,18 +1826,19 @@ def _build_dashboard_figures(filtered_df: pd.DataFrame, selected_metric: str):
         ),
     )
     fig_map.update_layout(
+        autosize=True,
         margin={"r": 0, "t": 0, "l": 0, "b": 0},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
     )
 
-    # 2. Donut Chart (visible slice labels for WCAG SC 1.4.13)
+    # 2. Donut Chart (visible slice labels for WCAG SC 1.4.13 + accessible palette)
     fig_donut = px.pie(
         filtered_df,
         names="Funding_Category",
         hole=0.6,
         title="Funding Distribution (Click slice to filter)",
-        color_discrete_sequence=px.colors.qualitative.Pastel,
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE,
     )
     fig_donut.update_traces(
         hovertemplate=(
@@ -1782,21 +1848,36 @@ def _build_dashboard_figures(filtered_df: pd.DataFrame, selected_metric: str):
         ),
         textinfo="percent+label",
         textposition="auto",
+        marker=dict(line=dict(color="#ffffff", width=2)),
     )
     fig_donut.update_layout(
-        margin={"r": 10, "t": 40, "l": 10, "b": 100},
+        autosize=True,
+        margin={"r": 10, "t": 36, "l": 10, "b": 40},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        legend=dict(orientation="h", yanchor="top", y=-0.1, xanchor="center", x=0.5),
+        legend=dict(orientation="h", yanchor="top", y=-0.05, xanchor="center", x=0.5),
     )
 
-    # 3. Risk Matrix (passes actual Cohort_Size in customdata[1], never %{marker.size})
+    # 3. Risk Matrix (passes actual Cohort_Size in customdata[1], redundant symbols, high-contrast outlines)
+    status_color_map = {
+        "Active Pilot": ACCESSIBLE_CHART_PALETTE[0],
+        "Target Opportunity": ACCESSIBLE_CHART_PALETTE[1],
+        "Completed": ACCESSIBLE_CHART_PALETTE[2],
+        "Banned / Blocked": ACCESSIBLE_CHART_PALETTE[3],
+    }
+    status_symbol_map = {
+        "Active Pilot": "circle",
+        "Target Opportunity": "diamond",
+        "Completed": "square",
+        "Banned / Blocked": "triangle-up",
+    }
     filtered_df.loc[:, "Bubble_Size"] = filtered_df["Cohort_Size"].replace(0, 100)
     fig_matrix = px.scatter(
         filtered_df,
         x="Need_Index",
         y="Viability_Score",
         color="Status",
+        symbol="Status",
         size="Bubble_Size",
         hover_name="Jurisdiction",
         custom_data=["Jurisdiction", "Cohort_Size"],
@@ -1805,21 +1886,27 @@ def _build_dashboard_figures(filtered_df: pd.DataFrame, selected_metric: str):
             "Need_Index": "Structural Need (0-100)",
             "Viability_Score": "Launch Viability (0-100)",
         },
-        color_discrete_sequence=px.colors.qualitative.Plotly,
+        color_discrete_map=status_color_map,
+        symbol_map=status_symbol_map,
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE,
     )
     fig_matrix.update_traces(
+        marker=dict(line=dict(width=1.5, color="#222222"), opacity=0.9),
         hovertemplate=(
             "<b>%{customdata[0]}</b><br>"
             "Structural Need: %{x}<br>"
             "Launch Viability: %{y}<br>"
             "Cohort Size: %{customdata[1]:,}<extra></extra>"
-        )
+        ),
     )
     fig_matrix.update_layout(
-        margin={"r": 20, "t": 40, "l": 20, "b": 80},
+        autosize=True,
+        margin={"r": 16, "t": 36, "l": 16, "b": 40},
+        xaxis=dict(automargin=True),
+        yaxis=dict(automargin=True),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5),
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
     )
 
     return fig_map, fig_donut, fig_matrix

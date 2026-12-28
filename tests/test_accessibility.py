@@ -1,0 +1,213 @@
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import requests
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+def _import_gbi_app():
+    orig_cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        os.chdir(tmp_dir)
+        try:
+            import app as gbi_app_module
+        finally:
+            os.chdir(orig_cwd)
+    return gbi_app_module
+
+
+gbi_app = _import_gbi_app()
+
+
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return tuple(int(h[i : i + 2], 16) for i in (0, 2, 4))
+
+
+def _relative_luminance(rgb: tuple[int, int, int]) -> float:
+    def channel(c: int) -> float:
+        s = c / 255.0
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+    r, g, b = rgb
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
+    l1 = _relative_luminance(_hex_to_rgb(fg_hex))
+    l2 = _relative_luminance(_hex_to_rgb(bg_hex))
+    lighter, darker = max(l1, l2), min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _get_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _wait_for_server(base_url: str, timeout: float = 15.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            response = requests.get(f"{base_url}/", timeout=1.0)
+            if response.status_code == 200:
+                return
+        except requests.RequestException:
+            pass
+        time.sleep(0.2)
+    raise TimeoutError(f"Server at {base_url} did not become ready within {timeout}s")
+
+
+EXPECTED_PALETTE = [
+    "#005a9c",
+    "#c43e00",
+    "#007256",
+    "#6b3fa0",
+    "#8a5a00",
+    "#a61c5c",
+    "#2c3e50",
+    "#4f6d1a",
+]
+
+
+def test_accessible_chart_palette_values_and_contrast():
+    assert gbi_app.ACCESSIBLE_CHART_PALETTE == EXPECTED_PALETTE
+    for color in gbi_app.ACCESSIBLE_CHART_PALETTE:
+        ratio = _contrast_ratio(color, "#ffffff")
+        assert ratio >= 5.20, f"Palette color {color} has contrast {ratio:.2f}:1 (< 5.20:1)"
+
+
+def test_accessible_theme_css_tokens_and_forced_colors_safety():
+    css_path = REPO_ROOT / "assets" / "accessible_theme.css"
+    assert css_path.is_file(), "assets/accessible_theme.css must exist"
+    css = css_path.read_text(encoding="utf-8")
+
+    # No !important color locks so Windows Forced Colors Mode is respected
+    assert "!important" not in css.lower()
+
+    required_tokens = {
+        "--bs-dark": "#2c3e50",
+        "--bs-dark-rgb": "44, 62, 80",
+        "--bs-secondary": "#495057",
+        "--bs-secondary-rgb": "73, 80, 87",
+        "--bs-secondary-color": "#495057",
+        "--bs-success": "#0f6b58",
+        "--bs-success-rgb": "15, 107, 88",
+        "--bs-link-color": "#0f6b58",
+        "--bs-info": "#155a8a",
+        "--bs-info-rgb": "21, 90, 138",
+        "--bs-warning": "#8a5300",
+        "--bs-warning-rgb": "138, 83, 0",
+        "--bs-danger": "#b02a20",
+        "--bs-danger-rgb": "176, 42, 32",
+        "--bs-border-color": "#767676",
+    }
+    for token, expected_value in required_tokens.items():
+        pattern = rf"{re.escape(token)}\s*:\s*{re.escape(expected_value)}\s*;"
+        assert re.search(pattern, css), f"Missing or mismatched CSS token {token}: {expected_value}"
+
+    assert "--bs-nav-tabs-link-active-color" in css
+
+    # Verify WCAG 2.2 AA contrast ratios for all token pairs
+    surfaces = ("#ffffff", "#f8f9fa", "#ecf0f1")
+    for token in ("--bs-dark", "--bs-secondary", "--bs-success", "--bs-info"):
+        color = required_tokens[token]
+        for surface in surfaces:
+            ratio = _contrast_ratio(color, surface)
+            assert ratio >= 4.5, f"{token} ({color}) on {surface} is {ratio:.2f}:1 (< 4.5:1)"
+
+    for surface in ("#ffffff", "#f8f9fa"):
+        ratio = _contrast_ratio(required_tokens["--bs-danger"], surface)
+        assert ratio >= 4.5, f"--bs-danger on {surface} is {ratio:.2f}:1 (< 4.5:1)"
+
+    # Badge white text on semantic backgrounds
+    for token in ("--bs-dark", "--bs-secondary", "--bs-success", "--bs-info", "--bs-warning", "--bs-danger"):
+        ratio = _contrast_ratio("#ffffff", required_tokens[token])
+        assert ratio >= 4.5, f"#ffffff on {token} ({required_tokens[token]}) is {ratio:.2f}:1 (< 4.5:1)"
+
+    # Border contrast >= 3.0:1 (WCAG 2.2 SC 1.4.11)
+    for surface in surfaces:
+        ratio = _contrast_ratio(required_tokens["--bs-border-color"], surface)
+        assert ratio >= 3.0, f"--bs-border-color on {surface} is {ratio:.2f}:1 (< 3.0:1)"
+
+
+def test_charts_use_accessible_palette_and_donut_white_borders():
+    statuses = gbi_app.df["Status"].unique().tolist()
+    demos = gbi_app.df["Demographic"].unique().tolist()
+    funding = gbi_app.df["Funding_Category"].unique().tolist()
+
+    # Tab 1: funding-donut and risk-matrix
+    _fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+        "Opportunity_Score", statuses, demos, funding, None
+    )
+
+    assert len(fig_donut.data) == 1
+    donut_trace = fig_donut.data[0]
+    assert list(fig_donut.layout.piecolorway[: len(EXPECTED_PALETTE)]) == EXPECTED_PALETTE
+    assert donut_trace.marker.line.color == "#ffffff"
+    assert donut_trace.marker.line.width == 2
+
+    assert len(fig_matrix.data) == len(statuses)
+    matrix_colors = [trace.marker.color for trace in fig_matrix.data]
+    assert all(c in EXPECTED_PALETTE for c in matrix_colors)
+
+    # Tab 2: vendor-bar-chart and disbursement-bar-chart
+    fig_vendor, fig_disbursement = gbi_app.render_vendor_charts(
+        "tab-market", statuses, demos, funding, None
+    )
+    assert len(fig_vendor.data) > 0
+    vendor_colors = [trace.marker.color for trace in fig_vendor.data]
+    assert all(c in EXPECTED_PALETTE for c in vendor_colors)
+
+    assert len(fig_disbursement.data) > 0
+    disbursement_colors = [trace.marker.color for trace in fig_disbursement.data]
+    assert all(c in EXPECTED_PALETTE for c in disbursement_colors)
+
+
+def test_dash_serves_accessible_theme_css_after_flatly(tmp_path):
+    port = _get_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+
+    env = os.environ.copy()
+    env["HOST"] = "127.0.0.1"
+    env["PORT"] = str(port)
+    env.pop("DASH_DEBUG", None)
+
+    proc = subprocess.Popen(
+        [sys.executable, str(REPO_ROOT / "app.py")],
+        cwd=str(tmp_path),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        _wait_for_server(base_url)
+
+        index_html = requests.get(f"{base_url}/", timeout=5.0).text
+        flatly_pos = index_html.find("bootswatch")
+        theme_pos = index_html.find("accessible_theme.css")
+        assert flatly_pos != -1, "Flatly stylesheet link not found in index HTML"
+        assert theme_pos != -1, "accessible_theme.css link not found in index HTML"
+        assert theme_pos > flatly_pos, "accessible_theme.css must load after Flatly stylesheet"
+
+        css_resp = requests.get(f"{base_url}/assets/accessible_theme.css", timeout=5.0)
+        assert css_resp.status_code == 200
+        assert "--bs-dark: #2c3e50;" in css_resp.text
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5.0)
