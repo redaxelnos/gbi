@@ -302,7 +302,7 @@ def build_empty_figure(title, message="No programs match the current filters.<br
         x=0.5,
         y=0.5,
         showarrow=False,
-        font=dict(size=13, color="#6c757d"),
+        font=dict(size=14, color="#2c3e50"),
         align="center",
     )
     fig.update_layout(
@@ -851,7 +851,14 @@ app.layout = dbc.Container([
                     dbc.Card([
                         dbc.CardBody([
                             html.Div(
-                                [dcc.Graph(id='gbi-map', style={'height': '48vh', 'minHeight': '360px'})],
+                                [
+                                    dcc.Loading(
+                                        id='loading-gbi-map',
+                                        type='circle',
+                                        color='#0f6b58',
+                                        children=dcc.Graph(id='gbi-map', style={'height': '48vh', 'minHeight': '360px'}),
+                                    )
+                                ],
                                 role="region",
                                 **{"aria-label": "Geographic map of guaranteed income programs"},
                             )
@@ -864,7 +871,14 @@ app.layout = dbc.Container([
                             dbc.Card([
                                 dbc.CardBody([
                                     html.Div(
-                                        [dcc.Graph(id='funding-donut', style={'height': '32vh', 'minHeight': '300px'})],
+                                        [
+                                            dcc.Loading(
+                                                id='loading-funding-donut',
+                                                type='circle',
+                                                color='#0f6b58',
+                                                children=dcc.Graph(id='funding-donut', style={'height': '32vh', 'minHeight': '300px'}),
+                                            )
+                                        ],
                                         role="region",
                                         **{"aria-label": "Funding distribution donut chart"},
                                     )
@@ -876,7 +890,14 @@ app.layout = dbc.Container([
                             dbc.Card([
                                 dbc.CardBody([
                                     html.Div(
-                                        [dcc.Graph(id='risk-matrix', style={'height': '36vh', 'minHeight': '320px'})],
+                                        [
+                                            dcc.Loading(
+                                                id='loading-risk-matrix',
+                                                type='circle',
+                                                color='#0f6b58',
+                                                children=dcc.Graph(id='risk-matrix', style={'height': '36vh', 'minHeight': '320px'}),
+                                            )
+                                        ],
                                         role="region",
                                         **{"aria-label": "Strategic evaluation need versus viability scatter chart"},
                                     )
@@ -930,7 +951,14 @@ app.layout = dbc.Container([
                                 ], className="d-flex align-items-center flex-wrap gap-1"),
                             ], className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"),
                             html.Div(
-                                [dcc.Graph(id='vendor-bar-chart', style={'height': '55vh', 'minHeight': '360px'})],
+                                [
+                                    dcc.Loading(
+                                        id='loading-vendor-bar-chart',
+                                        type='circle',
+                                        color='#0f6b58',
+                                        children=dcc.Graph(id='vendor-bar-chart', style={'height': '55vh', 'minHeight': '360px'}),
+                                    )
+                                ],
                                 role="region",
                                 **{"aria-label": "Verified partner market share bar chart"},
                             ),
