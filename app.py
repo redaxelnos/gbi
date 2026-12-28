@@ -839,15 +839,32 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
     )
 
     # 3. Risk Matrix
+    status_color_map = {
+        'Active Pilot': '#005A9C',
+        'Target Opportunity': '#B84000',
+        'Completed': '#007256',
+        'Banned / Blocked': '#6A3D9A',
+    }
+    status_symbol_map = {
+        'Active Pilot': 'circle',
+        'Target Opportunity': 'diamond',
+        'Completed': 'square',
+        'Banned / Blocked': 'triangle-up',
+    }
     if not filtered_df.empty:
         filtered_df.loc[:, 'Bubble_Size'] = filtered_df['Cohort_Size'].replace(0, 100) 
         fig_matrix = px.scatter(
-            filtered_df, x='Need_Index', y='Viability_Score', color='Status', size='Bubble_Size', hover_name='Jurisdiction',
+            filtered_df, x='Need_Index', y='Viability_Score', color='Status', symbol='Status', size='Bubble_Size', hover_name='Jurisdiction',
             custom_data=['Jurisdiction'], title="Strategic Evaluation: Need vs. Pilot Viability",
             labels={'Need_Index': 'Structural Need (0-100)', 'Viability_Score': 'Launch Viability (0-100)'},
-            color_discrete_sequence=px.colors.qualitative.Plotly
+            color_discrete_map=status_color_map,
+            symbol_map=status_symbol_map,
+            color_discrete_sequence=['#005A9C', '#B84000', '#007256', '#6A3D9A']
         )
-        fig_matrix.update_traces(hovertemplate="<b>%{customdata[0]}</b><br>Structural Need: %{x}<br>Launch Viability: %{y}<br>Cohort Size: %{marker.size}<extra></extra>")
+        fig_matrix.update_traces(
+            marker=dict(line=dict(width=1.5, color='#222222'), opacity=0.9),
+            hovertemplate="<b>%{customdata[0]}</b><br>Structural Need: %{x}<br>Launch Viability: %{y}<br>Cohort Size: %{marker.size}<extra></extra>"
+        )
     else:
         fig_matrix = px.scatter(title="Strategic Evaluation: Need vs. Pilot Viability")
         
