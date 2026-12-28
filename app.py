@@ -2792,6 +2792,18 @@ import numpy as np
 
 CSV_FILENAME = 'gbi_master_database.csv'
 
+# Colorblind-safe (Okabe-Ito / Tol inspired) palette with >= 5.20:1 contrast on #ffffff
+ACCESSIBLE_CHART_PALETTE = [
+    '#005a9c',
+    '#c43e00',
+    '#007256',
+    '#6b3fa0',
+    '#8a5a00',
+    '#a61c5c',
+    '#2c3e50',
+    '#4f6d1a',
+]
+
 # ---------------------------------------------------------
 # 1. 100% Fact-Checked & Verified Master Directory
 # ---------------------------------------------------------
@@ -3449,7 +3461,7 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
         title=title,
         labels={column: partner_label, 'Program Count': 'Number of Verified Pilots'},
         color=column,
-        color_discrete_sequence=color_sequence or px.colors.qualitative.Plotly,
+        color_discrete_sequence=color_sequence or ACCESSIBLE_CHART_PALETTE,
     )
     fig.update_layout(
         showlegend=False,
@@ -4000,14 +4012,14 @@ def render_vendor_charts(active_tab, selected_statuses, selected_demos, selected
         column='Intake_Partner',
         title='Verified Market Share: Guaranteed Income Intake Providers',
         partner_label='Intake Partner',
-        color_sequence=px.colors.qualitative.Plotly,
+        color_sequence=ACCESSIBLE_CHART_PALETTE,
     )
     fig_disbursement = build_partner_bar_chart(
         filtered_df,
         column='Disbursement_Partner',
         title='Verified Market Share: Fintech & Disbursement Partners',
         partner_label='Disbursement Partner',
-        color_sequence=px.colors.qualitative.Set2,
+        color_sequence=ACCESSIBLE_CHART_PALETTE,
     )
     return fig_intake, fig_disbursement
 
@@ -4023,7 +4035,6 @@ def render_vendor_charts(active_tab, selected_statuses, selected_demos, selected
 def update_directory_table(selected_statuses, selected_demos, selected_funding, donut_funding):
     filtered_df = filter_dataframe(selected_statuses, selected_demos, selected_funding, donut_funding)
     return build_table_records(filtered_df), 0
-
 
 @app.callback(
     [Output('gbi-map', 'figure'),
@@ -4092,11 +4103,12 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
     # 2. Donut Chart
     fig_donut = px.pie(
         filtered_df, names='Funding_Category', hole=0.6,
-        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=px.colors.qualitative.Pastel
+        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=ACCESSIBLE_CHART_PALETTE
     )
     fig_donut.update_traces(
         hovertemplate="<b>Funding Source:</b> %{label}<br><b>Programs:</b> %{value}<br><b>Share:</b> %{percent}<extra></extra>",
-        textinfo='none'
+        textinfo='none',
+        marker=dict(line=dict(color='#ffffff', width=2))
     )
     fig_donut.update_layout(
         margin={"r": 10, "t": 40, "l": 10, "b": 100},
@@ -4110,7 +4122,7 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         filtered_df, x='Need_Index', y='Viability_Score', color='Status', size='Bubble_Size', hover_name='Jurisdiction',
         custom_data=['Jurisdiction', 'Cohort_Size'], title="Strategic Evaluation: Need vs. Pilot Viability",
         labels={'Need_Index': 'Structural Need (0-100)', 'Viability_Score': 'Launch Viability (0-100)'},
-        color_discrete_sequence=px.colors.qualitative.Plotly
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE
     )
     fig_matrix.update_traces(
         hovertemplate="<b>%{customdata[0]}</b><br>Structural Need: %{x}<br>Launch Viability: %{y}<br>Cohort Size: %{customdata[1]:,}<extra></extra>"
