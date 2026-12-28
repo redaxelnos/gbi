@@ -5,6 +5,12 @@ import dash_bootstrap_components as dbc
 import plotly.express as px
 import pandas as pd
 import numpy as np
+from a11y_helpers import (
+    accessible_graph_region,
+    decorative_icon,
+    render_accessible_table,
+    render_summary_text,
+)
 
 CSV_FILENAME = 'gbi_master_database.csv'
 
@@ -541,12 +547,30 @@ df_table = df[['Jurisdiction', 'Status', 'Funding_Category', 'Intake_Partner', '
 # ---------------------------------------------------------
 app = dash.Dash(__name__, external_stylesheets=[dbc.themes.FLATLY, dbc.icons.BOOTSTRAP])
 app.title = "GBI Strategic Evaluation Engine"
+app.index_string = """<!DOCTYPE html>
+<html lang="en">
+    <head>
+        {%metas%}
+        <title>{%title%}</title>
+        {%favicon%}
+        {%css%}
+    </head>
+    <body>
+        {%app_entry%}
+        <footer>
+            {%config%}
+            {%scripts%}
+            {%renderer%}
+        </footer>
+    </body>
+</html>"""
 server = app.server
 
 app.layout = dbc.Container([
     # GLOBAL HEADER
     dbc.Row([
         dbc.Col([
+            html.H2([decorative_icon("bi bi-bank me-2 text-primary"), "GBI: Strategic Partnership & Evaluation Engine"], className="mt-4 fw-bold text-dark"),
             html.H2([html.I(className="bi bi-bank me-2 text-primary"), "GBI: Strategic Partnership & Evaluation Engine"], className="mt-4 fw-bold text-dark"),
             html.P("National directory tracking verified municipal partnerships, software market share, and compliance frameworks.", className="lead text-muted mb-4"),
         ])
@@ -563,6 +587,7 @@ app.layout = dbc.Container([
                 # Left Control Panel
                 dbc.Col([
                     dbc.Card([
+                        dbc.CardHeader([decorative_icon("bi bi-funnel me-2"), "Evaluation Filters"], className="fw-bold bg-dark text-white"),
                         dbc.CardHeader([html.I(className="bi bi-funnel me-2"), "Evaluation Filters"], className="fw-bold bg-dark text-white"),
                         dbc.CardBody([
                             html.Label("1. Forecast Overlay:", className="fw-bold mb-2 text-dark"),
@@ -594,6 +619,7 @@ app.layout = dbc.Container([
                                 multi=True, className="mb-3"
                             ),
 
+                            html.Label("4. Funding Mechanism:", className="fw-bold mb-2 text-dark"),
                             html.Label("4. Funding Mechanism:", htmlFor="funding-filter", className="fw-bold mb-2 text-dark"),
                             dcc.Dropdown(
                                 id='funding-filter',
@@ -602,6 +628,15 @@ app.layout = dbc.Container([
                                 multi=True, className="mb-2"
                             ),
                             dbc.Button("Reset Chart Filter", id='reset-chart-btn', color="outline-primary", size="sm", className="w-100 mb-3"),
+                            html.Hr(),
+                            html.Label("5. Inspect Jurisdiction Dossier (Keyboard Selector):", htmlFor="jurisdiction-detail-selector", className="fw-bold mb-2 text-dark"),
+                            dcc.Dropdown(
+                                id='jurisdiction-detail-selector',
+                                options=[{'label': j, 'value': j} for j in sorted(df['Jurisdiction'].unique())],
+                                placeholder="Select a jurisdiction to open details...",
+                                clearable=True,
+                                className="mb-2"
+                            ),
 
                             html.Hr(),
                             html.Label("5. Inspect Program Details (Keyboard Accessible):", htmlFor="program-selector", className="fw-bold mb-2 text-dark"),
@@ -623,6 +658,15 @@ app.layout = dbc.Container([
                 dbc.Col([
                     # Map
                     dbc.Card([
+                        dbc.CardBody([
+                            accessible_graph_region(
+                                dcc.Graph(id='gbi-map', style={'height': '48vh'}),
+                                region_label="National Guaranteed Basic Income Pilots Geographic Map",
+                                summary_id="gbi-map-summary",
+                                table_id="gbi-map-table",
+                                summary_title="Geographic Map Summary",
+                            )
+                        ], className="p-2")
                         dbc.CardBody([dcc.Graph(id='gbi-map', style={'height': '48vh'})], className="p-0")
                     ], className="shadow-sm border-0 rounded overflow-hidden mt-4 mb-4"),
 
@@ -630,12 +674,32 @@ app.layout = dbc.Container([
                     dbc.Row([
                         dbc.Col([
                             dbc.Card([
+                                dbc.CardBody([
+                                    accessible_graph_region(
+                                        dcc.Graph(id='funding-donut', style={'height': '32vh'}),
+                                        region_label="Funding Source Distribution Donut Chart",
+                                        summary_id="funding-donut-summary",
+                                        table_id="funding-donut-table",
+                                        summary_title="Funding Distribution Summary",
+                                    )
+                                ], className="p-2")
+                            ], className="shadow-sm border-0 rounded mb-4")
                                 dbc.CardBody([dcc.Graph(id='funding-donut', style={'height': '32vh'})], className="p-1")
                             ], className="shadow-sm border-0 rounded")
                         ], md=4),
                         
                         dbc.Col([
                             dbc.Card([
+                                dbc.CardBody([
+                                    accessible_graph_region(
+                                        dcc.Graph(id='risk-matrix', style={'height': '36vh'}),
+                                        region_label="Strategic Evaluation Need versus Pilot Viability Scatter Plot",
+                                        summary_id="risk-matrix-summary",
+                                        table_id="risk-matrix-table",
+                                        summary_title="Need vs. Viability Matrix Summary",
+                                    )
+                                ], className="p-2")
+                            ], className="shadow-sm border-0 rounded mb-4")
                                 dbc.CardBody([dcc.Graph(id='risk-matrix', style={'height': '36vh'})], className="p-1")
                             ], className="shadow-sm border-0 rounded")
                         ], md=8),
@@ -651,6 +715,16 @@ app.layout = dbc.Container([
             dbc.Row([
                 dbc.Col([
                     dbc.Card([
+                        dbc.CardHeader([decorative_icon("bi bi-cpu me-2"), "Verified Intake Market Share"], className="fw-bold bg-dark text-white"),
+                        dbc.CardBody([
+                            html.P("Analyzing verified technology platforms managing municipal guaranteed income pilots.", className="text-muted small mb-2"),
+                            accessible_graph_region(
+                                dcc.Graph(id='vendor-bar-chart', style={'height': '50vh'}),
+                                region_label="Verified Intake Partner Market Share Bar Chart",
+                                summary_id="vendor-bar-summary",
+                                table_id="vendor-bar-table",
+                                summary_title="Intake Partner Market Share Summary",
+                            )
                         dbc.CardHeader([html.I(className="bi bi-cpu me-2"), "Verified Intake Market Share"], className="fw-bold bg-dark text-white"),
                         dbc.CardBody([
                             html.P("Analyzing verified technology platforms managing municipal guaranteed income pilots.", className="text-muted small mb-2"),
@@ -660,6 +734,7 @@ app.layout = dbc.Container([
                 ], md=8),
                 dbc.Col([
                     dbc.Card([
+                        dbc.CardHeader([decorative_icon("bi bi-journal-text me-2"), "Procurement Strategy: Why Methodologies Are Chosen"], className="fw-bold bg-secondary text-white"),
                         dbc.CardHeader([html.I(className="bi bi-journal-text me-2"), "Procurement Strategy: Why Methodologies Are Chosen"], className="fw-bold bg-secondary text-white"),
                         dbc.CardBody([
                             html.H6("Public Treasury Funds (ARPA)", className="fw-bold text-primary"),
@@ -696,6 +771,7 @@ app.layout = dbc.Container([
                     dbc.Card([
                         dbc.CardBody([
                             html.H5(html.B("Complete Verified National Pilot Database")),
+                            html.P("Search, sort, and export comprehensive program parameters, timelines, and administrators.", className="text-muted small"),
                             html.P("Search, sort, select any row with keyboard or mouse to inspect Program Intelligence Details, and export program parameters.", className="text-muted small"),
                             dbc.Button("Open Selected Program Details", id='open-table-details-btn', color="primary", size="sm", className="mb-3"),
                             dash_table.DataTable(
@@ -736,6 +812,7 @@ app.layout = dbc.Container([
     dbc.Offcanvas(
         id="offcanvas-details",
         title="Program Intelligence Details",
+        is_open=False, placement="end", style={"width": "480px"},
         is_open=False, placement="end", keyboard=True, style={"width": "480px"},
         children=[html.Div(id="offcanvas-content")],
     ),
@@ -747,6 +824,9 @@ app.layout = dbc.Container([
 # ---------------------------------------------------------
 
 @app.callback(
+    [Output('vendor-bar-chart', 'figure'),
+     Output('vendor-bar-summary', 'children'),
+     Output('vendor-bar-table', 'children')],
     Output('vendor-bar-chart', 'figure'),
     [Input('tabs', 'active_tab'), Input('status-filter', 'value'), Input('demo-filter', 'value'), Input('funding-filter', 'value')]
 )
@@ -770,6 +850,36 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
             color='Intake_Partner', color_discrete_sequence=px.colors.qualitative.Plotly
         )
         fig.update_layout(showlegend=False, margin={"r": 20, "t": 50, "l": 20, "b": 20}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
+
+        vendor_table_df = vendor_counts.sort_values(by='Program Count', ascending=False).copy()
+        total_verified = int(vendor_table_df['Program Count'].sum()) if not vendor_table_df.empty else 0
+        if total_verified > 0:
+            vendor_table_df['Share'] = (vendor_table_df['Program Count'] / total_verified * 100.0).round(1)
+            top_partners = ", ".join(
+                f"{row['Intake_Partner']} ({int(row['Program Count'])}, {row['Share']:.1f}%)"
+                for _, row in vendor_table_df.head(3).iterrows()
+            )
+            vendor_summary = render_summary_text(
+                f"Showing {total_verified} verified pilot program(s) across {len(vendor_table_df)} intake partner(s). "
+                f"Top providers: {top_partners}."
+            )
+        else:
+            vendor_table_df['Share'] = []
+            vendor_summary = render_summary_text("No verified intake partner records match the current filters.")
+
+        vendor_table = render_accessible_table(
+            vendor_table_df,
+            caption="Verified Intake Partner Market Share",
+            columns=[
+                ('Intake_Partner', 'Intake Partner'),
+                ('Program Count', 'Verified Pilots'),
+                ('Share', 'Share (%)'),
+            ],
+            formatters={'Share': lambda v: f"{float(v):.1f}%"},
+            empty_message="No verified intake partners match the current filters.",
+        )
+        return fig, vendor_summary, vendor_table
+    return dash.no_update, dash.no_update, dash.no_update
         return fig
     return dash.no_update
 
@@ -809,6 +919,34 @@ def sync_funding_filter(donut_click, reset_clicks, current_funding):
     [Output('gbi-map', 'figure'),
      Output('funding-donut', 'figure'),
      Output('risk-matrix', 'figure'),
+     Output('gbi-map-summary', 'children'),
+     Output('gbi-map-table', 'children'),
+     Output('funding-donut-summary', 'children'),
+     Output('funding-donut-table', 'children'),
+     Output('risk-matrix-summary', 'children'),
+     Output('risk-matrix-table', 'children'),
+     Output('jurisdiction-detail-selector', 'options')],
+    [Input('metric-toggle', 'value'), 
+     Input('status-filter', 'value'), 
+     Input('demo-filter', 'value'), 
+     Input('funding-filter', 'value'), 
+     Input('funding-donut', 'clickData'),
+     Input('reset-chart-btn', 'n_clicks')]
+)
+def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding, donut_click, reset_clicks):
+    ctx = dash.callback_context
+    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+
+    active_funding = selected_funding
+    if triggered_prop == 'funding-donut' and donut_click:
+        clicked_category = donut_click['points'][0]['label']
+        active_funding = [clicked_category]
+    elif triggered_prop in ['funding-filter', 'reset-chart-btn', 'status-filter', 'demo-filter', 'metric-toggle']:
+        active_funding = selected_funding
+
+    filtered_df = df[
+        (df['Status'].isin(selected_statuses)) &
+        (df['Demographic'].isin(selected_demos)) &
      Output('program-selector', 'options')],
     [Input('metric-toggle', 'value'), 
      Input('status-filter', 'value'), 
@@ -867,6 +1005,12 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
     # 2. Donut Chart
     fig_donut = px.pie(
         filtered_df, names='Funding_Category', hole=0.6, 
+        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=px.colors.qualitative.Pastel
+    )
+    fig_donut.update_traces(
+        hovertemplate="<b>Funding Source:</b> %{label}<br><b>Programs:</b> %{value}<br><b>Share:</b> %{percent}<extra></extra>",
+        textinfo='percent+label',
+        textposition='auto',
         title="Funding Distribution (Click or Filter)", color_discrete_sequence=px.colors.qualitative.Pastel
     )
     fig_donut.update_traces(
@@ -897,6 +1041,116 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5)
     )
 
+    # 4. Accessible Summaries & Companion Tables
+    if not filtered_df.empty:
+        sorted_map_df = filtered_df.sort_values(by=selected_metric, ascending=False)
+        top_loc = sorted_map_df.iloc[0]
+        total_cohort = int(filtered_df['Cohort_Size'].sum())
+        map_summary = render_summary_text(
+            f"Displaying {len(filtered_df)} jurisdiction(s) overlaid by {current_label} "
+            f"(combined cohort size: {total_cohort:,}). "
+            f"Highest {current_label}: {top_loc['Jurisdiction']} ({top_loc[selected_metric]}). "
+            f"Use the 'Inspect Jurisdiction Dossier' keyboard selector in the filter panel to open any jurisdiction's full dossier."
+        )
+    else:
+        sorted_map_df = filtered_df
+        map_summary = render_summary_text("No jurisdictions match the current filter criteria.")
+
+    map_table = render_accessible_table(
+        sorted_map_df,
+        caption="Filtered Jurisdictions Mapped by Selected Overlay",
+        columns=[
+            ('Jurisdiction', 'Jurisdiction'),
+            ('Status', 'Status'),
+            ('Funding_Category', 'Funding'),
+            ('Cohort_Size', 'Cohort Size'),
+            ('Need_Index', 'Need'),
+            ('Viability_Score', 'Viability'),
+            ('Opportunity_Score', 'Opportunity'),
+        ],
+        formatters={'Cohort_Size': lambda v: f"{int(v):,}" if pd.notna(v) else "0"},
+        max_rows=50,
+    )
+
+    funding_counts = filtered_df.groupby('Funding_Category').size().reset_index(name='Programs') if not filtered_df.empty else pd.DataFrame(columns=['Funding_Category', 'Programs'])
+    if not funding_counts.empty:
+        funding_counts = funding_counts.sort_values(by='Programs', ascending=False)
+        total_programs = int(funding_counts['Programs'].sum())
+        funding_counts['Share'] = (funding_counts['Programs'] / total_programs * 100.0).round(1)
+        breakdown_str = ", ".join(
+            f"{row['Funding_Category']}: {int(row['Programs'])} ({row['Share']:.1f}%)"
+            for _, row in funding_counts.iterrows()
+        )
+        donut_summary = render_summary_text(
+            f"Funding breakdown across {total_programs} program(s): {breakdown_str}. "
+            f"Use the Funding Mechanism filter control to filter by category using the keyboard."
+        )
+    else:
+        funding_counts['Share'] = []
+        donut_summary = render_summary_text("No funding distribution records match the current filters.")
+
+    donut_table = render_accessible_table(
+        funding_counts,
+        caption="Funding Source Distribution",
+        columns=[
+            ('Funding_Category', 'Funding Source'),
+            ('Programs', 'Programs'),
+            ('Share', 'Share (%)'),
+        ],
+        formatters={'Share': lambda v: f"{float(v):.1f}%"},
+        max_rows=20,
+    )
+
+    if not filtered_df.empty:
+        avg_need = filtered_df['Need_Index'].mean()
+        avg_viability = filtered_df['Viability_Score'].mean()
+        status_counts = filtered_df['Status'].value_counts()
+        status_str = ", ".join(f"{status}: {count}" for status, count in status_counts.items())
+        matrix_summary = render_summary_text(
+            f"Plotting {len(filtered_df)} program(s) by Structural Need vs. Launch Viability "
+            f"(average Need: {avg_need:.1f}, average Viability: {avg_viability:.1f}). "
+            f"Status distribution — {status_str}."
+        )
+        sorted_matrix_df = filtered_df.sort_values(by='Opportunity_Score', ascending=False)
+    else:
+        matrix_summary = render_summary_text("No programs match the current filters for the Need vs. Viability matrix.")
+        sorted_matrix_df = filtered_df
+
+    matrix_table = render_accessible_table(
+        sorted_matrix_df,
+        caption="Strategic Evaluation: Need vs. Pilot Viability",
+        columns=[
+            ('Jurisdiction', 'Jurisdiction'),
+            ('Status', 'Status'),
+            ('Need_Index', 'Structural Need'),
+            ('Viability_Score', 'Launch Viability'),
+            ('Opportunity_Score', 'Opportunity Score'),
+            ('Cohort_Size', 'Cohort Size'),
+        ],
+        formatters={'Cohort_Size': lambda v: f"{int(v):,}" if pd.notna(v) else "0"},
+        max_rows=50,
+    )
+
+    jurisdiction_options = [
+        {'label': f"{row['Jurisdiction']} ({row['Status']})", 'value': row['Jurisdiction']}
+        for _, row in sorted_matrix_df.iterrows()
+    ]
+
+    return (
+        fig_map,
+        fig_donut,
+        fig_matrix,
+        map_summary,
+        map_table,
+        donut_summary,
+        donut_table,
+        matrix_summary,
+        matrix_table,
+        jurisdiction_options,
+    )
+
+
+def build_jurisdiction_details(loc_data):
     program_options = [
         {'label': j, 'value': j}
         for j in sorted(filtered_df['Jurisdiction'].unique())
@@ -924,6 +1178,8 @@ def _render_program_details(loc_name, is_open):
 
     content_elements.append(
         html.Div([
+            html.P([decorative_icon("bi bi-calendar-event me-2 text-primary"), html.B("Active Timeline: "), loc_data['Timeline']], className="mb-1"),
+            html.P([decorative_icon("bi bi-people-fill me-2 text-primary"), html.B("Cohort Size: "), loc_data['Cohort_Size']], className="mb-0")
             html.P([html.I(className="bi bi-calendar-event me-2 text-primary"), html.B("Active Timeline: "), loc_data['Timeline']], className="mb-1"),
             html.P([html.I(className="bi bi-people-fill me-2 text-primary"), html.B("Cohort Size: "), loc_data['Cohort_Size']], className="mb-0")
         ], className="small text-muted mb-3 bg-light p-2 rounded border")
@@ -931,6 +1187,7 @@ def _render_program_details(loc_name, is_open):
 
     content_elements.append(
         html.Div([
+            html.H6([decorative_icon("bi bi-server me-2"), "Administration & Tech Stack"], className="fw-bold text-dark mb-2"),
             html.H6([html.I(className="bi bi-server me-2"), "Administration & Tech Stack"], className="fw-bold text-dark mb-2"),
             html.P([html.B("Intake Partner: "), loc_data['Intake_Partner']], className="small text-primary mb-1"),
             html.P([html.B("Disbursement Partner: "), loc_data['Disbursement_Partner']], className="small text-success mb-2"),
@@ -940,6 +1197,7 @@ def _render_program_details(loc_name, is_open):
 
     content_elements.append(
         html.Div([
+            html.H6([decorative_icon("bi bi-wallet2 me-2"), "Funding Source & Mechanism"], className="fw-bold text-dark mb-1"),
             html.H6([html.I(className="bi bi-wallet2 me-2"), "Funding Source & Mechanism"], className="fw-bold text-dark mb-1"),
             html.P(f"Category: {loc_data.get('Funding_Category', 'N/A')}", className="small fw-bold text-primary mb-1"),
             html.P(loc_data.get('Funding_Detail', 'Detailed funding data verified.'), className="small text-muted mb-0 bg-white p-2 rounded border")
@@ -961,6 +1219,12 @@ def _render_program_details(loc_name, is_open):
     dynamic_opp_math = f"Viability ({loc_data.get('Viability_Score', 0)} × 0.6) + Need ({loc_data.get('Need_Index', 0)} × 0.4) = {loc_data.get('Opportunity_Score', 0)}"
     content_elements.extend([
         html.Div([
+            html.H6([decorative_icon("bi bi-calculator me-2"), f"Opportunity Score: {loc_data.get('Opportunity_Score', 0)}/100"], className="fw-bold text-primary mb-1"),
+            html.P(html.Em(dynamic_opp_math), className="small fw-bold text-dark mb-0 bg-white p-2 rounded border"),
+        ], className="bg-light p-3 rounded border mb-3"),
+    ])
+
+    return html.Div(content_elements)
             html.H6([html.I(className="bi bi-calculator me-2"), f"Opportunity Score: {loc_data.get('Opportunity_Score', 0)}/100"], className="fw-bold text-primary mb-1"),
             html.P(html.I(dynamic_opp_math), className="small fw-bold text-dark mb-0 bg-white p-2 rounded border"),
         ], className="bg-light p-3 rounded border mb-3"),
@@ -992,6 +1256,32 @@ def display_click_data(map_click, matrix_click, is_open):
             if customdata:
                 loc_name = customdata[0]
 
+    if not loc_name:
+        return is_open, dash.no_update
+
+    matching_rows = df[df['Jurisdiction'] == loc_name]
+    if matching_rows.empty:
+        return is_open, dash.no_update
+
+    return True, build_jurisdiction_details(matching_rows.iloc[0])
+
+
+@app.callback(
+    [Output("offcanvas-details", "is_open", allow_duplicate=True),
+     Output("offcanvas-content", "children", allow_duplicate=True)],
+    [Input("jurisdiction-detail-selector", "value")],
+    [State("offcanvas-details", "is_open")],
+    prevent_initial_call=True,
+)
+def display_selected_jurisdiction(selected_jurisdiction, is_open):
+    if not selected_jurisdiction:
+        return is_open, dash.no_update
+
+    matching_rows = df[df['Jurisdiction'] == selected_jurisdiction]
+    if matching_rows.empty:
+        return is_open, dash.no_update
+
+    return True, build_jurisdiction_details(matching_rows.iloc[0])
     return _render_program_details(loc_name, is_open)
 
 
