@@ -1,5 +1,5 @@
-import copy
 import csv
+import importlib
 import json
 import os
 import stat
@@ -13,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts import build_csv as build_csv_mod
+build_csv_mod = importlib.import_module("scripts.build_csv")
 
 
 def _load_valid_payload():
@@ -26,9 +26,7 @@ def test_repo_data_valid_and_csv_in_sync():
     assert len(programs) == 40
 
     # Verify committed CSV matches generated output byte-for-byte
-    build_csv_mod.build_csv(
-        build_csv_mod.DEFAULT_INPUT, build_csv_mod.DEFAULT_OUTPUT, check=True
-    )
+    build_csv_mod.build_csv(build_csv_mod.DEFAULT_INPUT, build_csv_mod.DEFAULT_OUTPUT, check=True)
 
     with build_csv_mod.DEFAULT_OUTPUT.open(encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
@@ -67,9 +65,7 @@ def test_build_csv_is_deterministic(tmp_path):
 
 def test_rejects_original_cook_county_invalid_viability_math():
     payload = _load_valid_payload()
-    cook = next(
-        p for p in payload["programs"] if p["Jurisdiction"] == "Cook County, IL (Promise)"
-    )
+    cook = next(p for p in payload["programs"] if p["Jurisdiction"] == "Cook County, IL (Promise)")
     cook["Viability_Math"] = "Base (100) - Preemption (0) - Permanent Budget (+4) = 92"
 
     with pytest.raises(build_csv_mod.ValidationError) as exc_info:

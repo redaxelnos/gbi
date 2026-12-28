@@ -1,11 +1,10 @@
-from contextvars import copy_context
 import json
 import math
-import dash
+from contextvars import copy_context
+
+import pandas as pd
 from dash._callback_context import context_value
 from dash._utils import AttributeDict
-import pandas as pd
-import pytest
 
 import app as gbi_app
 
@@ -66,11 +65,7 @@ def _find_component_by_id(component, target_id):
 
 def _run_with_triggered(prop_id, func, *args):
     def _runner():
-        context_value.set(
-            AttributeDict(
-                triggered_inputs=[{"prop_id": prop_id, "value": None}]
-            )
-        )
+        context_value.set(AttributeDict(triggered_inputs=[{"prop_id": prop_id, "value": None}]))
         return func(*args)
 
     ctx = copy_context()
@@ -257,7 +252,7 @@ def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
         ("Opportunity_Score", "Opportunity Score"),
         ("Cohort_Size", "Program Scale (Cohort Size)"),
     ]:
-        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+        fig_map, _fig_donut, fig_matrix = gbi_app.update_dashboards(
             metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
         )
         map_hover = fig_map.data[0].hovertemplate
@@ -351,8 +346,7 @@ def test_shared_filter_store_and_directory_filter_badge_and_reset():
     assert page == 0
     assert len(records) > 0
     assert all(
-        r["Status"] == "Active Pilot" and r["Demographic"] == "Maternal Health"
-        for r in records
+        r["Status"] == "Active Pilot" and r["Demographic"] == "Maternal Health" for r in records
     )
     assert "2 active filters" in badge_text
     assert badge_color == "primary"
@@ -420,7 +414,10 @@ def test_offcanvas_specific_jurisdictions_and_collapsed_methodology_accordion():
     assert str(stockton_row["Disbursement_Monthly"]) in stockton_text
     assert str(stockton_row["Need_Math"]) in stockton_text
     assert str(stockton_row["Viability_Math"]) in stockton_text
-    assert f"Effectiveness Score: {gbi_app._format_score(stockton_row['Effectiveness_Score'])}/100" in stockton_text
+    assert (
+        f"Effectiveness Score: {gbi_app._format_score(stockton_row['Effectiveness_Score'])}/100"
+        in stockton_text
+    )
     assert str(stockton_row["Eval_Summary"]) in stockton_text
     assert "Deployment Playbook" not in stockton_text
     stockton_anchors = _find_anchors(stockton_content)
@@ -457,8 +454,8 @@ def test_tab2_partner_layer_selector_switches_intake_and_disbursement():
         "donut_funding": None,
     }
 
-    fig_intake, header_in, subtitle_in, status_in, alert_in = gbi_app._render_vendor_chart_callback(
-        "tab-market", "Intake_Partner", arpa_filter_state
+    fig_intake, header_in, subtitle_in, _status_in, alert_in = (
+        gbi_app._render_vendor_chart_callback("tab-market", "Intake_Partner", arpa_filter_state)
     )
     assert "Intake" in fig_intake.layout.title.text
     assert fig_intake.layout.yaxis.title.text == "Intake Partner"
@@ -469,8 +466,10 @@ def test_tab2_partner_layer_selector_switches_intake_and_disbursement():
     assert "Pending RFP" not in intake_partners
     assert len(intake_partners) > 0
 
-    fig_disb, header_disb, subtitle_disb, status_disb, alert_disb = gbi_app._render_vendor_chart_callback(
-        "tab-market", "Disbursement_Partner", arpa_filter_state
+    fig_disb, header_disb, subtitle_disb, _status_disb, alert_disb = (
+        gbi_app._render_vendor_chart_callback(
+            "tab-market", "Disbursement_Partner", arpa_filter_state
+        )
     )
     assert "Disbursement" in fig_disb.layout.title.text
     assert fig_disb.layout.yaxis.title.text == "Disbursement Partner"
@@ -481,4 +480,3 @@ def test_tab2_partner_layer_selector_switches_intake_and_disbursement():
     assert "Unknown" not in disb_partners
     assert "Pending RFP" not in disb_partners
     assert len(disb_partners) > 0
-
