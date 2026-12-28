@@ -63,12 +63,13 @@ ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PAREN_NUMBER_RE = re.compile(r"\(([+-]?\d+(?:\.\d+)?)\)")
 TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
 DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (compatible; GBI-Directory-Validator/1.0; "
-    "+https://github.com/redaxelnos/gbi)"
+    "Mozilla/5.0 (compatible; GBI-Directory-Validator/1.0; +https://github.com/redaxelnos/gbi)"
 )
 
 
-def parse_float(value: str, field: str, line_no: int, jurisdiction: str) -> Tuple[Optional[float], Optional[str]]:
+def parse_float(
+    value: str, field: str, line_no: int, jurisdiction: str
+) -> Tuple[Optional[float], Optional[str]]:
     raw = (value or "").strip()
     if not raw:
         return None, f"Line {line_no} ({jurisdiction}): '{field}' is required and cannot be empty."
@@ -77,7 +78,10 @@ def parse_float(value: str, field: str, line_no: int, jurisdiction: str) -> Tupl
     except ValueError:
         return None, f"Line {line_no} ({jurisdiction}): '{field}' must be numeric, got {raw!r}."
     if not math.isfinite(num):
-        return None, f"Line {line_no} ({jurisdiction}): '{field}' must be a finite number, got {raw!r}."
+        return (
+            None,
+            f"Line {line_no} ({jurisdiction}): '{field}' must be a finite number, got {raw!r}.",
+        )
     return num, None
 
 
@@ -197,9 +201,11 @@ def validate_csv(
             errors.append(f"Line {idx} ({jurisdiction}): duplicate Jurisdiction entry.")
         seen_jurisdictions.add(jurisdiction)
 
-        for field in REQUIRED_NON_EMPTY_FIELDS:
-            if not (row.get(field) or "").strip():
-                errors.append(f"Line {idx} ({jurisdiction}): '{field}' cannot be empty.")
+        errors.extend(
+            f"Line {idx} ({jurisdiction}): '{field}' cannot be empty."
+            for field in REQUIRED_NON_EMPTY_FIELDS
+            if not (row.get(field) or "").strip()
+        )
 
         lat, err = parse_float(row.get("Lat", ""), "Lat", idx, jurisdiction)
         if err:
@@ -217,9 +223,13 @@ def validate_csv(
         if err:
             errors.append(err)
         elif not (0.0 <= need_idx <= 100.0):
-            errors.append(f"Line {idx} ({jurisdiction}): 'Need_Index' out of range [0, 100]: {need_idx}.")
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Need_Index' out of range [0, 100]: {need_idx}."
+            )
 
-        viability, err = parse_float(row.get("Viability_Score", ""), "Viability_Score", idx, jurisdiction)
+        viability, err = parse_float(
+            row.get("Viability_Score", ""), "Viability_Score", idx, jurisdiction
+        )
         if err:
             errors.append(err)
         elif not (0.0 <= viability <= 100.0):
@@ -254,7 +264,12 @@ def validate_csv(
 
         if viability is not None and (row.get("Viability_Math") or "").strip():
             math_err = validate_math_expression(
-                row["Viability_Math"], viability, "Viability_Math", "Viability_Score", idx, jurisdiction
+                row["Viability_Math"],
+                viability,
+                "Viability_Math",
+                "Viability_Score",
+                idx,
+                jurisdiction,
             )
             if math_err:
                 errors.append(math_err)
@@ -320,13 +335,17 @@ def validate_csv(
         # Source_URL and Eval_Link
         source_url = (row.get("Source_URL") or "").strip()
         if source_url:
-            url_err = validate_url(source_url, "Source_URL", idx, jurisdiction, require_non_root_path=False)
+            url_err = validate_url(
+                source_url, "Source_URL", idx, jurisdiction, require_non_root_path=False
+            )
             if url_err:
                 errors.append(url_err)
 
         eval_link = (row.get("Eval_Link") or "").strip()
         if eval_link:
-            url_err = validate_url(eval_link, "Eval_Link", idx, jurisdiction, require_non_root_path=True)
+            url_err = validate_url(
+                eval_link, "Eval_Link", idx, jurisdiction, require_non_root_path=True
+            )
             if url_err:
                 errors.append(url_err)
 
@@ -369,7 +388,7 @@ def check_url_reachability(
                     last_error = f"HTTP {code}"
                     retry_after = exc.headers.get("Retry-After") if exc.headers else None
                     if attempt < retries:
-                        delay = backoff_base * (2 ** attempt)
+                        delay = backoff_base * (2**attempt)
                         if retry_after and retry_after.isdigit():
                             delay = min(float(retry_after), 30.0)
                         time.sleep(delay)
@@ -380,7 +399,7 @@ def check_url_reachability(
                 if method == "HEAD":
                     continue
                 if attempt < retries:
-                    time.sleep(backoff_base * (2 ** attempt))
+                    time.sleep(backoff_base * (2**attempt))
                 break
     return "error", last_error or "Unknown request failure"
 
@@ -409,9 +428,7 @@ def check_links(
                     f"Line {idx} ({jurisdiction}): '{field}' unreachable ({detail}): {url}"
                 )
             elif status == "warn":
-                warnings.append(
-                    f"Line {idx} ({jurisdiction}): '{field}' warning ({detail}): {url}"
-                )
+                warnings.append(f"Line {idx} ({jurisdiction}): '{field}' warning ({detail}): {url}")
     return errors, warnings
 
 

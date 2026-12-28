@@ -1,3 +1,5 @@
+import importlib
+import itertools
 import os
 import sys
 import tempfile
@@ -5,16 +7,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dash
-from dash import dcc, html
 import dash_bootstrap_components as dbc
-from dash import html
-import pytest
+from dash import dcc, html
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import a11y_helpers
+a11y_helpers = importlib.import_module("a11y_helpers")
 
 
 def _import_gbi_app():
@@ -48,7 +48,11 @@ def test_all_four_graphs_wrapped_in_labeled_regions():
     region_nodes = [
         node
         for node in _walk_components(gbi_app.app.layout)
-        if getattr(node, "role", None) == "region" and getattr(node, "aria-label", None) is not None or (
+        if (
+            getattr(node, "role", None) == "region"
+            and getattr(node, "aria-label", None) is not None
+        )
+        or (
             isinstance(node, html.Div)
             and getattr(node, "role", None) == "region"
             and node.to_plotly_json().get("props", {}).get("aria-label")
@@ -90,9 +94,9 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
         )
 
     (
-        fig_map,
+        _fig_map,
         fig_donut,
-        fig_matrix,
+        _fig_matrix,
         map_summary,
         map_table,
         donut_summary,
@@ -138,13 +142,6 @@ def test_keyboard_selector_opens_offcanvas_with_aria_hidden_icons():
     for icon in detail_icons:
         props = icon.to_plotly_json().get("props", {})
         assert props.get("aria-hidden") == "true"
-    yield node
-    children = getattr(node, "children", None)
-    if isinstance(children, (list, tuple)):
-        for child in children:
-            yield from _walk_components(child)
-    elif children is not None and not isinstance(children, (str, int, float, bool)):
-        yield from _walk_components(children)
 
 
 def _heading_levels(node):
@@ -166,7 +163,7 @@ def _heading_levels(node):
 
 def _assert_no_skipped_heading_levels(levels):
     assert levels, "Expected at least one heading"
-    for prev, curr in zip(levels, levels[1:]):
+    for prev, curr in itertools.pairwise(levels):
         assert curr <= prev + 1, f"Skipped heading level: h{prev} -> h{curr} in {levels}"
 
 
@@ -199,7 +196,12 @@ def test_layout_has_single_h1_continuous_headings_and_persistent_live_regions():
         getattr(c, "id", None): c
         for c in _walk_components(layout)
         if getattr(c, "id", None)
-        in {"dashboard-status-live", "dashboard-alert-live", "vendor-status-live", "vendor-alert-live"}
+        in {
+            "dashboard-status-live",
+            "dashboard-alert-live",
+            "vendor-status-live",
+            "vendor-alert-live",
+        }
     }
     assert set(live_regions.keys()) == {
         "dashboard-status-live",
