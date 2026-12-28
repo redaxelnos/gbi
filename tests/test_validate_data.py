@@ -1,8 +1,14 @@
+import concurrent.futures
 import csv
 import datetime
 import importlib
 import os
 import sys
+import threading
+import time
+from unittest.mock import patch
+
+import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -127,3 +133,178 @@ def test_freshness_check_flags_stale_records(tmp_path):
         reference_date=datetime.date(2026, 12, 28),
     )
     assert any("Line 2" in e and "is stale" in e for e in errors)
+
+
+def test_check_links_runs_concurrently_and_achieves_speedup():
+    rows = [
+        {
+            "Jurisdiction": f"City {i}",
+            "Source_URL": f"https://example.org/city-{i}",
+            "Eval_Link": "",
+        }
+        for i in range(8)
+    ]
+    per_url_delay = 0.06
+    active = 0
+    peak_active = 0
+    lock = threading.Lock()
+
+    def slow_check(url, retries=3, timeout=10):
+        nonlocal active, peak_active
+        with lock:
+            active += 1
+            peak_active = max(peak_active, active)
+        try:
+            time.sleep(per_url_delay)
+            return "ok", "HTTP 200"
+        finally:
+            with lock:
+                active -= 1
+
+    with patch.object(validate_data, "check_url_reachability", side_effect=slow_check):
+        seq_start = time.monotonic()
+        seq_errors, seq_warnings = validate_data.check_links(rows, max_workers=1)
+        seq_elapsed = time.monotonic() - seq_start
+
+        peak_active = 0
+        conc_start = time.monotonic()
+        conc_errors, conc_warnings = validate_data.check_links(rows, max_workers=8)
+        conc_elapsed = time.monotonic() - conc_start
+
+    assert seq_errors == [] and seq_warnings == []
+    assert conc_errors == [] and conc_warnings == []
+    assert peak_active > 1
+    assert conc_elapsed < seq_elapsed * 0.5
+
+
+def test_check_links_deduplicates_urls_across_rows_and_fields():
+    shared_ok = "https://example.org/shared-ok"
+    shared_err = "https://example.org/shared-err"
+    shared_warn = "https://example.org/shared-warn"
+    rows = [
+        {
+            "Jurisdiction": "Alpha",
+            "Source_URL": shared_ok,
+            "Eval_Link": shared_err,
+        },
+        {
+            "Jurisdiction": "Beta",
+            "Source_URL": f"  {shared_err}  ",
+            "Eval_Link": shared_warn,
+        },
+        {
+            "Jurisdiction": "Gamma",
+            "Source_URL": shared_warn,
+            "Eval_Link": shared_ok,
+        },
+    ]
+    calls = []
+    lock = threading.Lock()
+
+    def fake_check(url, retries=3, timeout=10):
+        with lock:
+            calls.append((url, retries, timeout))
+        if url == shared_err:
+            return "error", "HTTP 404"
+        if url == shared_warn:
+            return "warn", "HTTP 403 (bot protection / WAF)"
+        return "ok", "HTTP 200"
+
+    with patch.object(validate_data, "check_url_reachability", side_effect=fake_check):
+        errors, warnings = validate_data.check_links(rows, retries=2, timeout=5, max_workers=4)
+
+    assert len(calls) == 3
+    assert {c[0] for c in calls} == {shared_ok, shared_err, shared_warn}
+    assert all(c[1] == 2 and c[2] == 5 for c in calls)
+    assert errors == [
+        f"Line 2 (Alpha): 'Eval_Link' unreachable (HTTP 404): {shared_err}",
+        f"Line 3 (Beta): 'Source_URL' unreachable (HTTP 404): {shared_err}",
+    ]
+    assert warnings == [
+        f"Line 3 (Beta): 'Eval_Link' warning (HTTP 403 (bot protection / WAF)): {shared_warn}",
+        f"Line 4 (Gamma): 'Source_URL' warning (HTTP 403 (bot protection / WAF)): {shared_warn}",
+    ]
+
+
+def test_check_links_preserves_csv_row_and_field_order():
+    rows = [
+        {
+            "Jurisdiction": "Row Two",
+            "Source_URL": "https://example.org/1-slow-err",
+            "Eval_Link": "https://example.org/2-slow-warn",
+        },
+        {
+            "Jurisdiction": "Row Three",
+            "Source_URL": "https://example.org/3-fast-err",
+            "Eval_Link": "https://example.org/4-fast-warn",
+        },
+    ]
+    delays = {
+        "https://example.org/1-slow-err": (0.08, ("error", "HTTP 500")),
+        "https://example.org/2-slow-warn": (0.06, ("warn", "HTTP 403 (bot protection / WAF)")),
+        "https://example.org/3-fast-err": (0.01, ("error", "HTTP 404")),
+        "https://example.org/4-fast-warn": (0.00, ("warn", "HTTP 403 (bot protection / WAF)")),
+    }
+
+    def staggered_check(url, retries=3, timeout=10):
+        delay, result = delays[url]
+        time.sleep(delay)
+        return result
+
+    with patch.object(validate_data, "check_url_reachability", side_effect=staggered_check):
+        errors, warnings = validate_data.check_links(rows, max_workers=4)
+
+    assert errors == [
+        "Line 2 (Row Two): 'Source_URL' unreachable (HTTP 500): https://example.org/1-slow-err",
+        "Line 3 (Row Three): 'Source_URL' unreachable (HTTP 404): https://example.org/3-fast-err",
+    ]
+    assert warnings == [
+        (
+            "Line 2 (Row Two): 'Eval_Link' warning (HTTP 403 (bot protection / WAF)): "
+            "https://example.org/2-slow-warn"
+        ),
+        (
+            "Line 3 (Row Three): 'Eval_Link' warning (HTTP 403 (bot protection / WAF)): "
+            "https://example.org/4-fast-warn"
+        ),
+    ]
+
+
+def test_check_links_skips_thread_pool_for_empty_urls():
+    with patch.object(concurrent.futures, "ThreadPoolExecutor") as mock_executor:
+        assert validate_data.check_links([]) == ([], [])
+        assert validate_data.check_links(
+            [{"Jurisdiction": "Blank", "Source_URL": "   ", "Eval_Link": ""}]
+        ) == ([], [])
+        mock_executor.assert_not_called()
+
+
+def test_check_links_and_cli_reject_invalid_max_workers():
+    with pytest.raises(ValueError, match="max_workers must be at least 1"):
+        validate_data.check_links([], max_workers=0)
+
+    with pytest.raises(SystemExit) as exc_info:
+        validate_data.main(["--csv", validate_data.DEFAULT_CSV_PATH, "--max-workers", "0"])
+    assert exc_info.value.code == 2
+
+
+def test_main_passes_max_workers_to_check_links():
+    with patch.object(validate_data, "check_links", return_value=([], [])) as mock_check_links:
+        exit_code = validate_data.main(
+            [
+                "--csv",
+                validate_data.DEFAULT_CSV_PATH,
+                "--check-links",
+                "--retries",
+                "2",
+                "--timeout",
+                "7",
+                "--max-workers",
+                "4",
+            ]
+        )
+
+    assert exit_code == 0
+    mock_check_links.assert_called_once()
+    _, kwargs = mock_check_links.call_args
+    assert kwargs == {"retries": 2, "timeout": 7, "max_workers": 4}

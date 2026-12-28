@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import csv
 import datetime
 import math
@@ -65,6 +66,7 @@ TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (compatible; GBI-Directory-Validator/1.0; +https://github.com/redaxelnos/gbi)"
 )
+DEFAULT_MAX_WORKERS = 8
 
 
 def parse_float(
@@ -408,20 +410,42 @@ def check_links(
     rows: Sequence[Dict[str, str]],
     retries: int = 3,
     timeout: int = 10,
+    max_workers: int = DEFAULT_MAX_WORKERS,
 ) -> Tuple[List[str], List[str]]:
     """Verify reachability of all Source_URL and populated Eval_Link URLs."""
+    if max_workers < 1:
+        raise ValueError("max_workers must be at least 1.")
+
+    unique_urls: List[str] = []
+    seen_urls: Dict[str, None] = {}
+    for row in rows:
+        for field in ("Source_URL", "Eval_Link"):
+            url = (row.get(field) or "").strip()
+            if url and url not in seen_urls:
+                seen_urls[url] = None
+                unique_urls.append(url)
+
+    if not unique_urls:
+        return [], []
+
+    cache: Dict[str, Tuple[str, str]] = {}
+    worker_count = min(max_workers, len(unique_urls))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as executor:
+        future_to_url = {
+            executor.submit(check_url_reachability, url, retries=retries, timeout=timeout): url
+            for url in unique_urls
+        }
+        for future, url in future_to_url.items():
+            cache[url] = future.result()
+
     errors: List[str] = []
     warnings: List[str] = []
-    cache: Dict[str, Tuple[str, str]] = {}
-
     for idx, row in enumerate(rows, start=2):
         jurisdiction = (row.get("Jurisdiction") or "").strip() or f"<row {idx}>"
         for field in ("Source_URL", "Eval_Link"):
             url = (row.get(field) or "").strip()
             if not url:
                 continue
-            if url not in cache:
-                cache[url] = check_url_reachability(url, retries=retries, timeout=timeout)
             status, detail = cache[url]
             if status == "error":
                 errors.append(
@@ -469,7 +493,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default=10,
         help="Per-request HTTP timeout in seconds during --check-links.",
     )
+    parser.add_argument(
+        "--max-workers",
+        type=int,
+        default=DEFAULT_MAX_WORKERS,
+        help="Maximum number of concurrent worker threads during --check-links (default: 8).",
+    )
     args = parser.parse_args(argv)
+
+    if args.max_workers < 1:
+        parser.error("--max-workers must be at least 1")
 
     errors, rows = validate_csv(
         args.csv,
@@ -479,7 +512,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     warnings: List[str] = []
     if not errors and args.check_links:
-        link_errors, warnings = check_links(rows, retries=args.retries, timeout=args.timeout)
+        link_errors, warnings = check_links(
+            rows,
+            retries=args.retries,
+            timeout=args.timeout,
+            max_workers=args.max_workers,
+        )
         errors.extend(link_errors)
 
     for warning in warnings:
