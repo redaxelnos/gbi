@@ -47,7 +47,9 @@ def test_tab1_program_selector_and_open_details_opens_offcanvas():
 
 def test_tab3_datatable_row_selection_opens_offcanvas():
     records = gbi_app.df_table.to_dict("records")
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "datatable-interactivity.selected_rows"}]})()
+    fake_ctx = type(
+        "Ctx", (), {"triggered": [{"prop_id": "datatable-interactivity.selected_rows"}]}
+    )()
 
     with patch.object(dash, "callback_context", fake_ctx):
         is_open, content = gbi_app.display_keyboard_program_details(
@@ -86,7 +88,7 @@ def test_sync_funding_filter_from_donut_click_and_reset():
         )
     assert duplicate is dash.no_update
 
-    # Clicking Reset Chart Filter restores all funding categories
+    # Clicking Reset All Filters clears funding-filter to [] (empty-as-all)
     reset_ctx = type("Ctx", (), {"triggered": [{"prop_id": "reset-chart-btn.n_clicks"}]})()
     with patch.object(dash, "callback_context", reset_ctx):
         reset_val = gbi_app.sync_funding_filter(
@@ -94,7 +96,7 @@ def test_sync_funding_filter_from_donut_click_and_reset():
             reset_clicks=1,
             current_funding=[target_category],
         )
-    assert reset_val == all_categories
+    assert reset_val == []
 
 
 def test_update_dashboards_keeps_program_selector_options_in_sync():
@@ -102,9 +104,10 @@ def test_update_dashboards_keeps_program_selector_options_in_sync():
     demos = gbi_app.df["Demographic"].unique().tolist()
     one_funding = [gbi_app.df["Funding_Category"].unique()[0]]
 
-    fig_map, fig_donut, fig_matrix, program_options = gbi_app.update_dashboards(
+    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
         "Opportunity_Score", statuses, demos, one_funding
     )
+    program_options = gbi_app.build_program_selector_options(statuses, demos, one_funding)
     assert fig_map is not None
     assert fig_donut is not None
     assert fig_matrix is not None
