@@ -1,0 +1,46 @@
+{
+  "repository": "redaxelnos/gbi",
+  "generated_at": "2026-12-28T16:50:11.805434+00:00",
+  "datasets_validated": 1,
+  "datasets": [
+    {
+      "source": "gbi_master_database",
+      "file": "gbi_master_database.csv",
+      "record_count": 40,
+      "columns": [
+        "Jurisdiction",
+        "Lat",
+        "Lon",
+        "Status",
+        "Need_Index",
+        "Viability_Score",
+        "Funding_Category",
+        "Funding_Detail",
+        "Demographic",
+        "Intake_Partner",
+        "Disbursement_Partner",
+        "Vendor_Rationale",
+        "Cohort_Size",
+        "Disbursement_Monthly",
+        "Timeline",
+        "Need_Math",
+        "Viability_Math",
+        "Rationale",
+        "Deployment_Playbook",
+        "Effectiveness_Score",
+        "Eval_Summary",
+        "Eval_Link",
+        "Opportunity_Score"
+      ],
+      "status_breakdown": {
+        "Completed": 20,
+        "Active Pilot": 15,
+        "Banned / Blocked": 3,
+        "Target Opportunity": 2
+      },
+      "file_size_bytes": 26405,
+      "refreshed_at": "2026-12-28T16:50:11.805539+00:00",
+      "status": "ok"
+    }
+  ]
+}
