@@ -99,6 +99,21 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
         matrix_table,
     ) = gbi_app.build_dashboard_a11y_summaries(gbi_app.df, "Opportunity_Score")
 
+    with patch.object(dash, "callback_context", fake_ctx):
+        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+            "Opportunity_Score", statuses, demos, funding, None
+        )
+        (
+            map_summary,
+            map_table,
+            donut_summary,
+            donut_table,
+            matrix_summary,
+            matrix_table,
+            jurisdiction_options,
+        ) = gbi_app.update_dashboard_a11y_summaries(
+            "Opportunity_Score", statuses, demos, funding, None
+        )
     assert fig_map is not None
     assert fig_matrix is not None
     assert fig_donut.data[0].textinfo == "percent+label"
