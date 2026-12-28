@@ -1,0 +1,162 @@
+import os
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import dash
+from dash import html
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import a11y_helpers
+
+
+def _import_gbi_app():
+    orig_cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        os.chdir(tmp_dir)
+        try:
+            import app as gbi_app_module
+        finally:
+            os.chdir(orig_cwd)
+    return gbi_app_module
+
+
+gbi_app = _import_gbi_app()
+
+
+def _walk_components(node):
+    if node is None:
+        return
+    yield node
+    children = getattr(node, "children", None)
+    if isinstance(children, (list, tuple)):
+        for child in children:
+            yield from _walk_components(child)
+    elif children is not None and not isinstance(children, (str, int, float, bool)):
+        yield from _walk_components(children)
+
+
+def _heading_levels(node):
+    mapping = {
+        html.H1: 1,
+        html.H2: 2,
+        html.H3: 3,
+        html.H4: 4,
+        html.H5: 5,
+        html.H6: 6,
+    }
+    levels = []
+    for comp in _walk_components(node):
+        level = mapping.get(type(comp))
+        if level is not None:
+            levels.append(level)
+    return levels
+
+
+def _assert_no_skipped_heading_levels(levels):
+    assert levels, "Expected at least one heading"
+    for prev, curr in zip(levels, levels[1:]):
+        assert curr <= prev + 1, f"Skipped heading level: h{prev} -> h{curr} in {levels}"
+
+
+def test_semantic_heading_and_live_region_helpers():
+    h1 = a11y_helpers.semantic_heading("Title", level=1, visual_level=2, class_name="fw-bold")
+    assert isinstance(h1, html.H1)
+    assert "h2" in h1.className
+    assert "fw-bold" in h1.className
+
+    status = a11y_helpers.live_region("test-status", politeness="polite")
+    assert status.role == "status"
+    assert getattr(status, "aria-live") == "polite"
+    assert getattr(status, "aria-atomic") == "true"
+
+    alert = a11y_helpers.live_region("test-alert", politeness="assertive")
+    assert alert.role == "alert"
+    assert getattr(alert, "aria-live") == "assertive"
+    assert getattr(alert, "aria-atomic") == "true"
+
+
+def test_layout_has_single_h1_continuous_headings_and_persistent_live_regions():
+    layout = gbi_app.app.layout
+    all_levels = _heading_levels(layout)
+    assert all_levels.count(1) == 1
+    assert all_levels[0] == 1
+    _assert_no_skipped_heading_levels(all_levels)
+
+    # Verify persistent live regions are mounted in the layout
+    live_regions = {
+        getattr(c, "id", None): c
+        for c in _walk_components(layout)
+        if getattr(c, "id", None)
+        in {"dashboard-status-live", "dashboard-alert-live", "vendor-status-live", "vendor-alert-live"}
+    }
+    assert set(live_regions.keys()) == {
+        "dashboard-status-live",
+        "dashboard-alert-live",
+        "vendor-status-live",
+        "vendor-alert-live",
+    }
+    assert live_regions["dashboard-status-live"].role == "status"
+    assert live_regions["dashboard-alert-live"].role == "alert"
+    assert live_regions["vendor-status-live"].role == "status"
+    assert live_regions["vendor-alert-live"].role == "alert"
+
+
+def test_update_dashboards_emits_polite_status_and_empty_alert():
+    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "status-filter.value"}]})()
+    all_statuses = gbi_app.df["Status"].unique().tolist()
+    all_demos = gbi_app.df["Demographic"].unique().tolist()
+    all_funding = gbi_app.df["Funding_Category"].unique().tolist()
+
+    with patch.object(dash, "callback_context", fake_ctx):
+        _, _, _, status_msg, alert_msg = gbi_app.update_dashboards(
+            "Opportunity_Score", all_statuses, all_demos, all_funding, None, None
+        )
+    assert "Dashboard updated" in status_msg
+    assert alert_msg == ""
+
+    with patch.object(dash, "callback_context", fake_ctx):
+        _, _, _, empty_status, empty_alert = gbi_app.update_dashboards(
+            "Opportunity_Score", [], all_demos, all_funding, None, None
+        )
+    assert empty_status == ""
+    assert "No programs match" in empty_alert
+
+
+def test_render_vendor_chart_emits_polite_status_and_empty_alert():
+    all_statuses = gbi_app.df["Status"].unique().tolist()
+    all_demos = gbi_app.df["Demographic"].unique().tolist()
+    all_funding = gbi_app.df["Funding_Category"].unique().tolist()
+
+    fig, status_msg, alert_msg = gbi_app.render_vendor_chart(
+        "tab-market", all_statuses, all_demos, all_funding
+    )
+    assert fig is not dash.no_update
+    assert "Vendor market share chart updated" in status_msg
+    assert alert_msg == ""
+
+    _, empty_status, empty_alert = gbi_app.render_vendor_chart(
+        "tab-market", [], all_demos, all_funding
+    )
+    assert empty_status == ""
+    assert "No verified intake providers match" in empty_alert
+
+
+def test_offcanvas_drawer_uses_sequential_h2_to_h3_headings():
+    valid_jurisdiction = gbi_app.df["Jurisdiction"].iloc[0]
+    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "gbi-map.clickData"}]})()
+    click_data = {"points": [{"hovertext": valid_jurisdiction}]}
+
+    with patch.object(dash, "callback_context", fake_ctx):
+        is_open, content = gbi_app.display_click_data(click_data, None, False)
+
+    assert is_open is True
+    drawer_levels = _heading_levels(content)
+    assert drawer_levels[0] == 2
+    assert set(drawer_levels) == {2, 3}
+    _assert_no_skipped_heading_levels(drawer_levels)
