@@ -1,15 +1,14 @@
 import csv
 import datetime
+import importlib
 import os
 import sys
-
-import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from scripts import validate_data
+validate_data = importlib.import_module("scripts.validate_data")
 
 
 def _write_csv(tmp_path, rows, fieldnames):
