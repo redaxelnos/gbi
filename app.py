@@ -610,20 +610,20 @@ app.layout = dbc.Container([
                 dbc.Col([
                     # Map
                     dbc.Card([
-                        dbc.CardBody([dcc.Graph(id='gbi-map', style={'height': '48vh'})], className="p-0")
+                        dbc.CardBody([dcc.Graph(id='gbi-map', style={'height': '48vh', 'minHeight': '360px'})], className="p-0")
                     ], className="shadow-sm border-0 rounded overflow-hidden mt-4 mb-4"),
 
                     # Comparative Analytics
                     dbc.Row([
                         dbc.Col([
                             dbc.Card([
-                                dbc.CardBody([dcc.Graph(id='funding-donut', style={'height': '32vh'})], className="p-1")
+                                dbc.CardBody([dcc.Graph(id='funding-donut', style={'height': '32vh', 'minHeight': '300px'})], className="p-1")
                             ], className="shadow-sm border-0 rounded")
                         ], md=4),
                         
                         dbc.Col([
                             dbc.Card([
-                                dbc.CardBody([dcc.Graph(id='risk-matrix', style={'height': '36vh'})], className="p-1")
+                                dbc.CardBody([dcc.Graph(id='risk-matrix', style={'height': '36vh', 'minHeight': '320px'})], className="p-1")
                             ], className="shadow-sm border-0 rounded")
                         ], md=8),
                     ])
@@ -641,7 +641,7 @@ app.layout = dbc.Container([
                         dbc.CardHeader([html.I(className="bi bi-cpu me-2"), "Verified Intake Market Share"], className="fw-bold bg-dark text-white"),
                         dbc.CardBody([
                             html.P("Analyzing verified technology platforms managing municipal guaranteed income pilots.", className="text-muted small mb-2"),
-                            dcc.Graph(id='vendor-bar-chart', style={'height': '50vh'})
+                            dcc.Graph(id='vendor-bar-chart', style={'height': '50vh', 'minHeight': '360px'})
                         ])
                     ], className="shadow-sm border-0 rounded mt-4 mb-4")
                 ], md=8),
@@ -720,7 +720,7 @@ app.layout = dbc.Container([
     dbc.Offcanvas(
         id="offcanvas-details",
         title="Program Intelligence Details",
-        is_open=False, placement="end", style={"width": "480px"},
+        is_open=False, placement="end", style={"width": "min(480px, 100vw)", "maxWidth": "100vw"},
         children=[html.Div(id="offcanvas-content")],
     ),
 
@@ -753,7 +753,15 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
             labels={'Intake_Partner': 'Intake Partner', 'Program Count': 'Number of Verified Pilots'},
             color='Intake_Partner', color_discrete_sequence=px.colors.qualitative.Plotly
         )
-        fig.update_layout(showlegend=False, margin={"r": 20, "t": 50, "l": 20, "b": 20}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
+        fig.update_layout(
+            autosize=True,
+            showlegend=False,
+            margin={"r": 20, "t": 44, "l": 20, "b": 20},
+            xaxis=dict(automargin=True),
+            yaxis=dict(automargin=True),
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
+        )
         return fig
     return dash.no_update
 
@@ -820,7 +828,10 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         hovertemplate="<b>%{hovertext}</b><br>Status: %{customdata[0]}<br>Cohort Size: %{customdata[1]}<br>Opportunity Score: %{customdata[2]}<extra></extra>"
     )
     fig_map.update_layout(
-        margin={"r": 0, "t": 0, "l": 0, "b": 0}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)'
+        autosize=True,
+        margin={"r": 0, "t": 0, "l": 0, "b": 0},
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
     )
 
     # 2. Donut Chart
@@ -833,9 +844,10 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         textinfo='none'
     )
     fig_donut.update_layout(
-        margin={"r": 10, "t": 40, "l": 10, "b": 100}, 
+        autosize=True,
+        margin={"r": 10, "t": 36, "l": 10, "b": 40}, 
         paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
-        legend=dict(orientation="h", yanchor="top", y=-0.1, xanchor="center", x=0.5)
+        legend=dict(orientation="h", yanchor="top", y=-0.05, xanchor="center", x=0.5)
     )
 
     # 3. Risk Matrix
@@ -852,8 +864,13 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         fig_matrix = px.scatter(title="Strategic Evaluation: Need vs. Pilot Viability")
         
     fig_matrix.update_layout(
-        margin={"r": 20, "t": 40, "l": 20, "b": 80}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
-        legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5)
+        autosize=True,
+        margin={"r": 16, "t": 36, "l": 16, "b": 40},
+        xaxis=dict(automargin=True),
+        yaxis=dict(automargin=True),
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5)
     )
 
     return fig_map, fig_donut, fig_matrix
