@@ -7,7 +7,6 @@ from unittest.mock import patch
 import dash
 from dash import dcc, html
 import dash_bootstrap_components as dbc
-from dash import html
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -78,49 +77,33 @@ def test_all_decorative_bootstrap_icons_have_aria_hidden():
         assert props.get("aria-hidden") == "true"
 
 
-def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
+def test_update_dashboards_returns_figures_and_live_messages():
     fake_ctx = type("Ctx", (), {"triggered": []})()
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     with patch.object(dash, "callback_context", fake_ctx):
-        result = gbi_app.update_dashboards(
+        fig_map, fig_donut, fig_matrix, status_msg, alert_msg = gbi_app.update_dashboards(
             "Opportunity_Score", statuses, demos, funding, None, None
         )
 
-    (
-        fig_map,
-        fig_donut,
-        fig_matrix,
-        map_summary,
-        map_table,
-        donut_summary,
-        donut_table,
-        matrix_summary,
-        matrix_table,
-        jurisdiction_options,
-    ) = result
-
-    assert fig_donut.data[0].textinfo == "percent+label"
-    assert isinstance(map_summary, html.P)
-    assert isinstance(donut_summary, html.P)
-    assert isinstance(matrix_summary, html.P)
-    assert isinstance(map_table, dbc.Table)
-    assert isinstance(donut_table, dbc.Table)
-    assert isinstance(matrix_table, dbc.Table)
-    assert len(jurisdiction_options) == len(gbi_app.df)
+    assert len(fig_map.data) >= 1
+    assert len(fig_donut.data) == 1
+    assert len(fig_matrix.data) >= 1
+    assert "Dashboard updated" in status_msg
+    assert alert_msg == ""
 
 
-def test_render_vendor_chart_returns_summary_and_table():
+def test_render_vendor_chart_returns_figure_and_status():
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig, summary, table = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    fig, status_msg, alert_msg = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
     assert fig is not dash.no_update
-    assert isinstance(summary, html.P)
-    assert isinstance(table, dbc.Table)
+    assert "Vendor market share chart updated" in status_msg
+    assert alert_msg == ""
 
 
 def test_keyboard_selector_opens_offcanvas_with_aria_hidden_icons():
@@ -138,13 +121,6 @@ def test_keyboard_selector_opens_offcanvas_with_aria_hidden_icons():
     for icon in detail_icons:
         props = icon.to_plotly_json().get("props", {})
         assert props.get("aria-hidden") == "true"
-    yield node
-    children = getattr(node, "children", None)
-    if isinstance(children, (list, tuple)):
-        for child in children:
-            yield from _walk_components(child)
-    elif children is not None and not isinstance(children, (str, int, float, bool)):
-        yield from _walk_components(children)
 
 
 def _heading_levels(node):
