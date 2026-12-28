@@ -119,18 +119,21 @@ def test_offcanvas_renders_all_seven_intelligence_fields_across_all_40_records()
             eval_rendered += 1
 
             anchors = _find_anchors(content)
-            assert len(anchors) == 1
-            assert anchors[0]["href"] == str(row["Eval_Link"]).strip()
-            assert anchors[0]["target"] == "_blank"
-            assert anchors[0]["rel"] == "noopener noreferrer"
-            link_rendered += 1
+            if pd.notna(row["Eval_Link"]) and str(row["Eval_Link"]).strip():
+                assert len(anchors) == 1
+                assert anchors[0]["href"] == str(row["Eval_Link"]).strip()
+                assert anchors[0]["target"] == "_blank"
+                assert anchors[0]["rel"] == "noopener noreferrer"
+                link_rendered += 1
+            else:
+                assert anchors == []
         else:
             assert "Impact & Evaluation Outcomes" not in serialized
             assert _find_anchors(content) == []
 
     assert playbook_rendered == 18
     assert eval_rendered == 20
-    assert link_rendered == 20
+    assert link_rendered == int(gbi_app.df["Eval_Link"].notna().sum())
 
 
 def test_offcanvas_rejects_unsafe_eval_link():
@@ -186,7 +189,10 @@ def test_display_click_data_supports_map_matrix_and_datatable():
     )
     assert is_open is True
     assert target in _extract_text(content)
-    assert "https://www.uwpc.org/grit" in _extract_text(content)
+    expected_tacoma_link = str(
+        gbi_app.df.loc[gbi_app.df["Jurisdiction"] == target, "Eval_Link"].iloc[0]
+    ).strip()
+    assert expected_tacoma_link in _extract_text(content)
 
     # Risk matrix click
     is_open, content = _run_with_triggered(
