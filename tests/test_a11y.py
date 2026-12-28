@@ -87,12 +87,31 @@ def test_update_dashboards_returns_figures_and_live_messages():
         fig_map, fig_donut, fig_matrix, status_msg, alert_msg = gbi_app.update_dashboards(
             "Opportunity_Score", statuses, demos, funding, None, None
         )
+        (
+            map_summary,
+            map_table,
+            donut_summary,
+            donut_table,
+            matrix_summary,
+            matrix_table,
+            jurisdiction_options,
+        ) = gbi_app.update_dashboard_a11y_summaries(
+            "Opportunity_Score", statuses, demos, funding, None
+        )
 
     assert len(fig_map.data) >= 1
     assert len(fig_donut.data) == 1
     assert len(fig_matrix.data) >= 1
     assert "Dashboard updated" in status_msg
     assert alert_msg == ""
+    assert fig_donut.data[0].textinfo == "percent+label"
+    assert isinstance(map_summary, html.P)
+    assert isinstance(donut_summary, html.P)
+    assert isinstance(matrix_summary, html.P)
+    assert isinstance(map_table, dbc.Table)
+    assert isinstance(donut_table, dbc.Table)
+    assert isinstance(matrix_table, dbc.Table)
+    assert len(jurisdiction_options) == len(gbi_app.df)
 
 
 def test_render_vendor_chart_returns_figure_and_status():
@@ -101,7 +120,17 @@ def test_render_vendor_chart_returns_figure_and_status():
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     fig, status_msg, alert_msg = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    fig_intake, fig_disb = gbi_app.render_vendor_charts("tab-market", statuses, demos, funding, None)
+    summary, table, disb_summary, disb_table = gbi_app.update_vendor_a11y_summary(
+        "tab-market", statuses, demos, funding, None
+    )
     assert fig is not dash.no_update
+    assert fig_intake is not dash.no_update
+    assert fig_disb is not dash.no_update
+    assert isinstance(summary, html.P)
+    assert isinstance(table, dbc.Table)
+    assert isinstance(disb_summary, html.P)
+    assert isinstance(disb_table, dbc.Table)
     assert "Vendor market share chart updated" in status_msg
     assert alert_msg == ""
 
