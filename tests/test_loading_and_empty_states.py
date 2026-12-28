@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+
 from dash import dcc
 
 import app as gbi_app

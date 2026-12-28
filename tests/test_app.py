@@ -1,11 +1,9 @@
-from contextvars import copy_context
 import json
-import math
-import dash
+from contextvars import copy_context
+
+import pandas as pd
 from dash._callback_context import context_value
 from dash._utils import AttributeDict
-import pandas as pd
-import pytest
 
 import app as gbi_app
 
@@ -66,11 +64,7 @@ def _find_component_by_id(component, target_id):
 
 def _run_with_triggered(prop_id, func, *args):
     def _runner():
-        context_value.set(
-            AttributeDict(
-                triggered_inputs=[{"prop_id": prop_id, "value": None}]
-            )
-        )
+        context_value.set(AttributeDict(triggered_inputs=[{"prop_id": prop_id, "value": None}]))
         return func(*args)
 
     ctx = copy_context()
@@ -266,6 +260,8 @@ def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
     ]:
         fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
             metric, gbi_app.ALL_STATUSES, [], [], None
+        fig_map, _fig_donut, fig_matrix = gbi_app.update_dashboards(
+            metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
         )
         map_hover = fig_map.data[0].hovertemplate
         assert expected_label in map_hover

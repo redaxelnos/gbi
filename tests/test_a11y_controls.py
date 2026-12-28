@@ -47,7 +47,9 @@ def test_tab1_program_selector_and_open_details_opens_offcanvas():
 
 def test_tab3_datatable_row_selection_opens_offcanvas():
     records = gbi_app.df_table.to_dict("records")
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "datatable-interactivity.selected_rows"}]})()
+    fake_ctx = type(
+        "Ctx", (), {"triggered": [{"prop_id": "datatable-interactivity.selected_rows"}]}
+    )()
 
     with patch.object(dash, "callback_context", fake_ctx):
         is_open, content = gbi_app.display_keyboard_program_details(
