@@ -103,7 +103,6 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
         ) = gbi_app.update_dashboard_a11y_summaries(
             "Opportunity_Score", statuses, demos, funding, None
         )
-
     assert fig_map is not None
     assert fig_matrix is not None
     assert fig_donut.data[0].textinfo == "percent+label"

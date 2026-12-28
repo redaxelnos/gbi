@@ -219,55 +219,142 @@ def test_reset_all_filters_and_donut_sync():
     metric, statuses, demos, funding, click_data = gbi_app.reset_all_filters(1)
     assert metric == gbi_app.DEFAULT_METRIC
     assert statuses == gbi_app.ALL_STATUSES
-    assert demos == gbi_app.ALL_DEMOS
-    assert funding == gbi_app.ALL_FUNDING
+    assert demos == []
+    assert funding == []
     assert click_data is None
 
-    # Donut click sets store
-    val = _run_with_triggered(
-        "funding-donut.clickData",
-        gbi_app.sync_donut_selection,
-        {"points": [{"label": "Public ARPA"}]},
-        gbi_app.ALL_FUNDING,
-        0,
-    )
-    assert val == "Public ARPA"
+    # Tab 2 reset button triggers the same full reset
+    metric2, statuses2, demos2, funding2, click_data2 = gbi_app.reset_all_filters(None, 1)
+    assert metric2 == gbi_app.DEFAULT_METRIC
+    assert statuses2 == gbi_app.ALL_STATUSES
+    assert demos2 == []
+    assert funding2 == []
+    assert click_data2 is None
 
-    # Reset clears store
-    val = _run_with_triggered(
-        "reset-chart-btn.n_clicks",
-        gbi_app.sync_donut_selection,
+    # Donut click syncs directly into funding-filter
+    updated_funding = gbi_app.sync_funding_from_donut(
         {"points": [{"label": "Public ARPA"}]},
-        gbi_app.ALL_FUNDING,
-        1,
+        [],
     )
-    assert val is None
+    assert updated_funding == ["Public ARPA"]
+
+    # Clicking the same slice again is a no-op
+    assert (
+        gbi_app.sync_funding_from_donut(
+            {"points": [{"label": "Public ARPA"}]},
+            ["Public ARPA"],
+        )
+        is dash.no_update
+    )
+
+    # Cleared clickData is a no-op
+    assert gbi_app.sync_funding_from_donut(None, ["Public ARPA"]) is dash.no_update
 
 
 def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
-    for metric, expected_label in [
-        ("Need_Index", "Structural Need Index"),
-        ("Viability_Score", "Launch Viability Score"),
-        ("Opportunity_Score", "Opportunity Score"),
-        ("Cohort_Size", "Program Scale (Cohort Size)"),
+    for metric, expected_label, expected_custom_idx in [
+        ("Need_Index", "Structural Need Index", "customdata[3]"),
+        ("Viability_Score", "Launch Viability Score", "customdata[4]"),
+        ("Opportunity_Score", "Opportunity Score", "customdata[2]"),
+        ("Cohort_Size", "Program Scale (Cohort Size)", "customdata[1]"),
     ]:
+        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+            metric, gbi_app.ALL_STATUSES, [], [], None
         fig_map, _fig_donut, fig_matrix = gbi_app.update_dashboards(
             metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
         )
         map_hover = fig_map.data[0].hovertemplate
         assert expected_label in map_hover
-        assert "Status:" in map_hover
+        assert expected_custom_idx in map_hover
+        assert "Status: %{customdata[0]}" in map_hover
+        assert "%{customdata[1]:,}" in map_hover
+        assert "Opportunity Score:" in map_hover
+        # All 5 fields passed in map customdata: Status, Cohort_Size, Opportunity_Score, Need_Index, Viability_Score
+        assert len(fig_map.data[0].customdata[0]) == 5
 
-        # Risk matrix must use customdata[1] and never %{marker.size}
+        # Risk matrix must use true Cohort_Size, Status, and Opportunity_Score in customdata and never %{marker.size}
         for trace in fig_matrix.data:
             assert "%{marker.size}" not in trace.hovertemplate
-            assert "%{customdata[1]" in trace.hovertemplate
-            # Verify actual dataset Cohort_Size values are passed in customdata[:, 1]
-            for jurisdiction, cohort_val in trace.customdata:
-                expected_cohort = gbi_app.df.loc[
-                    gbi_app.df["Jurisdiction"] == jurisdiction, "Cohort_Size"
-                ].iloc[0]
-                assert int(cohort_val) == int(expected_cohort)
+            assert "%{customdata[1]:,}" in trace.hovertemplate
+            assert "Status: %{customdata[2]}" in trace.hovertemplate
+            assert "Opportunity Score: %{customdata[3]}" in trace.hovertemplate
+            for jurisdiction, cohort_val, status_val, opp_val in trace.customdata:
+                row = gbi_app.df.loc[gbi_app.df["Jurisdiction"] == jurisdiction].iloc[0]
+                assert int(cohort_val) == int(row["Cohort_Size"])
+                assert status_val == row["Status"]
+                assert float(opp_val) == float(row["Opportunity_Score"])
+
+
+def test_initial_sidebar_controls_clean_placeholders_and_no_leading_spaces():
+    demo_filter = _find_component_by_id(gbi_app.app.layout, "demo-filter")
+    funding_filter = _find_component_by_id(gbi_app.app.layout, "funding-filter")
+    metric_toggle = _find_component_by_id(gbi_app.app.layout, "metric-toggle")
+    status_filter = _find_component_by_id(gbi_app.app.layout, "status-filter")
+    reset_btn = _find_component_by_id(gbi_app.app.layout, "reset-chart-btn")
+
+    assert demo_filter["props"]["value"] == []
+    assert "All" in demo_filter["props"]["placeholder"]
+    assert funding_filter["props"]["value"] == []
+    assert "All" in funding_filter["props"]["placeholder"]
+    assert reset_btn["props"]["children"] == "Reset All Filters"
+
+    # Empty demo/funding selections return all 40 programs
+    all_df = gbi_app.filter_dataframe(gbi_app.ALL_STATUSES, [], [])
+    assert len(all_df) == 40
+
+    # Zero leading whitespace in dropdown and checklist labels
+    for opt in metric_toggle["props"]["options"]:
+        assert opt["label"] == opt["label"].lstrip(), f"Leading space in {opt['label']!r}"
+    for opt in status_filter["props"]["options"]:
+        assert opt["label"] == opt["label"].lstrip(), f"Leading space in {opt['label']!r}"
+
+
+def test_tab1_and_tab2_active_filter_indicators():
+    tab1_badge = _find_component_by_id(gbi_app.app.layout, "tab1-active-filter-badge")
+    tab2_banner = _find_component_by_id(gbi_app.app.layout, "tab2-active-filter-banner")
+    tab2_reset = _find_component_by_id(gbi_app.app.layout, "tab2-reset-filters-btn")
+    assert tab1_badge is not None
+    assert tab2_banner is not None
+    assert tab2_reset is not None
+
+    (
+        _kpis,
+        sidebar_text,
+        sidebar_color,
+        tab1_text,
+        tab1_color,
+        tab2_summary,
+        tab2_color,
+    ) = gbi_app.update_kpi_and_badges_callback(
+        ["Active Pilot"], ["Families / ALICE"], ["Public ARPA"]
+    )
+    assert sidebar_text == tab1_text
+    assert sidebar_color == tab1_color == "primary"
+    assert "Status: Active Pilot" in sidebar_text
+    assert "Demographic: Families / ALICE" in sidebar_text
+    assert "Funding: Public ARPA" in sidebar_text
+
+    tab2_text = _extract_text(tab2_summary)
+    assert "Status: Active Pilot" in tab2_text
+    assert "Demographic: Families / ALICE" in tab2_text
+    assert "Funding: Public ARPA" in tab2_text
+    assert tab2_color == "light"
+
+
+def test_plain_language_acronyms_tooltips_and_glossary():
+    layout_text = _extract_text(gbi_app.app.layout)
+    assert "Guaranteed Basic Income" in layout_text
+    assert "American Rescue Plan Act" in layout_text
+    assert "Universal Basic Income" in layout_text
+
+    glossary_collapse = _find_component_by_id(gbi_app.app.layout, "policy-glossary-collapse")
+    assert glossary_collapse is not None
+    glossary_text = _extract_text(glossary_collapse)
+    for acronym in ("GBI", "UBI", "ARPA", "ALICE", "CGIR", "TANF", "RFP", "RCT"):
+        assert acronym in glossary_text, f"Missing glossary entry for {acronym}"
+
+    assert gbi_app.toggle_policy_glossary(1, False) is True
+    assert gbi_app.toggle_policy_glossary(2, True) is False
 
 
 def test_empty_states_on_all_charts_and_kpis():
