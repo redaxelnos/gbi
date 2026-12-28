@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import importlib
 import os
 import sys
 
@@ -10,7 +11,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-import app as gbi_app
+gbi_app = importlib.import_module("app")
 
 
 def _sha256(path: str) -> str:

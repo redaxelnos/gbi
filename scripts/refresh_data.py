@@ -1,11 +1,10 @@
 """Validate gbi_master_database.csv and write data_manifest.json."""
 
-from datetime import datetime, timezone
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
-
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = REPO_ROOT / "gbi_master_database.csv"
@@ -64,7 +63,7 @@ def main() -> int:
             {
                 "source": "gbi_master_database",
                 "file": CSV_PATH.name,
-                "record_count": int(len(df)),
+                "record_count": len(df),
                 "columns": list(df.columns),
                 "status_breakdown": status_counts,
                 "file_size_bytes": CSV_PATH.stat().st_size,
