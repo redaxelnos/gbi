@@ -2,9 +2,6 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
-
-import dash
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -38,11 +35,9 @@ def test_risk_matrix_uses_redundant_symbols_high_contrast_colors_and_outlines():
     all_demos = sorted(gbi_app.df["Demographic"].dropna().unique().tolist())
     all_funding = sorted(gbi_app.df["Funding_Category"].dropna().unique().tolist())
 
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "metric-toggle.value"}]})()
-    with patch.object(dash, "callback_context", fake_ctx):
-        _, _, fig_matrix = gbi_app.update_dashboards(
-            "Opportunity_Score", all_statuses, all_demos, all_funding, None, 0
-        )
+    _, _, fig_matrix = gbi_app.update_dashboards(
+        "Opportunity_Score", all_statuses, all_demos, all_funding, None
+    )
 
     assert len(fig_matrix.data) == len(all_statuses)
 
