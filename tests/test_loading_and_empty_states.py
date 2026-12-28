@@ -45,7 +45,7 @@ def test_empty_filter_selection_renders_empty_state_with_reset_guidance() -> Non
         assert annotations, "Empty-state figure must include an annotation"
         text = annotations[0].text
         assert "No programs match the current filters" in text
-        assert "Reset Chart Filter" in text
+        assert "Reset All Filters" in text
 
 
 def test_requirements_txt_pins_all_dependencies() -> None:

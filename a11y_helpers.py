@@ -1,4 +1,4 @@
-"""Reusable visualization and semantic accessibility helpers for Dash applications.
+"""Reusable visualization and layout accessibility helpers for Dash applications.
 
 Implements WCAG 2.2 SC 1.1.1 (G95, G74, G92, Situation F), SC 1.3.1 (Info and Relationships),
 SC 1.4.13 (SCR39), SC 4.1.2 (ARIA14, G108), and SC 4.1.3 (Status Messages) patterns consistently
