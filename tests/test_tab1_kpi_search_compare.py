@@ -1,0 +1,305 @@
+from contextvars import copy_context
+import json
+
+import dash
+from dash._callback_context import context_value
+from dash._utils import AttributeDict
+import pytest
+
+import app as gbi_app
+
+
+def _serialize_component(component):
+    if hasattr(component, "to_plotly_json"):
+        return _serialize_component(component.to_plotly_json())
+    if isinstance(component, dict):
+        return {k: _serialize_component(v) for k, v in component.items()}
+    if isinstance(component, (list, tuple)):
+        return [_serialize_component(v) for v in component]
+    return component
+
+
+def _extract_text(component):
+    return json.dumps(_serialize_component(component), ensure_ascii=False)
+
+
+def _find_component_by_id(component, target_id):
+    data = _serialize_component(component)
+
+    def _walk(node):
+        if isinstance(node, dict):
+            if node.get("props", {}).get("id") == target_id:
+                return node
+            for v in node.values():
+                found = _walk(v)
+                if found is not None:
+                    return found
+        elif isinstance(node, list):
+            for item in node:
+                found = _walk(item)
+                if found is not None:
+                    return found
+        return None
+
+    return _walk(data)
+
+
+def _run_with_triggered(prop_id, value, func, *args):
+    def _runner():
+        context_value.set(
+            AttributeDict(
+                triggered_inputs=[{"prop_id": prop_id, "value": value}]
+            )
+        )
+        return func(*args)
+
+    ctx = copy_context()
+    return ctx.run(_runner)
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected_amount", "expected_non_standard"),
+    [
+        ("$500", 500.0, False),
+        ("$1,000", 1000.0, False),
+        ("$350", 350.0, False),
+        ("$375", 375.0, False),
+        ("$528", 528.0, False),
+        ("$1,500 prenatal + $500/mo", 500.0, True),
+        ("$500 - $1,000 tiered", 750.0, True),
+        ("TBD", None, True),
+        ("", None, True),
+        (None, None, True),
+        (float("nan"), None, True),
+    ],
+)
+def test_parse_monthly_disbursement_all_formats(raw_value, expected_amount, expected_non_standard):
+    amount, is_non_standard = gbi_app.parse_monthly_disbursement(raw_value)
+    assert amount == expected_amount
+    assert is_non_standard is expected_non_standard
+
+
+def test_tab1_kpi_banner_default_40_records():
+    kpis = gbi_app.compute_tab1_kpis(gbi_app.df)
+    assert kpis["pilot_count"] == 40
+    assert kpis["total_cohort"] == 22876
+    assert kpis["valid_disbursement_count"] == 38
+    assert kpis["non_standard_disbursement_count"] == 4
+    assert kpis["avg_disbursement"] == pytest.approx(22953.0 / 38.0)
+    assert kpis["avg_opportunity_score"] == pytest.approx(float(gbi_app.df["Opportunity_Score"].mean()))
+
+    banner = gbi_app.build_tab1_kpi_banner(gbi_app.df)
+    text = _extract_text(banner)
+    assert "40" in text
+    assert "22,876" in text
+    assert "$604/mo" in text
+    assert "4 non-standard" in text
+    assert f"{gbi_app.df['Opportunity_Score'].mean():.1f} / 100" in text
+
+
+def test_tab1_kpi_banner_reactive_to_filters_donut_reset_and_empty():
+    # Active Pilot filter
+    _, _, _, banner_active, search_opts, _, _ = gbi_app._update_dashboards_callback(
+        gbi_app.DEFAULT_METRIC,
+        ["Active Pilot"],
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
+        None,
+        None,
+    )
+    active_df = gbi_app.filter_dataframe(["Active Pilot"], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None)
+    active_text = _extract_text(banner_active)
+    assert f"{len(active_df)}" in active_text
+    assert f"{int(active_df['Cohort_Size'].sum()):,}" in active_text
+    assert len(search_opts) == len(active_df)
+
+    # Donut slice override
+    _, _, _, banner_donut, donut_opts, _, _ = gbi_app._update_dashboards_callback(
+        gbi_app.DEFAULT_METRIC,
+        gbi_app.ALL_STATUSES,
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
+        "Public ARPA",
+        None,
+    )
+    arpa_df = gbi_app.filter_dataframe(gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, "Public ARPA")
+    assert f"{len(arpa_df)}" in _extract_text(banner_donut)
+    assert len(donut_opts) == len(arpa_df)
+
+    # Empty filter result -> 0 counts and N/A averages without crashing
+    _, _, _, banner_empty, empty_opts, _, alert_msg = gbi_app._update_dashboards_callback(
+        gbi_app.DEFAULT_METRIC,
+        [],
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
+        None,
+        None,
+    )
+    empty_text = _extract_text(banner_empty)
+    assert '"0"' in empty_text
+    assert "N/A" in empty_text
+    assert empty_opts == []
+    assert "No programs match" in alert_msg
+
+
+def test_quick_jurisdiction_search_layout_and_opens_offcanvas_with_disbursement():
+    dropdown = _find_component_by_id(gbi_app.app.layout, "jurisdiction-search")
+    assert dropdown is not None
+    assert dropdown["props"]["searchable"] is True
+    assert len(dropdown["props"]["options"]) == 40
+
+    target = "Flint, MI (Rx Kids)"
+    is_open, content = gbi_app.open_offcanvas_from_search(target)
+    active_jurisdiction = _run_with_triggered(
+        "jurisdiction-search.value",
+        target,
+        gbi_app.sync_active_jurisdiction,
+        None,
+        None,
+        None,
+        target,
+        None,
+        None,
+        None,
+    )
+    assert is_open is True
+    assert active_jurisdiction == target
+    serialized = _extract_text(content)
+    assert target in serialized
+    assert "$1,500 prenatal + $500/mo" in serialized
+
+
+def test_pin_unpin_max_4_limit_and_clear_workflow():
+    pilots = gbi_app.df["Jurisdiction"].head(5).tolist()
+    pinned = []
+
+    # Pin first 4 pilots
+    for idx in range(4):
+        pinned, msg = _run_with_triggered(
+            "offcanvas-pin-btn.n_clicks",
+            idx + 1,
+            gbi_app.manage_pinned_pilots,
+            idx + 1,
+            [],
+            [],
+            None,
+            None,
+            pilots[idx],
+            pinned,
+        )
+        assert len(pinned) == idx + 1
+        assert msg is None
+
+    # Attempt to pin a 5th pilot -> blocked with inline limit message, existing pins preserved
+    pinned_after_fifth, limit_msg = _run_with_triggered(
+        "offcanvas-pin-btn.n_clicks",
+        5,
+        gbi_app.manage_pinned_pilots,
+        5,
+        [],
+        [],
+        None,
+        None,
+        pilots[4],
+        pinned,
+    )
+    assert pinned_after_fifth == pilots[:4]
+    assert limit_msg is not None
+    assert "limit" in limit_msg.lower()
+    assert "4" in limit_msg
+
+    # Verify UI sync displays inline limit feedback and enables Compare button
+    ui_outputs = gbi_app.sync_pinned_comparison_ui(pinned_after_fifth, pilots[4], limit_msg)
+    offcanvas_feedback = ui_outputs[4]
+    tray_feedback = ui_outputs[8]
+    compare_disabled = ui_outputs[10]
+    clear_disabled = ui_outputs[11]
+    assert "limit" in _extract_text(offcanvas_feedback).lower()
+    assert "limit" in _extract_text(tray_feedback).lower()
+    assert compare_disabled is False
+    assert clear_disabled is False
+
+    # Remove one individual pin via tray chip
+    chip_prop = json.dumps({"index": pilots[1], "type": "unpin-chip-btn"}, separators=(",", ":")) + ".n_clicks"
+    pinned_after_remove, msg_after_remove = _run_with_triggered(
+        chip_prop,
+        1,
+        gbi_app.manage_pinned_pilots,
+        5,
+        [0, 1, 0, 0],
+        [],
+        None,
+        None,
+        pilots[4],
+        pinned_after_fifth,
+    )
+    assert pilots[1] not in pinned_after_remove
+    assert len(pinned_after_remove) == 3
+    assert msg_after_remove is None
+
+    # Clear all pins
+    pinned_cleared, msg_cleared = _run_with_triggered(
+        "clear-pins-btn.n_clicks",
+        1,
+        gbi_app.manage_pinned_pilots,
+        5,
+        [],
+        [],
+        1,
+        None,
+        pilots[4],
+        pinned_after_remove,
+    )
+    assert pinned_cleared == []
+    assert msg_cleared is None
+
+
+def test_comparison_modal_renders_all_required_fields_and_fallbacks():
+    # Include a pilot with Evaluation Score + raw tiered/compound Disbursement_Monthly + missing Effectiveness_Score
+    pinned = [
+        "Denver, CO (Basic Income Project)",
+        "Flint, MI (Rx Kids)",
+        "Durham, NC",
+    ]
+    modal_body = gbi_app.build_comparison_modal_body(pinned)
+    text = _extract_text(modal_body)
+
+    # All 3 jurisdictions present
+    for name in pinned:
+        assert name in text
+
+    # All 12 required field labels present
+    for label in [
+        "Status",
+        "Demographic",
+        "Cohort Size",
+        "Monthly Disbursement",
+        "Timeline",
+        "Funding Category",
+        "Intake Partner",
+        "Disbursement Partner",
+        "Need Index",
+        "Viability Score",
+        "Opportunity Score",
+        "Effectiveness Score",
+    ]:
+        assert label in text
+
+    # Verbatim Disbursement_Monthly strings preserved
+    assert "$500 - $1,000 tiered" in text
+    assert "$1,500 prenatal + $500/mo" in text
+    assert "TBD" in text
+
+    # Missing Effectiveness_Score shows clear fallback text
+    assert "Not yet evaluated" in text
+
+    # Modal opens when >= 2 pilots pinned and closes if < 2
+    assert _run_with_triggered(
+        "open-compare-modal-btn.n_clicks", 1, gbi_app.toggle_comparison_modal, 1, None, pinned, False
+    ) is True
+    assert _run_with_triggered(
+        "close-compare-modal-btn.n_clicks", 1, gbi_app.toggle_comparison_modal, 1, 1, pinned, True
+    ) is False
+    assert _run_with_triggered(
+        "pinned-pilots-store.data", [pinned[0]], gbi_app.toggle_comparison_modal, 1, None, [pinned[0]], True
+    ) is False
