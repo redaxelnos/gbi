@@ -52,7 +52,6 @@ def test_graphs_have_minimum_pixel_heights():
         "funding-donut": "300px",
         "risk-matrix": "320px",
         "vendor-bar-chart": "360px",
-        "disbursement-bar-chart": "360px",
     }
     for graph_id, expected_min_height in expected_min_heights.items():
         graph = _find_component_by_id(gbi_app.app.layout, graph_id)

@@ -89,12 +89,15 @@ def test_sync_funding_filter_from_donut_click_and_reset():
     # Clicking Reset Chart Filter restores all funding categories
     reset_ctx = type("Ctx", (), {"triggered_id": "reset-chart-btn"})()
     with patch.object(gbi_app, "ctx", reset_ctx):
+    # Clicking Reset All Filters clears funding-filter to [] (empty-as-all)
+    reset_ctx = type("Ctx", (), {"triggered": [{"prop_id": "reset-chart-btn.n_clicks"}]})()
+    with patch.object(dash, "callback_context", reset_ctx):
         reset_val = gbi_app.sync_funding_filter(
             donut_click=None,
             reset_clicks=1,
             current_funding=[target_category],
         )
-    assert reset_val == all_categories
+    assert reset_val == []
 
 
 def test_update_dashboards_keeps_program_selector_options_in_sync():
@@ -102,9 +105,10 @@ def test_update_dashboards_keeps_program_selector_options_in_sync():
     demos = gbi_app.df["Demographic"].unique().tolist()
     one_funding = [gbi_app.df["Funding_Category"].unique()[0]]
 
-    fig_map, fig_donut, fig_matrix, program_options = gbi_app.update_dashboards(
+    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
         "Opportunity_Score", statuses, demos, one_funding
     )
+    program_options = gbi_app.build_program_selector_options(statuses, demos, one_funding)
     assert fig_map is not None
     assert fig_donut is not None
     assert fig_matrix is not None
