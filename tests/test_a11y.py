@@ -85,23 +85,23 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     with patch.object(gbi_app, "ctx", fake_ctx):
-        result = gbi_app.update_dashboards(
-            "Opportunity_Score", statuses, demos, funding, None, None
+        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+            "Opportunity_Score", statuses, demos, funding, None
+        )
+        (
+            map_summary,
+            map_table,
+            donut_summary,
+            donut_table,
+            matrix_summary,
+            matrix_table,
+            jurisdiction_options,
+        ) = gbi_app.update_dashboard_a11y_summaries(
+            "Opportunity_Score", statuses, demos, funding, None
         )
 
-    (
-        fig_map,
-        fig_donut,
-        fig_matrix,
-        map_summary,
-        map_table,
-        donut_summary,
-        donut_table,
-        matrix_summary,
-        matrix_table,
-        jurisdiction_options,
-    ) = result
-
+    assert fig_map is not None
+    assert fig_matrix is not None
     assert fig_donut.data[0].textinfo == "percent+label"
     assert isinstance(map_summary, html.P)
     assert isinstance(donut_summary, html.P)
@@ -117,7 +117,8 @@ def test_render_vendor_chart_returns_summary_and_table():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig, summary, table = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    fig, _ = gbi_app.render_vendor_charts("tab-market", statuses, demos, funding, None)
+    summary, table, _, _ = gbi_app.update_vendor_a11y_summary("tab-market", statuses, demos, funding, None)
     assert fig is not dash.no_update
     assert isinstance(summary, html.P)
     assert isinstance(table, dbc.Table)
@@ -138,13 +139,6 @@ def test_keyboard_selector_opens_offcanvas_with_aria_hidden_icons():
     for icon in detail_icons:
         props = icon.to_plotly_json().get("props", {})
         assert props.get("aria-hidden") == "true"
-    yield node
-    children = getattr(node, "children", None)
-    if isinstance(children, (list, tuple)):
-        for child in children:
-            yield from _walk_components(child)
-    elif children is not None and not isinstance(children, (str, int, float, bool)):
-        yield from _walk_components(children)
 
 
 def _heading_levels(node):
