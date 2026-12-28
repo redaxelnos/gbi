@@ -86,9 +86,6 @@ def test_sync_funding_filter_from_donut_click_and_reset():
         )
     assert duplicate is dash.no_update
 
-    # Clicking Reset Chart Filter restores all funding categories
-    reset_ctx = type("Ctx", (), {"triggered_id": "reset-chart-btn"})()
-    with patch.object(gbi_app, "ctx", reset_ctx):
     # Clicking Reset All Filters clears funding-filter to [] (empty-as-all)
     reset_ctx = type("Ctx", (), {"triggered": [{"prop_id": "reset-chart-btn.n_clicks"}]})()
     with patch.object(dash, "callback_context", reset_ctx):

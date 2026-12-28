@@ -2,6 +2,7 @@ import json
 import math
 from contextvars import copy_context
 
+import dash
 import pandas as pd
 from dash._callback_context import context_value
 from dash._utils import AttributeDict
@@ -259,8 +260,6 @@ def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
         ("Opportunity_Score", "Opportunity Score", "customdata[2]"),
         ("Cohort_Size", "Program Scale (Cohort Size)", "customdata[1]"),
     ]:
-        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-            metric, gbi_app.ALL_STATUSES, [], [], None
         fig_map, _fig_donut, fig_matrix = gbi_app.update_dashboards(
             metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
         )
@@ -442,8 +441,8 @@ def test_shared_filter_store_and_directory_filter_badge_and_reset():
     metric, statuses, demos, funding, click_data = gbi_app.reset_all_filters(None, 1)
     assert metric == gbi_app.DEFAULT_METRIC
     assert statuses == gbi_app.ALL_STATUSES
-    assert demos == gbi_app.ALL_DEMOS
-    assert funding == gbi_app.ALL_FUNDING
+    assert demos == []
+    assert funding == []
     assert click_data is None
 
 

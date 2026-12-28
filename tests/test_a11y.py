@@ -83,28 +83,10 @@ def test_all_decorative_bootstrap_icons_have_aria_hidden():
 
 
 def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
-    fake_ctx = type("Ctx", (), {"triggered_id": None})()
-def test_update_dashboards_returns_figures_and_live_messages():
     fake_ctx = type("Ctx", (), {"triggered": []})()
-def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
-
-    with patch.object(gbi_app, "ctx", fake_ctx):
-        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-            "Opportunity_Score", statuses, demos, funding, None
-    fig_map, fig_donut, fig_matrix, jurisdiction_options = gbi_app.update_dashboards(
-        "Opportunity_Score", statuses, demos, funding
-    )
-    (
-        map_summary,
-        map_table,
-        donut_summary,
-        donut_table,
-        matrix_summary,
-        matrix_table,
-    ) = gbi_app.build_dashboard_a11y_summaries(gbi_app.df, "Opportunity_Score")
 
     with patch.object(dash, "callback_context", fake_ctx):
         fig_map, fig_donut, fig_matrix, status_msg, alert_msg = gbi_app.update_dashboards(
