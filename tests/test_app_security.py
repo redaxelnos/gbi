@@ -184,10 +184,25 @@ def test_entrypoint_disables_werkzeug_debugger_by_default(tmp_path, dash_debug_v
                     "property": "clickData",
                     "value": None,
                 },
+                {
+                    "id": "datatable-interactivity",
+                    "property": "active_cell",
+                    "value": None,
+                },
             ],
             "changedPropIds": ["gbi-map.clickData"],
             "state": [
-                {"id": "offcanvas-details", "property": "is_open", "value": False}
+                {"id": "offcanvas-details", "property": "is_open", "value": False},
+                {
+                    "id": "datatable-interactivity",
+                    "property": "derived_viewport_data",
+                    "value": None,
+                },
+                {
+                    "id": "datatable-interactivity",
+                    "property": "data",
+                    "value": None,
+                },
             ],
         }
         callback_resp = requests.post(
