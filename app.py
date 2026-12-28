@@ -594,14 +594,27 @@ app.layout = dbc.Container([
                                 multi=True, className="mb-3"
                             ),
 
-                            html.Label("4. Funding Mechanism:", className="fw-bold mb-2 text-dark"),
+                            html.Label("4. Funding Mechanism:", htmlFor="funding-filter", className="fw-bold mb-2 text-dark"),
                             dcc.Dropdown(
                                 id='funding-filter',
                                 options=[{'label': f, 'value': f} for f in df['Funding_Category'].unique()],
                                 value=df['Funding_Category'].unique().tolist(),
                                 multi=True, className="mb-2"
                             ),
-                            dbc.Button("Reset Chart Filter", id='reset-chart-btn', color="outline-primary", size="sm", className="w-100 mb-2"),
+                            dbc.Button("Reset Chart Filter", id='reset-chart-btn', color="outline-primary", size="sm", className="w-100 mb-3"),
+
+                            html.Hr(),
+                            html.Label("5. Inspect Program Details (Keyboard Accessible):", htmlFor="program-selector", className="fw-bold mb-2 text-dark"),
+                            dcc.Dropdown(
+                                id='program-selector',
+                                options=[{'label': j, 'value': j} for j in sorted(df['Jurisdiction'].unique())],
+                                value=None,
+                                placeholder="Select a jurisdiction...",
+                                searchable=True,
+                                clearable=True,
+                                className="mb-2"
+                            ),
+                            dbc.Button("Open Details", id='open-details-btn', color="primary", size="sm", className="w-100 mb-2"),
                         ], className="bg-light")
                     ], className="shadow-sm border-0 rounded h-100 mt-4"),
                 ], md=3),
@@ -683,7 +696,8 @@ app.layout = dbc.Container([
                     dbc.Card([
                         dbc.CardBody([
                             html.H5(html.B("Complete Verified National Pilot Database")),
-                            html.P("Search, sort, and export comprehensive program parameters, timelines, and administrators.", className="text-muted small"),
+                            html.P("Search, sort, select any row with keyboard or mouse to inspect Program Intelligence Details, and export program parameters.", className="text-muted small"),
+                            dbc.Button("Open Selected Program Details", id='open-table-details-btn', color="primary", size="sm", className="mb-3"),
                             dash_table.DataTable(
                                 id='datatable-interactivity',
                                 columns=[
@@ -696,6 +710,8 @@ app.layout = dbc.Container([
                                     {"name": "Cohort Size", "id": "Cohort_Size", "type": "numeric"}
                                 ],
                                 data=df_table.to_dict('records'),
+                                row_selectable="single",
+                                selected_rows=[],
                                 filter_action="native",
                                 sort_action="native",
                                 sort_mode="multi",
@@ -720,7 +736,7 @@ app.layout = dbc.Container([
     dbc.Offcanvas(
         id="offcanvas-details",
         title="Program Intelligence Details",
-        is_open=False, placement="end", style={"width": "480px"},
+        is_open=False, placement="end", keyboard=True, style={"width": "480px"},
         children=[html.Div(id="offcanvas-content")],
     ),
 
@@ -758,30 +774,55 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
     return dash.no_update
 
 @app.callback(
+    Output('funding-filter', 'value'),
+    [Input('funding-donut', 'clickData'),
+     Input('reset-chart-btn', 'n_clicks')],
+    [State('funding-filter', 'value')],
+    prevent_initial_call=True,
+)
+def sync_funding_filter(donut_click, reset_clicks, current_funding):
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return dash.no_update
+
+    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0]
+    all_categories = df['Funding_Category'].unique().tolist()
+
+    if triggered_prop == 'reset-chart-btn':
+        if current_funding == all_categories:
+            return dash.no_update
+        return all_categories
+
+    if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
+        points = donut_click.get('points') or []
+        if points and isinstance(points[0], dict):
+            clicked_category = points[0].get('label')
+            if clicked_category and clicked_category in all_categories:
+                if current_funding == [clicked_category]:
+                    return dash.no_update
+                return [clicked_category]
+
+    return dash.no_update
+
+
+@app.callback(
     [Output('gbi-map', 'figure'),
      Output('funding-donut', 'figure'),
-     Output('risk-matrix', 'figure')],
+     Output('risk-matrix', 'figure'),
+     Output('program-selector', 'options')],
     [Input('metric-toggle', 'value'), 
      Input('status-filter', 'value'), 
      Input('demo-filter', 'value'), 
-     Input('funding-filter', 'value'), 
-     Input('funding-donut', 'clickData'),
-     Input('reset-chart-btn', 'n_clicks')]
+     Input('funding-filter', 'value')]
 )
-def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding, donut_click, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
-
-    active_funding = selected_funding
-    if triggered_prop == 'funding-donut' and donut_click:
-        clicked_category = donut_click['points'][0]['label']
-        active_funding = [clicked_category]
-    elif triggered_prop in ['funding-filter', 'reset-chart-btn', 'status-filter', 'demo-filter', 'metric-toggle']:
-        active_funding = selected_funding
+def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding):
+    active_statuses = selected_statuses or []
+    active_demos = selected_demos or []
+    active_funding = selected_funding or []
 
     filtered_df = df[
-        (df['Status'].isin(selected_statuses)) &
-        (df['Demographic'].isin(selected_demos)) &
+        (df['Status'].isin(active_statuses)) &
+        (df['Demographic'].isin(active_demos)) &
         (df['Funding_Category'].isin(active_funding))
     ].copy()
 
@@ -826,7 +867,7 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
     # 2. Donut Chart
     fig_donut = px.pie(
         filtered_df, names='Funding_Category', hole=0.6, 
-        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=px.colors.qualitative.Pastel
+        title="Funding Distribution (Click or Filter)", color_discrete_sequence=px.colors.qualitative.Pastel
     )
     fig_donut.update_traces(
         hovertemplate="<b>Funding Source:</b> %{label}<br><b>Programs:</b> %{value}<br><b>Share:</b> %{percent}<extra></extra>",
@@ -856,31 +897,14 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5)
     )
 
-    return fig_map, fig_donut, fig_matrix
+    program_options = [
+        {'label': j, 'value': j}
+        for j in sorted(filtered_df['Jurisdiction'].unique())
+    ]
 
-@app.callback(
-    [Output("offcanvas-details", "is_open"), Output("offcanvas-content", "children")],
-    [Input("gbi-map", "clickData"), Input("risk-matrix", "clickData")],
-    [State("offcanvas-details", "is_open")]
-)
-def display_click_data(map_click, matrix_click, is_open):
-    ctx = dash.callback_context
-    if not ctx.triggered:
-        return is_open, dash.no_update
+    return fig_map, fig_donut, fig_matrix, program_options
 
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
-    loc_name = None
-    if trigger_id == 'gbi-map' and isinstance(map_click, dict):
-        points = map_click.get('points') or []
-        if points and isinstance(points[0], dict):
-            loc_name = points[0].get('hovertext')
-    elif trigger_id == 'risk-matrix' and isinstance(matrix_click, dict):
-        points = matrix_click.get('points') or []
-        if points and isinstance(points[0], dict):
-            customdata = points[0].get('customdata') or []
-            if customdata:
-                loc_name = customdata[0]
-
+def _render_program_details(loc_name, is_open):
     if not loc_name:
         return is_open, dash.no_update
 
@@ -943,6 +967,75 @@ def display_click_data(map_click, matrix_click, is_open):
     ])
 
     return True, html.Div(content_elements)
+
+
+@app.callback(
+    [Output("offcanvas-details", "is_open"), Output("offcanvas-content", "children")],
+    [Input("gbi-map", "clickData"), Input("risk-matrix", "clickData")],
+    [State("offcanvas-details", "is_open")]
+)
+def display_click_data(map_click, matrix_click, is_open):
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return is_open, dash.no_update
+
+    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
+    loc_name = None
+    if trigger_id == 'gbi-map' and isinstance(map_click, dict):
+        points = map_click.get('points') or []
+        if points and isinstance(points[0], dict):
+            loc_name = points[0].get('hovertext')
+    elif trigger_id == 'risk-matrix' and isinstance(matrix_click, dict):
+        points = matrix_click.get('points') or []
+        if points and isinstance(points[0], dict):
+            customdata = points[0].get('customdata') or []
+            if customdata:
+                loc_name = customdata[0]
+
+    return _render_program_details(loc_name, is_open)
+
+
+@app.callback(
+    [
+        Output("offcanvas-details", "is_open", allow_duplicate=True),
+        Output("offcanvas-content", "children", allow_duplicate=True),
+    ],
+    [
+        Input("open-details-btn", "n_clicks"),
+        Input("datatable-interactivity", "selected_rows"),
+        Input("open-table-details-btn", "n_clicks"),
+    ],
+    [
+        State("offcanvas-details", "is_open"),
+        State("program-selector", "value"),
+        State("datatable-interactivity", "data"),
+    ],
+    prevent_initial_call=True,
+)
+def display_keyboard_program_details(
+    open_btn_clicks,
+    selected_rows,
+    open_table_btn_clicks,
+    is_open,
+    selected_program,
+    table_data,
+):
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return is_open, dash.no_update
+
+    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
+    loc_name = None
+    if trigger_id == 'open-details-btn' and open_btn_clicks:
+        loc_name = selected_program
+    elif trigger_id in ('datatable-interactivity', 'open-table-details-btn'):
+        if selected_rows and isinstance(selected_rows, list):
+            row_idx = selected_rows[0]
+            rows_source = table_data if isinstance(table_data, list) else df_table.to_dict('records')
+            if isinstance(row_idx, int) and 0 <= row_idx < len(rows_source):
+                loc_name = rows_source[row_idx].get('Jurisdiction')
+
+    return _render_program_details(loc_name, is_open)
 
 def is_debug_enabled() -> bool:
     return os.getenv("DASH_DEBUG", "").strip().lower() in {"true", "1"}
