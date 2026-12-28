@@ -1,8 +1,11 @@
 import datetime
+import json
 import os
+import re
 from urllib.parse import urlparse
 
 import dash
+from dash import ALL, dcc, html, Input, Output, State, dash_table
 import dash_bootstrap_components as dbc
 import numpy as np
 import pandas as pd
@@ -255,6 +258,311 @@ STATUS_SYMBOL_MAP = {
     "Banned / Blocked": "x",
 }
 
+EXCLUDED_PARTNERS = {'Unknown', 'Pending RFP'}
+MAX_PINNED_PILOTS = 4
+
+_RECURRING_RATE_RE = re.compile(
+    r'\$\s*([\d,]+(?:\.\d+)?)\s*(?:/\s*mo(?:nth)?|per\s+month|monthly)\b',
+    re.IGNORECASE,
+)
+_RANGE_RATE_RE = re.compile(
+    r'\$\s*([\d,]+(?:\.\d+)?)\s*(?:-|–|—|\bto\b)\s*\$?\s*([\d,]+(?:\.\d+)?)',
+    re.IGNORECASE,
+)
+_SIMPLE_DOLLAR_RE = re.compile(r'^\$\s*([\d,]+(?:\.\d+)?)$')
+_ANY_DOLLAR_RE = re.compile(r'\$\s*([\d,]+(?:\.\d+)?)')
+
+
+def _to_float_dollar(num_text: str) -> float:
+    return float(num_text.replace(',', ''))
+
+
+def parse_monthly_disbursement(raw_value) -> tuple[float | None, bool]:
+    """Deterministically parse a Disbursement_Monthly string into (monthly_amount, is_non_standard).
+
+    Rules:
+    - Empty, None, NaN, or 'TBD'/'N/A' -> (None, True)
+    - Compound recurring strings (e.g. '$1,500 prenatal + $500/mo') -> recurring monthly rate, marked non-standard
+    - Tiered/range strings (e.g. '$500 - $1,000 tiered') -> midpoint of range, marked non-standard
+    - Standard dollar strings (e.g. '$500', '$1,000') -> exact float, marked standard (False)
+    - Any other dollar-bearing string -> first dollar amount, marked non-standard
+    """
+    if not _is_populated(raw_value):
+        return None, True
+
+    text = re.sub(r'\s+', ' ', str(raw_value).strip())
+    lower = text.lower()
+    if 'tbd' in lower or lower in {'n/a', 'na', 'unknown', 'none'}:
+        return None, True
+
+    simple_match = _SIMPLE_DOLLAR_RE.match(text)
+    if simple_match:
+        return _to_float_dollar(simple_match.group(1)), False
+
+    recurring_match = _RECURRING_RATE_RE.search(text)
+    if recurring_match:
+        amount = _to_float_dollar(recurring_match.group(1))
+        # Plain "$500/mo" is standard; compound strings like "$1,500 prenatal + $500/mo" are non-standard.
+        is_compound = recurring_match.start() > 0 or recurring_match.end() < len(text)
+        return amount, is_compound
+
+    range_match = _RANGE_RATE_RE.search(text)
+    if range_match:
+        low = _to_float_dollar(range_match.group(1))
+        high = _to_float_dollar(range_match.group(2))
+        return (low + high) / 2.0, True
+
+    any_match = _ANY_DOLLAR_RE.search(text)
+    if any_match:
+        return _to_float_dollar(any_match.group(1)), True
+
+    return None, True
+
+
+def compute_tab1_kpis(filtered_df: pd.DataFrame) -> dict:
+    """Compute aggregate Tab 1 KPI metrics from the active filtered DataFrame."""
+    pilot_count = int(len(filtered_df))
+    if pilot_count == 0:
+        return {
+            'pilot_count': 0,
+            'total_cohort': 0,
+            'avg_disbursement': None,
+            'valid_disbursement_count': 0,
+            'non_standard_disbursement_count': 0,
+            'avg_opportunity_score': None,
+        }
+
+    total_cohort = int(filtered_df['Cohort_Size'].fillna(0).sum())
+
+    parsed_amounts = []
+    non_standard_count = 0
+    for raw_val in filtered_df['Disbursement_Monthly']:
+        amount, is_non_standard = parse_monthly_disbursement(raw_val)
+        if amount is not None:
+            parsed_amounts.append(amount)
+        if is_non_standard:
+            non_standard_count += 1
+
+    avg_disbursement = (sum(parsed_amounts) / len(parsed_amounts)) if parsed_amounts else None
+    opp_series = filtered_df['Opportunity_Score'].dropna()
+    avg_opp = float(opp_series.mean()) if not opp_series.empty else None
+
+    return {
+        'pilot_count': pilot_count,
+        'total_cohort': total_cohort,
+        'avg_disbursement': avg_disbursement,
+        'valid_disbursement_count': len(parsed_amounts),
+        'non_standard_disbursement_count': non_standard_count,
+        'avg_opportunity_score': avg_opp,
+    }
+
+
+def build_tab1_kpi_banner(filtered_df: pd.DataFrame):
+    """Render the four filter-reactive KPI cards displayed above gbi-map in Tab 1."""
+    kpis = compute_tab1_kpis(filtered_df)
+    pilot_count = kpis['pilot_count']
+    total_cohort = kpis['total_cohort']
+    avg_disb = kpis['avg_disbursement']
+    valid_disb_count = kpis['valid_disbursement_count']
+    non_std_count = kpis['non_standard_disbursement_count']
+    avg_opp = kpis['avg_opportunity_score']
+
+    if avg_disb is not None:
+        avg_disb_display = f"${avg_disb:,.0f}/mo"
+        if non_std_count > 0:
+            disb_subtitle = (
+                f"across {valid_disb_count} {'pilot' if valid_disb_count == 1 else 'pilots'} "
+                f"· {non_std_count} non-standard"
+            )
+        else:
+            disb_subtitle = f"across {valid_disb_count} {'pilot' if valid_disb_count == 1 else 'pilots'}"
+    else:
+        avg_disb_display = "N/A"
+        if non_std_count > 0:
+            disb_subtitle = f"{non_std_count} non-standard (TBD)"
+        else:
+            disb_subtitle = "no numeric rates in view"
+
+    avg_opp_display = f"{avg_opp:.1f} / 100" if avg_opp is not None else "N/A"
+
+    cards = [
+        ("Matching Pilots", f"{pilot_count:,}", f"of {TOTAL_PROGRAMS} total pilots", "bi-geo-alt-fill", "primary"),
+        ("Total Cohort Size", f"{total_cohort:,}", "total participants", "bi-people-fill", "success"),
+        ("Avg Monthly Disbursement", avg_disb_display, disb_subtitle, "bi-cash-coin", "warning"),
+        ("Avg Opportunity Score", avg_opp_display, "weighted viability & need", "bi-graph-up-arrow", "info"),
+    ]
+
+    return [
+        dbc.Col([
+            dbc.Card([
+                dbc.CardBody([
+                    html.Div([
+                        html.Span(title, className="text-muted small fw-semibold text-uppercase"),
+                        decorative_icon(f"bi {icon} text-{accent} fs-5"),
+                    ], className="d-flex justify-content-between align-items-center mb-1"),
+                    html.Div(value, className=f"h4 fw-bold text-{accent} mb-0"),
+                    html.Div(subtitle, className="text-muted small"),
+                ], className="py-2 px-3")
+            ], className="shadow-sm border-0 rounded h-100")
+        ], xs=6, lg=3)
+        for title, value, subtitle, icon, accent in cards
+    ]
+
+
+def build_jurisdiction_options(filtered_df: pd.DataFrame) -> list[dict]:
+    """Return alphabetically sorted dropdown options for the active filtered jurisdictions."""
+    if filtered_df is None or filtered_df.empty:
+        return []
+    jurisdictions = sorted(filtered_df['Jurisdiction'].dropna().unique().tolist())
+    return [{'label': name, 'value': name} for name in jurisdictions]
+
+
+def update_pinned_pilots_list(
+    pinned_pilots: list[str] | None,
+    action: str,
+    jurisdiction: str | None = None,
+) -> tuple[list[str], str | None]:
+    """Pure state transition helper for pinning/unpinning/clearing pilots (max 4)."""
+    current = list(pinned_pilots or [])
+    if action == 'clear':
+        return [], None
+    if action == 'remove' and jurisdiction:
+        return [j for j in current if j != jurisdiction], None
+    if action == 'toggle' and jurisdiction:
+        if jurisdiction in current:
+            return [j for j in current if j != jurisdiction], None
+        if len(current) >= MAX_PINNED_PILOTS:
+            return (
+                current,
+                f"Comparison limit reached ({MAX_PINNED_PILOTS} of {MAX_PINNED_PILOTS} pilots pinned). "
+                "Remove a pinned pilot before adding another.",
+            )
+        return current + [jurisdiction], None
+    return current, None
+
+
+def build_comparison_tray_chips(pinned_pilots: list[str] | None):
+    """Render removable pill chips for pinned pilots in the Tab 1 comparison tray."""
+    pinned = list(pinned_pilots or [])
+    if not pinned:
+        return html.Span(
+            "Open any pilot and click Pin to compare 2 to 4 pilots side by side.",
+            className="small text-muted",
+        )
+    return [
+        dbc.Badge(
+            [
+                html.Span(name, className="me-2"),
+                html.Button(
+                    "×",
+                    id={'type': 'unpin-chip-btn', 'index': name},
+                    n_clicks=0,
+                    title=f"Remove {name}",
+                    **{'aria-label': f"Remove {name} from comparison"},
+                    className="btn-close btn-close-white",
+                    style={'fontSize': '0.55rem', 'verticalAlign': 'middle'},
+                ),
+            ],
+            color="primary",
+            pill=True,
+            className="d-inline-flex align-items-center py-1 px-2 me-1 mb-1 fw-normal",
+        )
+        for name in pinned
+    ]
+
+
+def build_comparison_modal_body(pinned_pilots: list[str] | None):
+    """Render the side-by-side comparison table for 2 to 4 pinned pilots."""
+    pinned = list(pinned_pilots or [])
+    matched_rows = []
+    for name in pinned:
+        matches = df[df['Jurisdiction'] == name]
+        if not matches.empty:
+            matched_rows.append(matches.iloc[0])
+
+    if len(matched_rows) < 2:
+        return dbc.Alert(
+            "Pin at least 2 pilots to compare them side by side.",
+            color="info",
+            className="mb-0",
+        )
+
+    def _status_badge(val):
+        text = str(val).strip() if _is_populated(val) else "N/A"
+        color = (
+            "warning" if text == "Target Opportunity"
+            else "success" if "Active Pilot" in text
+            else "secondary" if "Completed" in text
+            else "danger" if text != "N/A"
+            else "light"
+        )
+        return dbc.Badge(text, color=color, className="px-2 py-1")
+
+    def _fmt_text(val, fallback="N/A"):
+        return str(val).strip() if _is_populated(val) else fallback
+
+    def _fmt_cohort(val):
+        if not _is_populated(val):
+            return "N/A"
+        return f"{int(round(float(val))):,}"
+
+    def _fmt_score(val, fallback="N/A"):
+        if not _is_populated(val):
+            return fallback
+        return f"{_format_score(val)} / 100"
+
+    field_specs = [
+        ("Status", lambda r: _status_badge(r.get('Status'))),
+        ("Demographic", lambda r: _fmt_text(r.get('Demographic'))),
+        ("Cohort Size", lambda r: _fmt_cohort(r.get('Cohort_Size'))),
+        ("Monthly Disbursement", lambda r: _fmt_text(r.get('Disbursement_Monthly'))),
+        ("Timeline", lambda r: _fmt_text(r.get('Timeline'))),
+        ("Funding Category", lambda r: _fmt_text(r.get('Funding_Category'))),
+        ("Intake Partner", lambda r: _fmt_text(r.get('Intake_Partner'))),
+        ("Disbursement Partner", lambda r: _fmt_text(r.get('Disbursement_Partner'))),
+        ("Need Index", lambda r: _fmt_score(r.get('Need_Index'))),
+        ("Viability Score", lambda r: _fmt_score(r.get('Viability_Score'))),
+        ("Opportunity Score", lambda r: _fmt_score(r.get('Opportunity_Score'))),
+        ("Effectiveness Score", lambda r: _fmt_score(r.get('Effectiveness_Score'), fallback="Not yet evaluated")),
+    ]
+
+    header_cells = [html.Th("Metric", scope="col", className="bg-light text-dark", style={"minWidth": "170px"})]
+    for row in matched_rows:
+        jurisdiction = str(row['Jurisdiction'])
+        header_cells.append(
+            html.Th(
+                html.Div([
+                    html.Div(jurisdiction, className="fw-bold text-primary mb-1"),
+                    dbc.Button(
+                        [decorative_icon("bi bi-x-circle me-1"), "Remove"],
+                        id={'type': 'modal-unpin-btn', 'index': jurisdiction},
+                        color="outline-danger",
+                        size="sm",
+                        n_clicks=0,
+                        className="py-0 px-2",
+                    ),
+                ]),
+                scope="col",
+                className="bg-light align-top",
+                style={"minWidth": "180px"},
+            )
+        )
+
+    body_rows = []
+    for label, formatter in field_specs:
+        cells = [html.Th(label, scope="row", className="fw-semibold text-dark bg-light")]
+        for row in matched_rows:
+            cells.append(html.Td(formatter(row), className="align-middle"))
+        body_rows.append(html.Tr(cells))
+
+    return dbc.Table(
+        [html.Thead(html.Tr(header_cells)), html.Tbody(body_rows)],
+        bordered=True,
+        hover=True,
+        striped=True,
+        responsive=True,
+        size="sm",
+        className="mb-0 small",
 POLICY_GLOSSARY = [
     ("GBI", "Guaranteed Basic Income — recurring, unconditional cash payments targeted to specific low-income or vulnerable populations."),
     ("UBI", "Universal Basic Income — recurring, unconditional cash payments provided to all residents regardless of income."),
@@ -1282,6 +1590,10 @@ app.layout = dbc.Container([
         href="#main-content",
         className="visually-hidden-focusable position-absolute top-0 start-0 p-2 bg-primary text-white rounded",
     ),
+    dcc.Store(id='donut-funding-store', data=None),
+    dcc.Store(id='pinned-pilots-store', data=[]),
+    dcc.Store(id='active-jurisdiction-store', data=None),
+    dcc.Store(id='pin-limit-message-store', data=None),
 
     # GLOBAL HEADER
     html.Header(
@@ -1392,6 +1704,38 @@ app.layout = dbc.Container([
                                             className="mb-3",
                                         ),
 
+                                html.Label(
+                                    "Quick Jurisdiction Lookup:",
+                                    id="jurisdiction-search-label",
+                                    htmlFor='jurisdiction-search',
+                                    className="fw-bold mb-1 text-dark",
+                                ),
+                                dcc.Dropdown(
+                                    id='jurisdiction-search',
+                                    options=build_jurisdiction_options(df),
+                                    value=None,
+                                    placeholder="Jump to a jurisdiction...",
+                                    searchable=True,
+                                    clearable=True,
+                                    className="mb-3",
+                                ),
+
+                                html.Label(
+                                    "1. Forecast Overlay:",
+                                    id="metric-toggle-label",
+                                    htmlFor="metric-toggle",
+                                    className="fw-bold mb-2 text-dark",
+                                ),
+                                dcc.Dropdown(
+                                    id='metric-toggle',
+                                    options=[
+                                        {'label': ' Gap Analysis (Structural Need Index)', 'value': 'Need_Index'},
+                                        {'label': ' Launch Viability (Risk Score)', 'value': 'Viability_Score'},
+                                        {'label': ' Proactive Pipeline (Opportunity Score)', 'value': 'Opportunity_Score'},
+                                        {'label': ' Program Scale (Cohort Size Area)', 'value': 'Cohort_Size'}
+                                    ],
+                                    value=DEFAULT_METRIC, clearable=False, className="mb-3"
+                                ),
                                         html.Fieldset(
                                             [
                                                 html.Legend(
@@ -1469,6 +1813,94 @@ app.layout = dbc.Container([
                                             className="w-100 mb-3",
                                         ),
 
+                                html.Label(
+                                    "5. Inspect Program (Keyboard):",
+                                    id="program-selector-label",
+                                    htmlFor="program-selector",
+                                    className="fw-bold mb-2 text-dark",
+                                ),
+                                dcc.Dropdown(
+                                    id='program-selector',
+                                    options=ALL_JURISDICTION_OPTIONS,
+                                    placeholder="Select a jurisdiction...",
+                                    className="mb-2",
+                                ),
+                                dbc.Button(
+                                    "Open Program Details",
+                                    id='open-details-btn',
+                                    color="primary",
+                                    size="sm",
+                                    className="w-100",
+                                ),
+                            ], className="bg-light")
+                        ], className="shadow-sm border-0 rounded h-100 mt-4"),
+                    ], **{"aria-label": "Evaluation Filters"}),
+                ], md=3),
+
+                # Right Multi-Chart Layout
+                dbc.Col([
+                    # Tab 1 Filter-Reactive KPI Summary Banner
+                    dbc.Row(
+                        id='tab1-kpi-banner',
+                        children=build_tab1_kpi_banner(df),
+                        className="g-2 mt-4 mb-3",
+                    ),
+
+                    # Compact Pinned Comparison Tray
+                    dbc.Card([
+                        dbc.CardBody([
+                            html.Div([
+                                html.Div([
+                                    decorative_icon("bi bi-pin-angle-fill text-primary me-2"),
+                                    html.Span("Compare Tray", className="fw-bold small text-dark me-2"),
+                                    dbc.Badge("0 / 4", id='pinned-count-badge', color="secondary", className="me-2"),
+                                    html.Div(
+                                        id='comparison-tray-chips',
+                                        children=build_comparison_tray_chips([]),
+                                        className="d-inline-flex flex-wrap align-items-center",
+                                    ),
+                                ], className="d-flex flex-wrap align-items-center gap-1"),
+                                html.Div([
+                                    dbc.Button(
+                                        [decorative_icon("bi bi-layout-split me-1"), "Compare (0)"],
+                                        id='open-compare-modal-btn',
+                                        color="primary",
+                                        size="sm",
+                                        disabled=True,
+                                        className="me-2",
+                                    ),
+                                    dbc.Button(
+                                        "Clear",
+                                        id='clear-pins-btn',
+                                        color="outline-secondary",
+                                        size="sm",
+                                        disabled=True,
+                                    ),
+                                ], className="d-flex align-items-center flex-shrink-0"),
+                            ], className="d-flex flex-wrap justify-content-between align-items-center gap-2"),
+                            html.Div(id='comparison-tray-feedback'),
+                        ], className="py-2 px-3")
+                    ], id='comparison-tray-bar', className="shadow-sm border-0 rounded mb-3"),
+
+                    # Map
+                    dbc.Card([
+                        dbc.CardBody([
+                            accessible_graph_region(
+                                dcc.Loading(
+                                    id='loading-gbi-map',
+                                    type='circle',
+                                    color='#0f6b58',
+                                    children=dcc.Graph(id='gbi-map', style={'height': '48vh', 'minHeight': '360px'}),
+                                ),
+                                region_label="Geographic Program Distribution Map",
+                                summary_id="map-summary",
+                                table_id="map-table",
+                            )
+                        ], className="p-2")
+                    ], className="shadow-sm border-0 rounded overflow-hidden mb-4"),
+
+                    # Comparative Analytics
+                    dbc.Row([
                                         html.Hr(className="my-2"),
                                         dbc.Button(
                                             [decorative_icon("bi bi-book me-2"), "Policy Terms & Acronym Glossary"],
@@ -1781,7 +2213,55 @@ app.layout = dbc.Container([
         is_open=False,
         placement="end",
         style={"width": "min(480px, 100vw)", "maxWidth": "100vw"},
-        children=[html.Div(id="offcanvas-content")],
+        children=[
+            html.Div([
+                html.Div([
+                    dbc.Button(
+                        [decorative_icon("bi bi-pin-angle me-1"), "Pin for Comparison"],
+                        id="offcanvas-pin-btn",
+                        color="outline-primary",
+                        size="sm",
+                        disabled=True,
+                    ),
+                    dbc.Badge("0 / 4 pinned", id="offcanvas-pin-count-badge", color="secondary", className="ms-2"),
+                ], className="d-flex align-items-center justify-content-between"),
+                html.Div(id="offcanvas-pin-feedback", className="mt-2"),
+            ], id="offcanvas-pin-controls", className="mb-3 pb-2 border-bottom"),
+            html.Div(id="offcanvas-content"),
+        ],
+    ),
+
+    # Side-by-Side Comparison Modal
+    dbc.Modal(
+        [
+            dbc.ModalHeader(
+                dbc.ModalTitle([
+                    decorative_icon("bi bi-layout-split me-2 text-primary"),
+                    "Side-by-Side Pilot Comparison",
+                ])
+            ),
+            dbc.ModalBody(id="comparison-modal-body"),
+            dbc.ModalFooter([
+                dbc.Button(
+                    "Clear All Pins",
+                    id="modal-clear-pins-btn",
+                    color="outline-danger",
+                    size="sm",
+                    className="me-auto",
+                ),
+                dbc.Button(
+                    "Close",
+                    id="close-compare-modal-btn",
+                    color="secondary",
+                    size="sm",
+                ),
+            ]),
+        ],
+        id="comparison-modal",
+        size="xl",
+        scrollable=True,
+        centered=True,
+        is_open=False,
     ),
 
 ], fluid=True, style={'backgroundColor': '#f8f9fa', 'minHeight': '100vh'})
@@ -3014,6 +3494,8 @@ def update_dashboard_a11y_summaries(
     [Output('gbi-map', 'figure'),
      Output('funding-donut', 'figure'),
      Output('risk-matrix', 'figure'),
+     Output('tab1-kpi-banner', 'children'),
+     Output('jurisdiction-search', 'options'),
      Output('dashboard-status-live', 'children'),
      Output('dashboard-alert-live', 'children')],
     [Input('metric-toggle', 'value'),
@@ -3036,12 +3518,37 @@ def update_dashboard_a11y_summaries(
         Input("reset-chart-btn", "n_clicks"),
     ],
 )
+def _update_dashboards_callback(
+    selected_metric,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    reset_clicks=None,
+):
+    fig_map, fig_donut, fig_matrix, status_msg, alert_msg = update_dashboards(
 def _update_dashboards_callback(selected_metric, selected_statuses, selected_demos, selected_funding):
     return update_dashboards(
         selected_metric,
         selected_statuses,
         selected_demos,
         selected_funding,
+        donut_funding,
+        reset_clicks,
+    )
+    effective_donut = donut_funding
+    if isinstance(donut_funding, dict):
+        points = donut_funding.get('points') or []
+        effective_donut = points[0].get('label') if points and isinstance(points[0], dict) else None
+    filtered_df = filter_dataframe(selected_statuses, selected_demos, selected_funding, effective_donut)
+    return (
+        fig_map,
+        fig_donut,
+        fig_matrix,
+        build_tab1_kpi_banner(filtered_df),
+        build_jurisdiction_options(filtered_df),
+        status_msg,
+        alert_msg,
         donut_funding=None,
         reset_clicks=0,
     )
@@ -3283,6 +3790,98 @@ def display_selected_jurisdiction(selected_jurisdiction, is_open=False):
     return True, build_offcanvas_content(matching_rows.iloc[0])
 
 
+def _resolve_triggered_jurisdiction(
+    trigger_id,
+    map_click,
+    matrix_click,
+    active_cell=None,
+    derived_viewport_data=None,
+    table_data=None,
+    page_current=0,
+    page_size=15,
+    jurisdiction_search=None,
+):
+    loc_name = None
+    if trigger_id == 'gbi-map' and isinstance(map_click, dict):
+        points = map_click.get('points') or []
+        if points and isinstance(points[0], dict):
+            loc_name = points[0].get('hovertext')
+    elif trigger_id == 'risk-matrix' and isinstance(matrix_click, dict):
+        points = matrix_click.get('points') or []
+        if points and isinstance(points[0], dict):
+            customdata = points[0].get('customdata') or []
+            if customdata:
+                loc_name = customdata[0]
+    elif trigger_id == 'datatable-interactivity' and isinstance(active_cell, dict):
+        loc_name = active_cell.get('row_id')
+        if not loc_name:
+            rows = derived_viewport_data if derived_viewport_data is not None else table_data
+            row_idx = active_cell.get('row')
+            if isinstance(rows, list) and isinstance(row_idx, int):
+                if derived_viewport_data is not None:
+                    if 0 <= row_idx < len(rows) and isinstance(rows[row_idx], dict):
+                        loc_name = rows[row_idx].get('Jurisdiction')
+                else:
+                    absolute_idx = (page_current or 0) * (page_size or 15) + row_idx
+                    if 0 <= absolute_idx < len(rows) and isinstance(rows[absolute_idx], dict):
+                        loc_name = rows[absolute_idx].get('Jurisdiction')
+    elif trigger_id == 'jurisdiction-search' and _is_populated(jurisdiction_search):
+        loc_name = str(jurisdiction_search).strip()
+    return loc_name
+
+
+@app.callback(
+    [Output("offcanvas-details", "is_open"), Output("offcanvas-content", "children")],
+    [Input("gbi-map", "clickData"),
+     Input("risk-matrix", "clickData"),
+     Input("datatable-interactivity", "active_cell")],
+    [State("offcanvas-details", "is_open"),
+     State("datatable-interactivity", "derived_viewport_data"),
+     State("datatable-interactivity", "data")]
+)
+def display_click_data(
+    map_click,
+    matrix_click,
+    active_cell=None,
+    is_open=False,
+    derived_viewport_data=None,
+    table_data=None,
+    page_current=0,
+    page_size=15,
+    jurisdiction_search=None,
+):
+    if isinstance(active_cell, bool):
+        is_open = active_cell
+        active_cell = None
+
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return is_open, dash.no_update
+
+    trigger_id = ctx.triggered[0]['prop_id'].rsplit('.', 1)[0]
+    loc_name = _resolve_triggered_jurisdiction(
+        trigger_id,
+        map_click,
+        matrix_click,
+        active_cell=active_cell,
+        derived_viewport_data=derived_viewport_data,
+        table_data=table_data,
+        page_current=page_current,
+        page_size=page_size,
+        jurisdiction_search=jurisdiction_search,
+    )
+
+    if not loc_name:
+        return is_open, dash.no_update
+
+    matching_rows = df[df['Jurisdiction'] == loc_name]
+    if matching_rows.empty:
+        return is_open, dash.no_update
+
+    loc_data = matching_rows.iloc[0]
+    return True, build_offcanvas_content(loc_data)
+
+
 @app.callback(
     [
         Output("offcanvas-details", "is_open", allow_duplicate=True),
@@ -3326,6 +3925,35 @@ def display_keyboard_program_details(
 
 
 @app.callback(
+    [Output("offcanvas-details", "is_open", allow_duplicate=True),
+     Output("offcanvas-content", "children", allow_duplicate=True)],
+    [Input("jurisdiction-search", "value")],
+    prevent_initial_call=True,
+)
+def open_offcanvas_from_search(jurisdiction_search):
+    if not _is_populated(jurisdiction_search):
+        return dash.no_update, dash.no_update
+
+    matching_rows = df[df['Jurisdiction'] == str(jurisdiction_search).strip()]
+    if matching_rows.empty:
+        return dash.no_update, dash.no_update
+
+    return True, build_offcanvas_content(matching_rows.iloc[0])
+
+
+@app.callback(
+    Output("active-jurisdiction-store", "data"),
+    [Input("gbi-map", "clickData"),
+     Input("risk-matrix", "clickData"),
+     Input("datatable-interactivity", "active_cell"),
+     Input("jurisdiction-search", "value"),
+     Input("open-details-btn", "n_clicks"),
+     Input("datatable-interactivity", "selected_rows"),
+     Input("open-table-details-btn", "n_clicks")],
+    [State("datatable-interactivity", "derived_viewport_data"),
+     State("datatable-interactivity", "data"),
+     State("active-jurisdiction-store", "data"),
+     State("program-selector", "value")],
     [Output("offcanvas-details", "is_open"), Output("offcanvas-content", "children")],
     [
         Input("gbi-map", "clickData"),
@@ -3338,22 +3966,22 @@ def display_keyboard_program_details(
         State("datatable-interactivity", "data"),
     ],
 )
-def display_click_data(
+def sync_active_jurisdiction(
     map_click,
     matrix_click,
     active_cell=None,
-    is_open=False,
+    jurisdiction_search=None,
+    open_btn_clicks=None,
+    selected_rows=None,
+    open_table_btn_clicks=None,
     derived_viewport_data=None,
     table_data=None,
-    page_current=0,
-    page_size=15,
+    active_jurisdiction=None,
+    selected_program=None,
 ):
-    if isinstance(active_cell, bool):
-        is_open = active_cell
-        active_cell = None
-
     ctx = dash.callback_context
     if not ctx.triggered:
+        return active_jurisdiction
         return is_open, dash.no_update
 
     trigger_id = ctx.triggered[0]["prop_id"].split(".")[0]
@@ -3382,15 +4010,180 @@ def display_click_data(
                     if 0 <= absolute_idx < len(rows) and isinstance(rows[absolute_idx], dict):
                         loc_name = rows[absolute_idx].get("Jurisdiction")
 
+    trigger_id = ctx.triggered[0]['prop_id'].rsplit('.', 1)[0]
+    if trigger_id == 'open-details-btn' and _is_populated(selected_program):
+        loc_name = selected_program
+    elif trigger_id in {'datatable-interactivity', 'open-table-details-btn'} and ctx.triggered[0]['prop_id'].endswith(('selected_rows', 'n_clicks')):
+        loc_name = None
+        if selected_rows and isinstance(table_data, list):
+            row_idx = selected_rows[0]
+            if isinstance(row_idx, int) and 0 <= row_idx < len(table_data):
+                loc_name = table_data[row_idx].get('Jurisdiction')
+    else:
+        loc_name = _resolve_triggered_jurisdiction(
+            trigger_id,
+            map_click,
+            matrix_click,
+            active_cell=active_cell,
+            derived_viewport_data=derived_viewport_data,
+            table_data=table_data,
+            jurisdiction_search=jurisdiction_search,
+        )
     if not loc_name:
-        return is_open, dash.no_update
+        return active_jurisdiction
 
     matching_rows = df[df["Jurisdiction"] == loc_name]
     if matching_rows.empty:
-        return is_open, dash.no_update
+        return active_jurisdiction
+    return matching_rows.iloc[0]['Jurisdiction']
 
-    loc_data = matching_rows.iloc[0]
-    return True, build_offcanvas_content(loc_data)
+
+@app.callback(
+    [Output('pinned-pilots-store', 'data'),
+     Output('pin-limit-message-store', 'data')],
+    [Input('offcanvas-pin-btn', 'n_clicks'),
+     Input({'type': 'unpin-chip-btn', 'index': ALL}, 'n_clicks'),
+     Input({'type': 'modal-unpin-btn', 'index': ALL}, 'n_clicks'),
+     Input('clear-pins-btn', 'n_clicks'),
+     Input('modal-clear-pins-btn', 'n_clicks')],
+    [State('active-jurisdiction-store', 'data'),
+     State('pinned-pilots-store', 'data')],
+    prevent_initial_call=True,
+)
+def manage_pinned_pilots(
+    pin_clicks,
+    chip_unpin_clicks,
+    modal_unpin_clicks,
+    clear_clicks,
+    modal_clear_clicks,
+    active_jurisdiction,
+    pinned_pilots,
+):
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return dash.no_update, dash.no_update
+
+    triggered_item = ctx.triggered[0]
+    if not triggered_item.get('value'):
+        return dash.no_update, dash.no_update
+
+    raw_id = triggered_item['prop_id'].rsplit('.', 1)[0]
+    if raw_id in ('clear-pins-btn', 'modal-clear-pins-btn'):
+        return update_pinned_pilots_list(pinned_pilots, 'clear')
+
+    if raw_id == 'offcanvas-pin-btn':
+        if not active_jurisdiction:
+            return dash.no_update, dash.no_update
+        return update_pinned_pilots_list(pinned_pilots, 'toggle', active_jurisdiction)
+
+    if raw_id.startswith('{'):
+        try:
+            parsed = json.loads(raw_id)
+        except ValueError:
+            return dash.no_update, dash.no_update
+        if parsed.get('type') in ('unpin-chip-btn', 'modal-unpin-btn'):
+            return update_pinned_pilots_list(pinned_pilots, 'remove', parsed.get('index'))
+
+    return dash.no_update, dash.no_update
+
+
+@app.callback(
+    [Output('offcanvas-pin-btn', 'children'),
+     Output('offcanvas-pin-btn', 'color'),
+     Output('offcanvas-pin-btn', 'disabled'),
+     Output('offcanvas-pin-count-badge', 'children'),
+     Output('offcanvas-pin-feedback', 'children'),
+     Output('pinned-count-badge', 'children'),
+     Output('pinned-count-badge', 'color'),
+     Output('comparison-tray-chips', 'children'),
+     Output('comparison-tray-feedback', 'children'),
+     Output('open-compare-modal-btn', 'children'),
+     Output('open-compare-modal-btn', 'disabled'),
+     Output('clear-pins-btn', 'disabled'),
+     Output('comparison-modal-body', 'children')],
+    [Input('pinned-pilots-store', 'data'),
+     Input('active-jurisdiction-store', 'data'),
+     Input('pin-limit-message-store', 'data')],
+)
+def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message):
+    pinned = list(pinned_pilots or [])
+    count = len(pinned)
+    is_pinned = bool(active_jurisdiction and active_jurisdiction in pinned)
+
+    if is_pinned:
+        btn_children = [decorative_icon("bi bi-pin-angle-fill me-1"), "Unpin from Comparison"]
+        btn_color = "outline-danger"
+    else:
+        btn_children = [decorative_icon("bi bi-pin-angle me-1"), "Pin for Comparison"]
+        btn_color = "outline-primary"
+
+    btn_disabled = not bool(active_jurisdiction)
+    offcanvas_badge = f"{count} / {MAX_PINNED_PILOTS} pinned"
+    tray_badge_text = f"{count} / {MAX_PINNED_PILOTS}"
+    tray_badge_color = "primary" if count >= 2 else "secondary"
+
+    feedback_alert = (
+        dbc.Alert(
+            [decorative_icon("bi bi-exclamation-triangle-fill me-1"), limit_message],
+            color="warning",
+            className="py-1 px-2 mb-0 small",
+        )
+        if limit_message
+        else None
+    )
+    tray_feedback = (
+        dbc.Alert(
+            [decorative_icon("bi bi-exclamation-triangle-fill me-1"), limit_message],
+            color="warning",
+            className="py-1 px-2 mt-2 mb-0 small",
+        )
+        if limit_message
+        else None
+    )
+
+    compare_btn_children = [decorative_icon("bi bi-layout-split me-1"), f"Compare ({count})"]
+    compare_disabled = count < 2
+    clear_disabled = count == 0
+
+    return (
+        btn_children,
+        btn_color,
+        btn_disabled,
+        offcanvas_badge,
+        feedback_alert,
+        tray_badge_text,
+        tray_badge_color,
+        build_comparison_tray_chips(pinned),
+        tray_feedback,
+        compare_btn_children,
+        compare_disabled,
+        clear_disabled,
+        build_comparison_modal_body(pinned),
+    )
+
+
+@app.callback(
+    Output('comparison-modal', 'is_open'),
+    [Input('open-compare-modal-btn', 'n_clicks'),
+     Input('close-compare-modal-btn', 'n_clicks'),
+     Input('pinned-pilots-store', 'data')],
+    [State('comparison-modal', 'is_open')],
+    prevent_initial_call=True,
+)
+def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
+    ctx = dash.callback_context
+    if not ctx.triggered:
+        return is_open
+
+    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
+    pinned = list(pinned_pilots or [])
+    if trigger_id == 'open-compare-modal-btn' and open_clicks:
+        return len(pinned) >= 2
+    if trigger_id == 'close-compare-modal-btn' and close_clicks:
+        return False
+    if trigger_id == 'pinned-pilots-store' and len(pinned) < 2:
+        return False
+    return is_open
 
 def is_debug_enabled() -> bool:
     return os.getenv("DASH_DEBUG", "").strip().lower() in {"true", "1"}
