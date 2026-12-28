@@ -249,6 +249,14 @@ METRIC_HOVER_LABELS = {
 
 EXCLUDED_PARTNERS = {"Unknown", "Pending RFP"}
 
+INTAKE_BAR_COLOR = ACCESSIBLE_CHART_PALETTE[0]
+DISBURSEMENT_BAR_COLOR = ACCESSIBLE_CHART_PALETTE[2]
+STATUS_COLOR_MAP = {
+    "Active Pilot": ACCESSIBLE_CHART_PALETTE[0],
+    "Target Opportunity": ACCESSIBLE_CHART_PALETTE[1],
+    "Completed": ACCESSIBLE_CHART_PALETTE[2],
+    "Banned / Blocked": ACCESSIBLE_CHART_PALETTE[3],
+}
 ACCESSIBLE_CHART_PALETTE = [
     "#005a9c",
     "#c43e00",
@@ -271,6 +279,9 @@ STATUS_SYMBOL_MAP = {
     "Active Pilot": "circle",
     "Target Opportunity": "diamond",
     "Completed": "square",
+    "Banned / Blocked": "triangle-up",
+}
+
     "Banned / Blocked": "x",
 }
 
@@ -714,14 +725,32 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
         & (~filtered_df[column].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
     ]
     if valid_df.empty:
-        return build_empty_figure(
-            title, f"No verified {partner_label.lower()} data matches the current filters."
-        )
+        if filtered_df.empty:
+            empty_msg = (
+                f"No verified {partner_label.lower()} data matches the current filters.<br>"
+                "Adjust filters or click 'Reset Chart Filter'."
+            )
+        else:
+            count = len(filtered_df)
+            noun = "program" if count == 1 else "programs"
+            empty_msg = (
+                f"No verified {partner_label.lower()} data matches the current filters.<br>"
+                f"All {count} matching {noun} currently have 'Unknown' or 'Pending RFP' {partner_label.lower()}s.<br>"
+                "Adjust filters or click 'Reset Chart Filter'."
+            )
+        return build_empty_figure(title, empty_msg)
 
     partner_counts = valid_df.groupby(column).size().reset_index(name="Program Count")
     partner_counts = partner_counts.sort_values(
         by=["Program Count", column], ascending=[True, False]
     )
+
+    bar_color = (
+        color_sequence[0]
+        if isinstance(color_sequence, (list, tuple)) and color_sequence
+        else INTAKE_BAR_COLOR
+    )
+    chart_height = max(360, len(partner_counts) * 32 + 110)
 
     fig = px.bar(
         partner_counts,
@@ -730,10 +759,13 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
         orientation="h",
         title=title,
         labels={column: partner_label, "Program Count": "Number of Verified Pilots"},
-        color=column,
-        color_discrete_sequence=color_sequence or ACCESSIBLE_CHART_PALETTE,
+        color_discrete_sequence=[bar_color],
     )
     fig.update_layout(
+        autosize=True,
+        height=chart_height,
+        showlegend=False,
+        margin={"r": 20, "t": 50, "l": 20, "b": 30},
         showlegend=False,
         autosize=True,
         margin={"r": 20, "t": 50, "l": 20, "b": 20},
@@ -1658,6 +1690,18 @@ ALL_JURISDICTION_OPTIONS = [
     {"label": j, "value": j} for j in sorted(df["Jurisdiction"].dropna().unique().tolist())
 ]
 
+app.layout = dbc.Container(
+    [
+        html.A(
+            "Skip to main content",
+            href="#main-content",
+            className="visually-hidden-focusable position-absolute top-0 start-0 m-2 p-2 bg-primary text-white rounded",
+        ),
+        dcc.Store(id="donut-funding-store", data=None),
+        # GLOBAL HEADER
+        html.Header(
+            [
+                dbc.Row(
 app.layout = dbc.Container([
     # ACCESSIBLE SKIP LINK
     html.A(
@@ -2640,6 +2684,26 @@ app.layout = dbc.Container(
                                                             [
                                                                 dbc.CardBody(
                                                                     [
+                                                                        accessible_graph_region(
+                                                                            dcc.Loading(
+                                                                                id="loading-funding-donut",
+                                                                                type="circle",
+                                                                                color="#0f6b58",
+                                                                                children=dcc.Graph(
+                                                                                    id="funding-donut",
+                                                                                    style={
+                                                                                        "height": "38vh",
+                                                                                        "minHeight": "300px",
+                                                                                    },
+                                                                                    className="flex-grow-1",
+                                                                                ),
+                                                                            ),
+                                                                            region_label="Funding Mechanism Distribution Chart",
+                                                                            summary_id="donut-summary",
+                                                                            table_id="donut-table",
+                                                                        )
+                                                                    ],
+                                                                    className="p-2 d-flex flex-column",
                                                                         html.Div(
                                                                             [
                                                                                 dcc.Loading(
@@ -2664,10 +2728,11 @@ app.layout = dbc.Container(
                                                                     className="p-1",
                                                                 )
                                                             ],
-                                                            className="shadow-sm border-0 rounded",
+                                                            className="shadow-sm border-0 rounded h-100",
                                                         )
                                                     ],
                                                     md=4,
+                                                    className="mb-4 mb-md-0",
                                                 ),
                                                 dbc.Col(
                                                     [
@@ -2675,6 +2740,26 @@ app.layout = dbc.Container(
                                                             [
                                                                 dbc.CardBody(
                                                                     [
+                                                                        accessible_graph_region(
+                                                                            dcc.Loading(
+                                                                                id="loading-risk-matrix",
+                                                                                type="circle",
+                                                                                color="#0f6b58",
+                                                                                children=dcc.Graph(
+                                                                                    id="risk-matrix",
+                                                                                    style={
+                                                                                        "height": "38vh",
+                                                                                        "minHeight": "320px",
+                                                                                    },
+                                                                                    className="flex-grow-1",
+                                                                                ),
+                                                                            ),
+                                                                            region_label="Strategic Evaluation Need vs. Pilot Viability Matrix",
+                                                                            summary_id="matrix-summary",
+                                                                            table_id="matrix-table",
+                                                                        )
+                                                                    ],
+                                                                    className="p-2 d-flex flex-column",
                                                                         html.Div(
                                                                             [
                                                                                 dcc.Loading(
@@ -2699,7 +2784,7 @@ app.layout = dbc.Container(
                                                                     className="p-1",
                                                                 )
                                                             ],
-                                                            className="shadow-sm border-0 rounded",
+                                                            className="shadow-sm border-0 rounded h-100",
                                                         )
                                                     ],
                                                     md=8,
@@ -2744,6 +2829,65 @@ app.layout = dbc.Container(
                                                 ),
                                                 dbc.CardBody(
                                                     [
+                                                        html.P(
+                                                            "Analyzing verified technology platforms managing municipal guaranteed income pilot intake.",
+                                                            className="text-muted small mb-2",
+                                                        ),
+                                                        accessible_graph_region(
+                                                            dcc.Loading(
+                                                                id="loading-vendor-bar-chart",
+                                                                type="circle",
+                                                                color="#0f6b58",
+                                                                children=dcc.Graph(
+                                                                    id="vendor-bar-chart",
+                                                                    style={
+                                                                        "width": "100%",
+                                                                        "minHeight": "360px",
+                                                                    },
+                                                                ),
+                                                            ),
+                                                            region_label="Verified Intake Provider Market Share Chart",
+                                                            summary_id="vendor-summary",
+                                                            table_id="vendor-table",
+                                                        ),
+                                                    ]
+                                                ),
+                                            ],
+                                            className="shadow-sm border-0 rounded mt-4 mb-4",
+                                        ),
+                                        dbc.Card(
+                                            [
+                                                dbc.CardHeader(
+                                                    semantic_heading(
+                                                        [
+                                                            decorative_icon(
+                                                                "bi bi-credit-card-2-front me-2"
+                                                            ),
+                                                            "Verified Disbursement Partner Share",
+                                                        ],
+                                                        level=2,
+                                                        visual_level=6,
+                                                        class_name="fw-bold text-white mb-0",
+                                                    ),
+                                                    className="bg-dark text-white",
+                                                ),
+                                                dbc.CardBody(
+                                                    [
+                                                        html.P(
+                                                            "Comparing verified fintech and disbursement partners executing direct cash transfers.",
+                                                            className="text-muted small mb-2",
+                                                        ),
+                                                        accessible_graph_region(
+                                                            dcc.Loading(
+                                                                id="loading-disbursement-bar-chart",
+                                                                type="circle",
+                                                                color="#0f6b58",
+                                                                children=dcc.Graph(
+                                                                    id="disbursement-bar-chart",
+                                                                    style={
+                                                                        "width": "100%",
+                                                                        "minHeight": "360px",
+                                                                    },
                                                         html.Div(
                                                             [
                                                                 html.P(
@@ -3032,7 +3176,11 @@ app.layout = dbc.Container(
                                                             export_headers="display",
                                                             style_table={"overflowX": "auto"},
                                                             style_cell={
-                                                                "fontFamily": "system-ui",
+                                                                "fontFamily": 'var(--bs-body-font-family, "Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)',
+                                                                "fontSize": "0.9rem",
+                                                                "color": "var(--bs-body-color, #212529)",
+                                                                "backgroundColor": "var(--bs-body-bg, #ffffff)",
+                                                                "borderColor": "var(--bs-border-color, #dee2e6)",
                                                                 "textAlign": "left",
                                                                 "padding": "10px",
                                                                 "minWidth": "120px",
@@ -3081,14 +3229,16 @@ app.layout = dbc.Container(
                                                             ],
                                                             style_data={"cursor": "pointer"},
                                                             style_header={
-                                                                "backgroundColor": "#f8f9fa",
+                                                                "fontFamily": 'var(--bs-body-font-family, "Lato", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)',
+                                                                "backgroundColor": "var(--bs-light, #ecf0f1)",
                                                                 "fontWeight": "bold",
-                                                                "color": "#2c3e50",
+                                                                "color": "var(--bs-dark, #2c3e50)",
+                                                                "borderBottom": "2px solid var(--bs-border-color, #dee2e6)",
                                                             },
                                                             style_data_conditional=[
                                                                 {
                                                                     "if": {"row_index": "odd"},
-                                                                    "backgroundColor": "#f9f9f9",
+                                                                    "backgroundColor": "var(--bs-tertiary-bg, #f8f9fa)",
                                                                 }
                                                             ],
                                                         ),
@@ -3332,6 +3482,17 @@ def render_vendor_chart(
     ]
     fig = build_partner_bar_chart(
         filtered_df,
+        column="Intake_Partner",
+        title="Verified Market Share: Guaranteed Income Intake Providers",
+        partner_label="Intake Partner",
+        color_sequence=[INTAKE_BAR_COLOR],
+    )
+    if valid_df.empty:
+        alert_msg = (
+            "No verified intake providers match the current filters "
+            "(all matching programs have Unknown or Pending RFP intake partners)."
+            if not filtered_df.empty
+            else "No verified intake providers match the current filters."
         column=layer,
         title=cfg["title"],
         partner_label=cfg["partner_label"],
@@ -3344,6 +3505,7 @@ def render_vendor_chart(
         return (
             fig,
             "",
+            alert_msg,
             f"No verified {empty_noun} match the current filters.",
         )
 
@@ -3495,6 +3657,25 @@ def _render_vendor_charts_callback(
     filtered_df = filter_dataframe(
         selected_statuses, selected_demos, selected_funding, donut_funding
     )
+    valid_intake = filtered_df[
+        filtered_df["Intake_Partner"].notna()
+        & (~filtered_df["Intake_Partner"].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
+    ]
+    if valid_intake.empty:
+        status_msg = ""
+        alert_msg = (
+            "No verified intake providers match the current filters "
+            "(all matching programs have Unknown or Pending RFP intake partners)."
+            if not filtered_df.empty
+            else "No verified intake providers match the current filters."
+        )
+    else:
+        status_msg = (
+            f"Vendor market share chart updated: showing {len(valid_intake)} verified pilots "
+            f"across {valid_intake['Intake_Partner'].nunique()} intake providers."
+        )
+        alert_msg = ""
+    return fig_intake, fig_disbursement, status_msg, alert_msg
     return fig, header, subtitle, status_msg, alert_msg
 
 
@@ -3509,6 +3690,9 @@ def render_vendor_charts(
     fig_intake = build_partner_bar_chart(
         filtered_df,
         column="Intake_Partner",
+        title="Verified Market Share: Guaranteed Income Intake Providers",
+        partner_label="Intake Partner",
+        color_sequence=[INTAKE_BAR_COLOR],
         title=PARTNER_LAYER_CONFIG["Intake_Partner"]["title"],
         partner_label=PARTNER_LAYER_CONFIG["Intake_Partner"]["partner_label"],
         color_sequence=PARTNER_LAYER_CONFIG["Intake_Partner"]["color_sequence"],
@@ -3516,6 +3700,9 @@ def render_vendor_charts(
     fig_disbursement = build_partner_bar_chart(
         filtered_df,
         column="Disbursement_Partner",
+        title="Verified Market Share: Fintech & Disbursement Partners",
+        partner_label="Disbursement Partner",
+        color_sequence=[DISBURSEMENT_BAR_COLOR],
         title=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["title"],
         partner_label=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["partner_label"],
         color_sequence=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["color_sequence"],
@@ -3725,6 +3912,7 @@ def update_dashboards(
 ):
     return_program_options = donut_funding is _UNSET and reset_clicks is _UNSET
     include_live_status = reset_clicks is not _UNSET
+    include_program_options = donut_funding is _UNSET and reset_clicks is _UNSET
     selected_metric = selected_metric or DEFAULT_METRIC
     effective_donut = None if donut_funding is _UNSET else donut_funding
     if isinstance(effective_donut, dict):
@@ -3860,10 +4048,25 @@ def update_dashboards(
     )
     fig_donut.update_layout(
         autosize=True,
+        title={
+            "text": "Funding Distribution (Click slice to filter)",
+            "font": {"size": 13},
+            "x": 0.5,
+            "xanchor": "center",
+        },
+        piecolorway=ACCESSIBLE_CHART_PALETTE,
+        margin={"r": 12, "t": 40, "l": 12, "b": 48},
         margin={"r": 10, "t": 40, "l": 10, "b": 40},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        legend={"orientation": "h", "yanchor": "top", "y": -0.1, "xanchor": "center", "x": 0.5},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.02,
+            "xanchor": "center",
+            "x": 0.5,
+            "font": {"size": 11},
+        },
     )
 
     # 3. Risk Matrix
@@ -3914,6 +4117,9 @@ def update_dashboards(
             "Need_Index": "Structural Need (0-100)",
             "Viability_Score": "Launch Viability (0-100)",
         },
+        color_discrete_map=STATUS_COLOR_MAP,
+        symbol_map=STATUS_SYMBOL_MAP,
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE,
         color_discrete_map=status_color_map,
         symbol_map=status_symbol_map,
     )
@@ -3924,6 +4130,11 @@ def update_dashboards(
     fig_matrix.update_layout(
         autosize=True,
         margin={"r": 20, "t": 40, "l": 20, "b": 50},
+        xaxis={"automargin": True},
+        yaxis={"automargin": True},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        legend={"orientation": "h", "yanchor": "top", "y": -0.22, "xanchor": "center", "x": 0.5},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         xaxis={"automargin": True},
