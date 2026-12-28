@@ -1,16 +1,13 @@
-"""Reusable visualization accessibility helpers for Dash applications.
+"""Reusable visualization and semantic accessibility helpers for Dash applications.
 
-Implements WCAG 2.2 SC 1.1.1 (G95, G74, G92, Situation F), SC 1.4.13 (SCR39),
-and SC 4.1.2 (ARIA14, G108) patterns consistently for Dash visualizations.
-"""Dash accessibility helpers for semantic headings, lists, and ARIA live regions.
-
-Implements WCAG 2.2 SC 1.3.1 (Info and Relationships) and SC 4.1.3 (Status Messages)
-using Techniques G115, G140, G141, C22, ARIA22, and ARIA19.
+Implements WCAG 2.2 SC 1.1.1 (G95, G74, G92, Situation F), SC 1.3.1 (Info and Relationships),
+SC 1.4.13 (SCR39), SC 4.1.2 (ARIA14, G108), and SC 4.1.3 (Status Messages) patterns consistently
+for Dash visualizations using Techniques G115, G140, G141, C22, ARIA22, and ARIA19.
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 import dash_bootstrap_components as dbc
 import pandas as pd
@@ -80,10 +77,12 @@ def render_accessible_table(
     if total_rows == 0:
         return dbc.Table(
             [
-                html.Caption(caption, style={"captionSide": "top"}, className="fw-semibold small text-dark py-1"),
-                html.Thead(
-                    html.Tr([html.Th(label, scope="col") for _, label in columns])
+                html.Caption(
+                    caption,
+                    style={"captionSide": "top"},
+                    className="fw-semibold small text-dark py-1",
                 ),
+                html.Thead(html.Tr([html.Th(label, scope="col") for _, label in columns])),
                 html.Tbody([html.Tr([html.Td(empty_message, colSpan=max(1, len(columns)))])]),
             ],
             bordered=True,
@@ -122,7 +121,11 @@ def render_accessible_table(
 
     return dbc.Table(
         [
-            html.Caption(caption_text, style={"captionSide": "top"}, className="fw-semibold small text-dark py-1"),
+            html.Caption(
+                caption_text,
+                style={"captionSide": "top"},
+                className="fw-semibold small text-dark py-1",
+            ),
             header,
             html.Tbody(body_rows),
         ],
@@ -132,9 +135,7 @@ def render_accessible_table(
         size="sm",
         className="mb-0 small",
     )
-from typing import Any, Iterable, Optional
 
-from dash import html
 
 _HEADING_COMPONENTS = {
     1: html.H1,

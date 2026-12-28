@@ -1,3 +1,5 @@
+import importlib
+import itertools
 import os
 import sys
 import tempfile
@@ -5,16 +7,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dash
-from dash import dcc, html
 import dash_bootstrap_components as dbc
-from dash import html
-import pytest
+from dash import dcc, html
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import a11y_helpers
+a11y_helpers = importlib.import_module("a11y_helpers")
 
 
 def _import_gbi_app():
@@ -48,7 +48,11 @@ def test_all_four_graphs_wrapped_in_labeled_regions():
     region_nodes = [
         node
         for node in _walk_components(gbi_app.app.layout)
-        if getattr(node, "role", None) == "region" and getattr(node, "aria-label", None) is not None or (
+        if (
+            getattr(node, "role", None) == "region"
+            and getattr(node, "aria-label", None) is not None
+        )
+        or (
             isinstance(node, html.Div)
             and getattr(node, "role", None) == "region"
             and node.to_plotly_json().get("props", {}).get("aria-label")
@@ -85,23 +89,23 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     with patch.object(dash, "callback_context", fake_ctx):
-        result = gbi_app.update_dashboards(
-            "Opportunity_Score", statuses, demos, funding, None, None
+        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+            "Opportunity_Score", statuses, demos, funding, None
+        )
+        (
+            map_summary,
+            map_table,
+            donut_summary,
+            donut_table,
+            matrix_summary,
+            matrix_table,
+            jurisdiction_options,
+        ) = gbi_app.update_dashboard_a11y_summaries(
+            "Opportunity_Score", statuses, demos, funding, None
         )
 
-    (
-        fig_map,
-        fig_donut,
-        fig_matrix,
-        map_summary,
-        map_table,
-        donut_summary,
-        donut_table,
-        matrix_summary,
-        matrix_table,
-        jurisdiction_options,
-    ) = result
-
+    assert fig_map is not None
+    assert fig_matrix is not None
     assert fig_donut.data[0].textinfo == "percent+label"
     assert isinstance(map_summary, html.P)
     assert isinstance(donut_summary, html.P)
@@ -117,7 +121,10 @@ def test_render_vendor_chart_returns_summary_and_table():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig, summary, table = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    fig, _ = gbi_app.render_vendor_charts("tab-market", statuses, demos, funding, None)
+    summary, table, _, _ = gbi_app.update_vendor_a11y_summary(
+        "tab-market", statuses, demos, funding, None
+    )
     assert fig is not dash.no_update
     assert isinstance(summary, html.P)
     assert isinstance(table, dbc.Table)
@@ -138,13 +145,6 @@ def test_keyboard_selector_opens_offcanvas_with_aria_hidden_icons():
     for icon in detail_icons:
         props = icon.to_plotly_json().get("props", {})
         assert props.get("aria-hidden") == "true"
-    yield node
-    children = getattr(node, "children", None)
-    if isinstance(children, (list, tuple)):
-        for child in children:
-            yield from _walk_components(child)
-    elif children is not None and not isinstance(children, (str, int, float, bool)):
-        yield from _walk_components(children)
 
 
 def _heading_levels(node):
@@ -166,7 +166,7 @@ def _heading_levels(node):
 
 def _assert_no_skipped_heading_levels(levels):
     assert levels, "Expected at least one heading"
-    for prev, curr in zip(levels, levels[1:]):
+    for prev, curr in itertools.pairwise(levels):
         assert curr <= prev + 1, f"Skipped heading level: h{prev} -> h{curr} in {levels}"
 
 
@@ -199,7 +199,12 @@ def test_layout_has_single_h1_continuous_headings_and_persistent_live_regions():
         getattr(c, "id", None): c
         for c in _walk_components(layout)
         if getattr(c, "id", None)
-        in {"dashboard-status-live", "dashboard-alert-live", "vendor-status-live", "vendor-alert-live"}
+        in {
+            "dashboard-status-live",
+            "dashboard-alert-live",
+            "vendor-status-live",
+            "vendor-alert-live",
+        }
     }
     assert set(live_regions.keys()) == {
         "dashboard-status-live",

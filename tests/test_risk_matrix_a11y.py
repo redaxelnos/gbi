@@ -23,10 +23,10 @@ gbi_app = _import_gbi_app()
 
 
 EXPECTED_STATUS_COLORS = {
-    "Active Pilot": "#005A9C",
-    "Target Opportunity": "#B84000",
+    "Active Pilot": "#005a9c",
+    "Target Opportunity": "#c43e00",
     "Completed": "#007256",
-    "Banned / Blocked": "#6A3D9A",
+    "Banned / Blocked": "#6b3fa0",
 }
 
 

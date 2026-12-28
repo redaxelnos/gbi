@@ -131,9 +131,18 @@ def test_accessible_theme_css_tokens_and_forced_colors_safety():
         assert ratio >= 4.5, f"--bs-danger on {surface} is {ratio:.2f}:1 (< 4.5:1)"
 
     # Badge white text on semantic backgrounds
-    for token in ("--bs-dark", "--bs-secondary", "--bs-success", "--bs-info", "--bs-warning", "--bs-danger"):
+    for token in (
+        "--bs-dark",
+        "--bs-secondary",
+        "--bs-success",
+        "--bs-info",
+        "--bs-warning",
+        "--bs-danger",
+    ):
         ratio = _contrast_ratio("#ffffff", required_tokens[token])
-        assert ratio >= 4.5, f"#ffffff on {token} ({required_tokens[token]}) is {ratio:.2f}:1 (< 4.5:1)"
+        assert ratio >= 4.5, (
+            f"#ffffff on {token} ({required_tokens[token]}) is {ratio:.2f}:1 (< 4.5:1)"
+        )
 
     # Border contrast >= 3.0:1 (WCAG 2.2 SC 1.4.11)
     for surface in surfaces:
