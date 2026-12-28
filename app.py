@@ -1,4 +1,5 @@
 import os
+from urllib.parse import urlparse
 import dash
 from dash import dcc, html, Input, Output, State, dash_table
 import dash_bootstrap_components as dbc
@@ -534,7 +535,34 @@ df['Opportunity_Score'] = ((df['Viability_Score'] * 0.6) + (df['Need_Index'] * 0
 df.to_csv(CSV_FILENAME, index=False)
 
 df = pd.read_csv(CSV_FILENAME)
-df_table = df[['Jurisdiction', 'Status', 'Funding_Category', 'Intake_Partner', 'Disbursement_Partner', 'Demographic', 'Cohort_Size', 'Opportunity_Score']].copy()
+TABLE_COLUMNS = ['Jurisdiction', 'Status', 'Funding_Category', 'Intake_Partner', 'Disbursement_Partner', 'Demographic', 'Cohort_Size', 'Opportunity_Score']
+df_table = df[TABLE_COLUMNS].copy()
+
+DEFAULT_METRIC = 'Opportunity_Score'
+DEFAULT_STATUSES = df['Status'].unique().tolist()
+DEFAULT_DEMOS = df['Demographic'].unique().tolist()
+DEFAULT_FUNDING = df['Funding_Category'].unique().tolist()
+EMPTY_STATE_MESSAGE = "No programs match the current filters.<br>Adjust filters or click 'Reset Chart Filter' to view all programs."
+
+
+def _is_populated(value):
+    if value is None or pd.isna(value):
+        return False
+    if isinstance(value, str) and not value.strip():
+        return False
+    return True
+
+
+def _is_valid_http_url(url):
+    if not isinstance(url, str):
+        return False
+    parsed = urlparse(url.strip())
+    return parsed.scheme in ('http', 'https') and bool(parsed.netloc)
+
+
+def _format_score(value):
+    num = float(value)
+    return str(int(num)) if num.is_integer() else f"{num:g}"
 
 # ---------------------------------------------------------
 # 2. Multi-Dashboard UI Layout
@@ -696,6 +724,7 @@ app.layout = dbc.Container([
                                     {"name": "Cohort Size", "id": "Cohort_Size", "type": "numeric"}
                                 ],
                                 data=df_table.to_dict('records'),
+                                export_format="csv",
                                 filter_action="native",
                                 sort_action="native",
                                 sort_mode="multi",
@@ -704,6 +733,7 @@ app.layout = dbc.Container([
                                 page_size= 15,
                                 style_table={'overflowX': 'auto'},
                                 style_cell={'fontFamily': 'system-ui', 'textAlign': 'left', 'padding': '10px'},
+                                style_data={'cursor': 'pointer'},
                                 style_header={'backgroundColor': '#f8f9fa', 'fontWeight': 'bold', 'color': '#2c3e50'},
                                 style_data_conditional=[
                                     {'if': {'row_index': 'odd'}, 'backgroundColor': '#f9f9f9'}
@@ -731,11 +761,35 @@ app.layout = dbc.Container([
 # ---------------------------------------------------------
 
 @app.callback(
+    [Output('metric-toggle', 'value'),
+     Output('status-filter', 'value'),
+     Output('demo-filter', 'value'),
+     Output('funding-filter', 'value'),
+     Output('funding-donut', 'clickData')],
+    [Input('reset-chart-btn', 'n_clicks')],
+    prevent_initial_call=True
+)
+def reset_filters(n_clicks):
+    if not n_clicks:
+        return (dash.no_update,) * 5
+    return (
+        DEFAULT_METRIC,
+        DEFAULT_STATUSES.copy(),
+        DEFAULT_DEMOS.copy(),
+        DEFAULT_FUNDING.copy(),
+        None,
+    )
+
+
+@app.callback(
     Output('vendor-bar-chart', 'figure'),
     [Input('tabs', 'active_tab'), Input('status-filter', 'value'), Input('demo-filter', 'value'), Input('funding-filter', 'value')]
 )
 def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_funding):
     if active_tab == 'tab-market':
+        selected_statuses = selected_statuses or []
+        selected_demos = selected_demos or []
+        selected_funding = selected_funding or []
         filtered_df = df[
             (df['Status'].isin(selected_statuses)) &
             (df['Demographic'].isin(selected_demos)) &
@@ -747,12 +801,24 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
         vendor_counts = filtered_df.groupby('Intake_Partner').size().reset_index(name='Program Count')
         vendor_counts = vendor_counts.sort_values(by='Program Count', ascending=True)
         
-        fig = px.bar(
-            vendor_counts, x='Program Count', y='Intake_Partner', orientation='h',
-            title='Verified Market Share: Guaranteed Income Intake Providers',
-            labels={'Intake_Partner': 'Intake Partner', 'Program Count': 'Number of Verified Pilots'},
-            color='Intake_Partner', color_discrete_sequence=px.colors.qualitative.Plotly
-        )
+        if not vendor_counts.empty:
+            fig = px.bar(
+                vendor_counts, x='Program Count', y='Intake_Partner', orientation='h',
+                title='Verified Market Share: Guaranteed Income Intake Providers',
+                labels={'Intake_Partner': 'Intake Partner', 'Program Count': 'Number of Verified Pilots'},
+                color='Intake_Partner', color_discrete_sequence=px.colors.qualitative.Plotly
+            )
+        else:
+            fig = px.bar(title='Verified Market Share: Guaranteed Income Intake Providers')
+            fig.add_annotation(
+                text=EMPTY_STATE_MESSAGE,
+                xref="paper", yref="paper", x=0.5, y=0.5,
+                showarrow=False,
+                font=dict(size=14, color="#6c757d"),
+                align="center"
+            )
+            fig.update_xaxes(visible=False)
+            fig.update_yaxes(visible=False)
         fig.update_layout(showlegend=False, margin={"r": 20, "t": 50, "l": 20, "b": 20}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
         return fig
     return dash.no_update
@@ -760,7 +826,8 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
 @app.callback(
     [Output('gbi-map', 'figure'),
      Output('funding-donut', 'figure'),
-     Output('risk-matrix', 'figure')],
+     Output('risk-matrix', 'figure'),
+     Output('datatable-interactivity', 'data')],
     [Input('metric-toggle', 'value'), 
      Input('status-filter', 'value'), 
      Input('demo-filter', 'value'), 
@@ -771,6 +838,11 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
 def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding, donut_click, reset_clicks):
     ctx = dash.callback_context
     triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+
+    selected_metric = selected_metric or DEFAULT_METRIC
+    selected_statuses = selected_statuses or []
+    selected_demos = selected_demos or []
+    selected_funding = selected_funding or []
 
     active_funding = selected_funding
     if triggered_prop == 'funding-donut' and donut_click:
@@ -791,8 +863,15 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         'Opportunity_Score': 'Opportunity Score (0-100)',
         'Cohort_Size': 'Program Scale (Cohort Size)'
     }
+    hover_metric_labels = {
+        'Need_Index': 'Structural Need Index',
+        'Viability_Score': 'Launch Viability Score',
+        'Opportunity_Score': 'Opportunity Score',
+        'Cohort_Size': 'Program Scale (Cohort Size)'
+    }
     
     current_label = legend_labels.get(selected_metric, 'Value')
+    active_metric_label = hover_metric_labels.get(selected_metric, current_label)
 
     if selected_metric == 'Cohort_Size':
         filtered_df['Visual_Size'] = np.sqrt(filtered_df['Cohort_Size'].replace(0, 10))
@@ -808,30 +887,70 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         max_map_size = 20
 
     # 1. Map
-    fig_map = px.scatter_map(
-        filtered_df, lat='Lat', lon='Lon', color=color_col, size=size_col,
-        hover_name='Jurisdiction', custom_data=['Status', 'Cohort_Size', 'Opportunity_Score'],
-        color_continuous_scale=color_scale, size_max=max_map_size, 
-        zoom=3.5, center={"lat": 39.5, "lon": -96.0}, map_style="carto-positron",
-        labels={color_col: current_label}
-    )
-    fig_map.update_traces(
-        marker=dict(opacity=0.85),
-        hovertemplate="<b>%{hovertext}</b><br>Status: %{customdata[0]}<br>Cohort Size: %{customdata[1]}<br>Opportunity Score: %{customdata[2]}<extra></extra>"
-    )
+    if not filtered_df.empty:
+        if selected_metric == 'Cohort_Size':
+            map_custom_data = ['Status', 'Cohort_Size']
+            map_hovertemplate = (
+                f"<b>%{{hovertext}}</b><br>Status: %{{customdata[0]}}"
+                f"<br>{active_metric_label}: %{{customdata[1]:,}}<extra></extra>"
+            )
+        else:
+            map_custom_data = ['Status', 'Cohort_Size', selected_metric]
+            map_hovertemplate = (
+                f"<b>%{{hovertext}}</b><br>Status: %{{customdata[0]}}"
+                f"<br>Cohort Size: %{{customdata[1]:,}}"
+                f"<br>{active_metric_label}: %{{customdata[2]}}<extra></extra>"
+            )
+        fig_map = px.scatter_map(
+            filtered_df, lat='Lat', lon='Lon', color=color_col, size=size_col,
+            hover_name='Jurisdiction', custom_data=map_custom_data,
+            color_continuous_scale=color_scale, size_max=max_map_size, 
+            zoom=3.5, center={"lat": 39.5, "lon": -96.0}, map_style="carto-positron",
+            labels={color_col: current_label}
+        )
+        fig_map.update_traces(
+            marker=dict(opacity=0.85),
+            hovertemplate=map_hovertemplate
+        )
+    else:
+        fig_map = px.scatter_map(
+            pd.DataFrame({'Lat': [], 'Lon': []}), lat='Lat', lon='Lon',
+            zoom=3.5, center={"lat": 39.5, "lon": -96.0}, map_style="carto-positron"
+        )
+        fig_map.add_annotation(
+            text=EMPTY_STATE_MESSAGE,
+            xref="paper", yref="paper", x=0.5, y=0.5,
+            showarrow=False,
+            font=dict(size=14, color="#6c757d"),
+            bgcolor="rgba(255, 255, 255, 0.9)",
+            bordercolor="#dee2e6",
+            borderwidth=1,
+            borderpad=10,
+            align="center"
+        )
     fig_map.update_layout(
         margin={"r": 0, "t": 0, "l": 0, "b": 0}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)'
     )
 
     # 2. Donut Chart
-    fig_donut = px.pie(
-        filtered_df, names='Funding_Category', hole=0.6, 
-        title="Funding Distribution (Click slice to filter)", color_discrete_sequence=px.colors.qualitative.Pastel
-    )
-    fig_donut.update_traces(
-        hovertemplate="<b>Funding Source:</b> %{label}<br><b>Programs:</b> %{value}<br><b>Share:</b> %{percent}<extra></extra>",
-        textinfo='none'
-    )
+    if not filtered_df.empty:
+        fig_donut = px.pie(
+            filtered_df, names='Funding_Category', hole=0.6, 
+            title="Funding Distribution (Click slice to filter)", color_discrete_sequence=px.colors.qualitative.Pastel
+        )
+        fig_donut.update_traces(
+            hovertemplate="<b>Funding Source:</b> %{label}<br><b>Programs:</b> %{value}<br><b>Share:</b> %{percent}<extra></extra>",
+            textinfo='none'
+        )
+    else:
+        fig_donut = px.pie(title="Funding Distribution (Click slice to filter)")
+        fig_donut.add_annotation(
+            text="No matching programs.<br>Click 'Reset Chart Filter'.",
+            xref="paper", yref="paper", x=0.5, y=0.5,
+            showarrow=False,
+            font=dict(size=13, color="#6c757d"),
+            align="center"
+        )
     fig_donut.update_layout(
         margin={"r": 10, "t": 40, "l": 10, "b": 100}, 
         paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
@@ -843,27 +962,41 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
         filtered_df.loc[:, 'Bubble_Size'] = filtered_df['Cohort_Size'].replace(0, 100) 
         fig_matrix = px.scatter(
             filtered_df, x='Need_Index', y='Viability_Score', color='Status', size='Bubble_Size', hover_name='Jurisdiction',
-            custom_data=['Jurisdiction'], title="Strategic Evaluation: Need vs. Pilot Viability",
+            custom_data=['Jurisdiction', 'Cohort_Size'], title="Strategic Evaluation: Need vs. Pilot Viability",
             labels={'Need_Index': 'Structural Need (0-100)', 'Viability_Score': 'Launch Viability (0-100)'},
             color_discrete_sequence=px.colors.qualitative.Plotly
         )
-        fig_matrix.update_traces(hovertemplate="<b>%{customdata[0]}</b><br>Structural Need: %{x}<br>Launch Viability: %{y}<br>Cohort Size: %{marker.size}<extra></extra>")
+        fig_matrix.update_traces(hovertemplate="<b>%{customdata[0]}</b><br>Structural Need: %{x}<br>Launch Viability: %{y}<br>Cohort Size: %{customdata[1]:,}<extra></extra>")
     else:
         fig_matrix = px.scatter(title="Strategic Evaluation: Need vs. Pilot Viability")
+        fig_matrix.add_annotation(
+            text=EMPTY_STATE_MESSAGE,
+            xref="paper", yref="paper", x=0.5, y=0.5,
+            showarrow=False,
+            font=dict(size=14, color="#6c757d"),
+            align="center"
+        )
+        fig_matrix.update_xaxes(visible=False)
+        fig_matrix.update_yaxes(visible=False)
         
     fig_matrix.update_layout(
         margin={"r": 20, "t": 40, "l": 20, "b": 80}, paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)',
         legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5)
     )
 
-    return fig_map, fig_donut, fig_matrix
+    table_records = filtered_df[TABLE_COLUMNS].to_dict('records')
+    return fig_map, fig_donut, fig_matrix, table_records
 
 @app.callback(
     [Output("offcanvas-details", "is_open"), Output("offcanvas-content", "children")],
-    [Input("gbi-map", "clickData"), Input("risk-matrix", "clickData")],
-    [State("offcanvas-details", "is_open")]
+    [Input("gbi-map", "clickData"), Input("risk-matrix", "clickData"), Input("datatable-interactivity", "active_cell")],
+    [State("offcanvas-details", "is_open"), State("datatable-interactivity", "derived_viewport_data"), State("datatable-interactivity", "data")]
 )
-def display_click_data(map_click, matrix_click, is_open):
+def display_click_data(map_click, matrix_click, active_cell=None, is_open=False, derived_viewport_data=None, table_data=None):
+    if isinstance(active_cell, bool):
+        is_open = active_cell
+        active_cell = None
+
     ctx = dash.callback_context
     if not ctx.triggered:
         return is_open, dash.no_update
@@ -880,6 +1013,11 @@ def display_click_data(map_click, matrix_click, is_open):
             customdata = points[0].get('customdata') or []
             if customdata:
                 loc_name = customdata[0]
+    elif trigger_id == 'datatable-interactivity' and isinstance(active_cell, dict):
+        rows = derived_viewport_data if derived_viewport_data is not None else table_data
+        row_idx = active_cell.get('row')
+        if isinstance(rows, list) and isinstance(row_idx, int) and 0 <= row_idx < len(rows) and isinstance(rows[row_idx], dict):
+            loc_name = rows[row_idx].get('Jurisdiction')
 
     if not loc_name:
         return is_open, dash.no_update
@@ -898,10 +1036,14 @@ def display_click_data(map_click, matrix_click, is_open):
         html.Hr()
     ]
 
+    disbursement_monthly = str(loc_data['Disbursement_Monthly']).strip() if _is_populated(loc_data.get('Disbursement_Monthly')) else 'N/A'
+    cohort_display = f"{int(loc_data['Cohort_Size']):,}" if _is_populated(loc_data.get('Cohort_Size')) else 'N/A'
+
     content_elements.append(
         html.Div([
             html.P([html.I(className="bi bi-calendar-event me-2 text-primary"), html.B("Active Timeline: "), loc_data['Timeline']], className="mb-1"),
-            html.P([html.I(className="bi bi-people-fill me-2 text-primary"), html.B("Cohort Size: "), loc_data['Cohort_Size']], className="mb-0")
+            html.P([html.I(className="bi bi-people-fill me-2 text-primary"), html.B("Cohort Size: "), cohort_display], className="mb-1"),
+            html.P([html.I(className="bi bi-cash-stack me-2 text-primary"), html.B("Monthly Disbursement: "), disbursement_monthly], className="mb-0")
         ], className="small text-muted mb-3 bg-light p-2 rounded border")
     )
 
@@ -922,6 +1064,46 @@ def display_click_data(map_click, matrix_click, is_open):
         ], className="bg-light p-3 rounded border mb-3")
     )
 
+    if _is_populated(loc_data.get('Deployment_Playbook')):
+        content_elements.append(
+            html.Div([
+                html.H6([html.I(className="bi bi-compass me-2"), "Deployment Playbook"], className="fw-bold text-dark mb-2"),
+                html.P(str(loc_data['Deployment_Playbook']).strip(), className="small text-dark mb-0 bg-white p-2 rounded border")
+            ], className="bg-light p-3 rounded border mb-3")
+        )
+
+    has_eff_score = _is_populated(loc_data.get('Effectiveness_Score'))
+    has_eval_summary = _is_populated(loc_data.get('Eval_Summary'))
+    eval_link_raw = loc_data.get('Eval_Link')
+    has_valid_link = _is_populated(eval_link_raw) and _is_valid_http_url(str(eval_link_raw))
+
+    if has_eff_score or has_eval_summary or has_valid_link:
+        eval_items = [
+            html.H6([html.I(className="bi bi-clipboard-check me-2"), "Evaluation Outcomes"], className="fw-bold text-dark mb-2")
+        ]
+        if has_eff_score:
+            eval_items.append(
+                html.P([
+                    html.B("Effectiveness Score: "),
+                    dbc.Badge(f"{_format_score(loc_data['Effectiveness_Score'])}/100", color="success", className="ms-1")
+                ], className="small mb-2")
+            )
+        if has_eval_summary:
+            eval_items.append(
+                html.P(str(loc_data['Eval_Summary']).strip(), className="small text-muted mb-2 bg-white p-2 rounded border")
+            )
+        if has_valid_link:
+            eval_items.append(
+                html.A(
+                    [html.I(className="bi bi-box-arrow-up-right me-1"), "View Evaluation Report"],
+                    href=str(eval_link_raw).strip(),
+                    target="_blank",
+                    rel="noopener noreferrer",
+                    className="small fw-bold text-primary text-decoration-none"
+                )
+            )
+        content_elements.append(html.Div(eval_items, className="bg-light p-3 rounded border mb-3"))
+
     content_elements.extend([
         html.H6("Methodology & Framework Rationale", className="fw-bold text-dark mt-4"),
         html.Div([
@@ -935,12 +1117,21 @@ def display_click_data(map_click, matrix_click, is_open):
     ])
 
     dynamic_opp_math = f"Viability ({loc_data.get('Viability_Score', 0)} × 0.6) + Need ({loc_data.get('Need_Index', 0)} × 0.4) = {loc_data.get('Opportunity_Score', 0)}"
-    content_elements.extend([
-        html.Div([
-            html.H6([html.I(className="bi bi-calculator me-2"), f"Opportunity Score: {loc_data.get('Opportunity_Score', 0)}/100"], className="fw-bold text-primary mb-1"),
-            html.P(html.I(dynamic_opp_math), className="small fw-bold text-dark mb-0 bg-white p-2 rounded border"),
-        ], className="bg-light p-3 rounded border mb-3"),
-    ])
+    score_breakdown_items = [
+        html.H6([html.I(className="bi bi-calculator me-2"), f"Opportunity Score: {loc_data.get('Opportunity_Score', 0)}/100"], className="fw-bold text-primary mb-2"),
+        html.P(html.I(dynamic_opp_math), className="small fw-bold text-dark mb-2 bg-white p-2 rounded border"),
+    ]
+    if _is_populated(loc_data.get('Need_Math')):
+        score_breakdown_items.append(
+            html.P([html.B("Need Index Formula: "), str(loc_data['Need_Math']).strip()], className="small text-muted mb-1 bg-white p-2 rounded border")
+        )
+    if _is_populated(loc_data.get('Viability_Math')):
+        score_breakdown_items.append(
+            html.P([html.B("Viability Score Formula: "), str(loc_data['Viability_Math']).strip()], className="small text-muted mb-0 bg-white p-2 rounded border")
+        )
+    content_elements.append(
+        html.Div(score_breakdown_items, className="bg-light p-3 rounded border mb-3")
+    )
 
     return True, html.Div(content_elements)
 
