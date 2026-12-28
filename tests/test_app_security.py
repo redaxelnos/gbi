@@ -77,10 +77,10 @@ def test_is_debug_enabled_parses_dash_debug_strictly(monkeypatch, env_value, exp
 
 
 def test_display_click_data_handles_unknown_jurisdiction_from_map():
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "gbi-map.clickData"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": "gbi-map"})()
     click_data = {"points": [{"hovertext": "NONEXISTENT_MARKER"}]}
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_click_data(click_data, None, False)
 
     assert is_open is False
@@ -88,10 +88,10 @@ def test_display_click_data_handles_unknown_jurisdiction_from_map():
 
 
 def test_display_click_data_handles_unknown_jurisdiction_from_risk_matrix():
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "risk-matrix.clickData"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": "risk-matrix"})()
     click_data = {"points": [{"customdata": ["NONEXISTENT_MARKER"]}]}
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_click_data(None, click_data, True)
 
     assert is_open is True
@@ -108,9 +108,9 @@ def test_display_click_data_handles_unknown_jurisdiction_from_risk_matrix():
     ],
 )
 def test_display_click_data_handles_malformed_click_data(trigger_id, map_click, matrix_click):
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": f"{trigger_id}.clickData"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": trigger_id})()
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_click_data(map_click, matrix_click, False)
 
     assert is_open is False
@@ -119,10 +119,10 @@ def test_display_click_data_handles_malformed_click_data(trigger_id, map_click, 
 
 def test_display_click_data_returns_details_for_valid_jurisdiction():
     valid_jurisdiction = gbi_app.df["Jurisdiction"].iloc[0]
-    fake_ctx = type("Ctx", (), {"triggered": [{"prop_id": "gbi-map.clickData"}]})()
+    fake_ctx = type("Ctx", (), {"triggered_id": "gbi-map"})()
     click_data = {"points": [{"hovertext": valid_jurisdiction}]}
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         is_open, content = gbi_app.display_click_data(click_data, None, False)
 
     assert is_open is True

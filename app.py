@@ -3,7 +3,7 @@ import os
 from urllib.parse import urlparse
 
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 import dash_bootstrap_components as dbc
 import numpy as np
 import pandas as pd
@@ -916,8 +916,7 @@ def reset_all_filters(reset_clicks):
      Input('reset-chart-btn', 'n_clicks')],
 )
 def sync_donut_selection(donut_click, selected_funding, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
         points = donut_click.get('points') or []
@@ -1191,11 +1190,9 @@ def display_click_data(
         is_open = active_cell
         active_cell = None
 
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and isinstance(map_click, dict):
         points = map_click.get('points') or []
@@ -1241,7 +1238,7 @@ if __name__ == '__main__':
 import os
 from urllib.parse import urlparse
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 import dash_bootstrap_components as dbc
 import plotly.express as px
 import plotly.graph_objects as go
@@ -2359,8 +2356,7 @@ def reset_all_filters(reset_clicks):
      Input('reset-chart-btn', 'n_clicks')],
 )
 def sync_donut_selection(donut_click, selected_funding, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
         points = donut_click.get('points') or []
@@ -2777,11 +2773,9 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
     prevent_initial_call=True,
 )
 def sync_funding_filter(donut_click, reset_clicks, current_funding):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    triggered_prop = ctx.triggered_id
+    if not triggered_prop:
         return dash.no_update
-
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0]
     all_categories = df['Funding_Category'].unique().tolist()
 
     if triggered_prop == 'reset-chart-btn':
@@ -2852,8 +2846,7 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
      Input('reset-chart-btn', 'n_clicks')]
 )
 def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding, donut_click, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     active_funding = selected_funding
     if triggered_prop == 'funding-donut' and donut_click:
@@ -3224,11 +3217,9 @@ def display_click_data(
     [State("offcanvas-details", "is_open")]
 )
 def display_click_data(map_click, matrix_click, is_open):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and isinstance(map_click, dict):
         points = map_click.get('points') or []
@@ -3318,11 +3309,9 @@ def display_keyboard_program_details(
     selected_program,
     table_data,
 ):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'open-details-btn' and open_btn_clicks:
         loc_name = selected_program
@@ -3345,7 +3334,7 @@ if __name__ == '__main__':
 import datetime
 import os
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 from dash.dash_table.Format import Format, Scheme, Symbol
 import dash_bootstrap_components as dbc
 import plotly.express as px
@@ -3783,8 +3772,7 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
      Input('reset-chart-btn', 'n_clicks')]
 )
 def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding, donut_click, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     active_funding = selected_funding
     if triggered_prop == 'funding-donut' and donut_click:
@@ -4000,11 +3988,9 @@ def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None
     [State("offcanvas-details", "is_open")]
 )
 def display_click_data(map_click, matrix_click, is_open):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and map_click:
         loc_name = map_click['points'][0].get('hovertext')
@@ -4023,7 +4009,7 @@ if __name__ == '__main__':
 import os
 from urllib.parse import urlparse
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 import dash_bootstrap_components as dbc
 import plotly.express as px
 import plotly.graph_objects as go
@@ -5196,8 +5182,7 @@ def reset_all_filters(reset_clicks):
      Input('reset-chart-btn', 'n_clicks')],
 )
 def sync_donut_selection(donut_click, selected_funding, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
         points = donut_click.get('points') or []
@@ -5386,11 +5371,9 @@ def display_click_data(
         is_open = active_cell
         active_cell = None
 
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and isinstance(map_click, dict):
         points = map_click.get('points') or []
@@ -5436,7 +5419,7 @@ if __name__ == '__main__':
 import os
 from urllib.parse import urlparse
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 import dash_bootstrap_components as dbc
 import plotly.express as px
 import plotly.graph_objects as go
@@ -6630,8 +6613,7 @@ def reset_all_filters(reset_clicks):
      Input('reset-chart-btn', 'n_clicks')],
 )
 def sync_donut_selection(donut_click, selected_funding, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
         points = donut_click.get('points') or []
@@ -6868,11 +6850,9 @@ def display_click_data(
         is_open = active_cell
         active_cell = None
 
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and isinstance(map_click, dict):
         points = map_click.get('points') or []
@@ -6972,7 +6952,7 @@ if __name__ == '__main__':
 import os
 from urllib.parse import urlparse
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 import dash_bootstrap_components as dbc
 import plotly.express as px
 import plotly.graph_objects as go
@@ -8090,8 +8070,7 @@ def reset_all_filters(reset_clicks):
      Input('reset-chart-btn', 'n_clicks')],
 )
 def sync_donut_selection(donut_click, selected_funding, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
         points = donut_click.get('points') or []
@@ -8508,11 +8487,9 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
     prevent_initial_call=True,
 )
 def sync_funding_filter(donut_click, reset_clicks, current_funding):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    triggered_prop = ctx.triggered_id
+    if not triggered_prop:
         return dash.no_update
-
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0]
     all_categories = df['Funding_Category'].unique().tolist()
 
     if triggered_prop == 'reset-chart-btn':
@@ -8583,8 +8560,7 @@ def update_dashboards(selected_metric, selected_statuses, selected_demos, select
      Input('reset-chart-btn', 'n_clicks')]
 )
 def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding, donut_click, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     active_funding = selected_funding
     if triggered_prop == 'funding-donut' and donut_click:
@@ -8955,11 +8931,9 @@ def display_click_data(
     [State("offcanvas-details", "is_open")]
 )
 def display_click_data(map_click, matrix_click, is_open):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and isinstance(map_click, dict):
         points = map_click.get('points') or []
@@ -9049,11 +9023,9 @@ def display_keyboard_program_details(
     selected_program,
     table_data,
 ):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'open-details-btn' and open_btn_clicks:
         loc_name = selected_program
@@ -9076,7 +9048,7 @@ if __name__ == '__main__':
 import datetime
 import os
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 from dash.dash_table.Format import Format, Scheme, Symbol
 import dash_bootstrap_components as dbc
 import plotly.express as px
@@ -9514,8 +9486,7 @@ def render_vendor_chart(active_tab, selected_statuses, selected_demos, selected_
      Input('reset-chart-btn', 'n_clicks')]
 )
 def update_dashboards(selected_metric, selected_statuses, selected_demos, selected_funding, donut_click, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     active_funding = selected_funding
     if triggered_prop == 'funding-donut' and donut_click:
@@ -9731,11 +9702,9 @@ def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None
     [State("offcanvas-details", "is_open")]
 )
 def display_click_data(map_click, matrix_click, is_open):
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and map_click:
         loc_name = map_click['points'][0].get('hovertext')
@@ -9754,7 +9723,7 @@ if __name__ == '__main__':
 import os
 from urllib.parse import urlparse
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 import dash_bootstrap_components as dbc
 import plotly.express as px
 import plotly.graph_objects as go
@@ -10939,8 +10908,7 @@ def reset_all_filters(reset_clicks):
      Input('reset-chart-btn', 'n_clicks')],
 )
 def sync_donut_selection(donut_click, selected_funding, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
         points = donut_click.get('points') or []
@@ -11129,11 +11097,9 @@ def display_click_data(
         is_open = active_cell
         active_cell = None
 
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and isinstance(map_click, dict):
         points = map_click.get('points') or []
@@ -11179,7 +11145,7 @@ if __name__ == '__main__':
 import os
 from urllib.parse import urlparse
 import dash
-from dash import dcc, html, Input, Output, State, dash_table
+from dash import dcc, html, Input, Output, State, dash_table, ctx
 import dash_bootstrap_components as dbc
 import plotly.express as px
 import plotly.graph_objects as go
@@ -12373,8 +12339,7 @@ def reset_all_filters(reset_clicks):
      Input('reset-chart-btn', 'n_clicks')],
 )
 def sync_donut_selection(donut_click, selected_funding, reset_clicks):
-    ctx = dash.callback_context
-    triggered_prop = ctx.triggered[0]['prop_id'].split('.')[0] if ctx.triggered else None
+    triggered_prop = ctx.triggered_id
 
     if triggered_prop == 'funding-donut' and isinstance(donut_click, dict):
         points = donut_click.get('points') or []
@@ -12611,11 +12576,9 @@ def display_click_data(
         is_open = active_cell
         active_cell = None
 
-    ctx = dash.callback_context
-    if not ctx.triggered:
+    trigger_id = ctx.triggered_id
+    if not trigger_id:
         return is_open, dash.no_update
-
-    trigger_id = ctx.triggered[0]['prop_id'].split('.')[0]
     loc_name = None
     if trigger_id == 'gbi-map' and isinstance(map_click, dict):
         points = map_click.get('points') or []
