@@ -1,10 +1,9 @@
-from contextvars import copy_context
 import json
+from contextvars import copy_context
 
-import dash
+import pytest
 from dash._callback_context import context_value
 from dash._utils import AttributeDict
-import pytest
 
 import app as gbi_app
 
@@ -46,11 +45,7 @@ def _find_component_by_id(component, target_id):
 
 def _run_with_triggered(prop_id, value, func, *args):
     def _runner():
-        context_value.set(
-            AttributeDict(
-                triggered_inputs=[{"prop_id": prop_id, "value": value}]
-            )
-        )
+        context_value.set(AttributeDict(triggered_inputs=[{"prop_id": prop_id, "value": value}]))
         return func(*args)
 
     ctx = copy_context()
@@ -86,7 +81,9 @@ def test_tab1_kpi_banner_default_40_records():
     assert kpis["valid_disbursement_count"] == 38
     assert kpis["non_standard_disbursement_count"] == 4
     assert kpis["avg_disbursement"] == pytest.approx(22953.0 / 38.0)
-    assert kpis["avg_opportunity_score"] == pytest.approx(float(gbi_app.df["Opportunity_Score"].mean()))
+    assert kpis["avg_opportunity_score"] == pytest.approx(
+        float(gbi_app.df["Opportunity_Score"].mean())
+    )
 
     banner = gbi_app.build_tab1_kpi_banner(gbi_app.df)
     text = _extract_text(banner)
@@ -107,7 +104,9 @@ def test_tab1_kpi_banner_reactive_to_filters_donut_reset_and_empty():
         None,
         None,
     )
-    active_df = gbi_app.filter_dataframe(["Active Pilot"], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None)
+    active_df = gbi_app.filter_dataframe(
+        ["Active Pilot"], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+    )
     active_text = _extract_text(banner_active)
     assert f"{len(active_df)}" in active_text
     assert f"{int(active_df['Cohort_Size'].sum()):,}" in active_text
@@ -122,7 +121,9 @@ def test_tab1_kpi_banner_reactive_to_filters_donut_reset_and_empty():
         "Public ARPA",
         None,
     )
-    arpa_df = gbi_app.filter_dataframe(gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, "Public ARPA")
+    arpa_df = gbi_app.filter_dataframe(
+        gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, "Public ARPA"
+    )
     assert f"{len(arpa_df)}" in _extract_text(banner_donut)
     assert len(donut_opts) == len(arpa_df)
 
@@ -220,7 +221,10 @@ def test_pin_unpin_max_4_limit_and_clear_workflow():
     assert clear_disabled is False
 
     # Remove one individual pin via tray chip
-    chip_prop = json.dumps({"index": pilots[1], "type": "unpin-chip-btn"}, separators=(",", ":")) + ".n_clicks"
+    chip_prop = (
+        json.dumps({"index": pilots[1], "type": "unpin-chip-btn"}, separators=(",", ":"))
+        + ".n_clicks"
+    )
     pinned_after_remove, msg_after_remove = _run_with_triggered(
         chip_prop,
         1,
@@ -294,12 +298,39 @@ def test_comparison_modal_renders_all_required_fields_and_fallbacks():
     assert "Not yet evaluated" in text
 
     # Modal opens when >= 2 pilots pinned and closes if < 2
-    assert _run_with_triggered(
-        "open-compare-modal-btn.n_clicks", 1, gbi_app.toggle_comparison_modal, 1, None, pinned, False
-    ) is True
-    assert _run_with_triggered(
-        "close-compare-modal-btn.n_clicks", 1, gbi_app.toggle_comparison_modal, 1, 1, pinned, True
-    ) is False
-    assert _run_with_triggered(
-        "pinned-pilots-store.data", [pinned[0]], gbi_app.toggle_comparison_modal, 1, None, [pinned[0]], True
-    ) is False
+    assert (
+        _run_with_triggered(
+            "open-compare-modal-btn.n_clicks",
+            1,
+            gbi_app.toggle_comparison_modal,
+            1,
+            None,
+            pinned,
+            False,
+        )
+        is True
+    )
+    assert (
+        _run_with_triggered(
+            "close-compare-modal-btn.n_clicks",
+            1,
+            gbi_app.toggle_comparison_modal,
+            1,
+            1,
+            pinned,
+            True,
+        )
+        is False
+    )
+    assert (
+        _run_with_triggered(
+            "pinned-pilots-store.data",
+            [pinned[0]],
+            gbi_app.toggle_comparison_modal,
+            1,
+            None,
+            [pinned[0]],
+            True,
+        )
+        is False
+    )
