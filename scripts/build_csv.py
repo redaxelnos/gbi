@@ -118,7 +118,9 @@ def _is_non_empty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _validate_url(url: str, *, allow_root: bool, field_name: str, label: str, errors: list[str]) -> None:
+def _validate_url(
+    url: str, *, allow_root: bool, field_name: str, label: str, errors: list[str]
+) -> None:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc or "." not in parsed.netloc:
         errors.append(f"{label}: {field_name} must be a valid http/https URL, got {url!r}")
@@ -223,7 +225,9 @@ def _validate_math_expression(
             # Convention in dataset: '- Label (-N)' subtracts N (so adding signed val == subtracting abs(val)).
             running_total += val
         else:
-            errors.append(f"{label}: {field_name} has unexpected operator {op!r} before {term_text!r}")
+            errors.append(
+                f"{label}: {field_name} has unexpected operator {op!r} before {term_text!r}"
+            )
             return
 
     if running_total != expected_total:
@@ -237,7 +241,9 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
     errors: list[str] = []
 
     if not isinstance(payload, dict):
-        raise ValidationError(["Root JSON value must be an object with 'schema_version' and 'programs'."])
+        raise ValidationError(
+            ["Root JSON value must be an object with 'schema_version' and 'programs'."]
+        )
 
     allowed_root_keys = {"schema_version", "programs"}
     extra_root = set(payload.keys()) - allowed_root_keys
@@ -275,23 +281,25 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
             continue
 
         # Non-empty string fields
-        for str_field in (
-            "Jurisdiction",
-            "Funding_Detail",
-            "Demographic",
-            "Intake_Partner",
-            "Disbursement_Partner",
-            "Vendor_Rationale",
-            "Disbursement_Monthly",
-            "Timeline",
-            "Need_Math",
-            "Viability_Math",
-            "Rationale",
-            "Last_Verified_Date",
-            "Source_URL",
-        ):
-            if not _is_non_empty_str(record[str_field]):
-                errors.append(f"{label}: {str_field} must be a non-empty string")
+        errors.extend(
+            f"{label}: {str_field} must be a non-empty string"
+            for str_field in (
+                "Jurisdiction",
+                "Funding_Detail",
+                "Demographic",
+                "Intake_Partner",
+                "Disbursement_Partner",
+                "Vendor_Rationale",
+                "Disbursement_Monthly",
+                "Timeline",
+                "Need_Math",
+                "Viability_Math",
+                "Rationale",
+                "Last_Verified_Date",
+                "Source_URL",
+            )
+            if not _is_non_empty_str(record[str_field])
+        )
 
         jurisdiction = record["Jurisdiction"]
         if isinstance(jurisdiction, str):
@@ -301,9 +309,7 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
 
         # Enums
         if record["Status"] not in ALLOWED_STATUSES:
-            errors.append(
-                f"{label}: Status {record['Status']!r} not in {sorted(ALLOWED_STATUSES)}"
-            )
+            errors.append(f"{label}: Status {record['Status']!r} not in {sorted(ALLOWED_STATUSES)}")
         if record["Funding_Category"] not in ALLOWED_FUNDING_CATEGORIES:
             errors.append(
                 f"{label}: Funding_Category {record['Funding_Category']!r} not in {sorted(ALLOWED_FUNDING_CATEGORIES)}"
@@ -330,7 +336,9 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
 
         cohort_size = record["Cohort_Size"]
         if not _is_int(cohort_size) or cohort_size < 0:
-            errors.append(f"{label}: Cohort_Size must be a non-negative integer, got {cohort_size!r}")
+            errors.append(
+                f"{label}: Cohort_Size must be a non-negative integer, got {cohort_size!r}"
+            )
 
         # Nullable string fields
         for nullable_str in ("Deployment_Playbook", "Eval_Summary"):
@@ -379,12 +387,16 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
                 try:
                     dt.date.fromisoformat(verified_date)
                 except ValueError:
-                    errors.append(f"{label}: Last_Verified_Date is not a valid calendar date: {verified_date!r}")
+                    errors.append(
+                        f"{label}: Last_Verified_Date is not a valid calendar date: {verified_date!r}"
+                    )
 
         # Source_URL
         source_url = record["Source_URL"]
         if isinstance(source_url, str) and source_url.strip():
-            _validate_url(source_url, allow_root=True, field_name="Source_URL", label=label, errors=errors)
+            _validate_url(
+                source_url, allow_root=True, field_name="Source_URL", label=label, errors=errors
+            )
 
         # Eval_Link (nullable, non-root URL when present)
         eval_link = record["Eval_Link"]
@@ -392,7 +404,9 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
             if not _is_non_empty_str(eval_link):
                 errors.append(f"{label}: Eval_Link must be null or a non-empty URL string")
             else:
-                _validate_url(eval_link, allow_root=False, field_name="Eval_Link", label=label, errors=errors)
+                _validate_url(
+                    eval_link, allow_root=False, field_name="Eval_Link", label=label, errors=errors
+                )
 
         # Arithmetic verification
         if _is_int(need_index) and isinstance(record["Need_Math"], str):
@@ -462,7 +476,9 @@ def build_csv(input_path: Path, output_path: Path, *, check: bool = False) -> No
     if check:
         if not output_path.exists():
             raise ValidationError(
-                [f"Output CSV {output_path} does not exist. Run scripts/build_csv.py to generate it."]
+                [
+                    f"Output CSV {output_path} does not exist. Run scripts/build_csv.py to generate it."
+                ]
             )
         existing_text = output_path.read_text(encoding="utf-8")
         if existing_text != csv_text:
