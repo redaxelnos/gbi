@@ -6,10 +6,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import patch
 
-import dash
-import pytest
 import requests
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -150,11 +147,9 @@ def test_charts_use_accessible_palette_and_donut_white_borders():
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     # Tab 1: funding-donut and risk-matrix
-    fake_ctx = type("Ctx", (), {"triggered": []})()
-    with patch.object(dash, "callback_context", fake_ctx):
-        _fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-            "Opportunity_Score", statuses, demos, funding, None, None
-        )
+    _fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
+        "Opportunity_Score", statuses, demos, funding, None
+    )
 
     assert len(fig_donut.data) == 1
     donut_trace = fig_donut.data[0]
@@ -166,11 +161,17 @@ def test_charts_use_accessible_palette_and_donut_white_borders():
     matrix_colors = [trace.marker.color for trace in fig_matrix.data]
     assert all(c in EXPECTED_PALETTE for c in matrix_colors)
 
-    # Tab 2: vendor-bar-chart
-    fig_vendor = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
+    # Tab 2: vendor-bar-chart and disbursement-bar-chart
+    fig_vendor, fig_disbursement = gbi_app.render_vendor_charts(
+        "tab-market", statuses, demos, funding, None
+    )
     assert len(fig_vendor.data) > 0
     vendor_colors = [trace.marker.color for trace in fig_vendor.data]
     assert all(c in EXPECTED_PALETTE for c in vendor_colors)
+
+    assert len(fig_disbursement.data) > 0
+    disbursement_colors = [trace.marker.color for trace in fig_disbursement.data]
+    assert all(c in EXPECTED_PALETTE for c in disbursement_colors)
 
 
 def test_dash_serves_accessible_theme_css_after_flatly(tmp_path):
