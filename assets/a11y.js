@@ -210,4 +210,156 @@
   } else {
     init();
   }
+
+  function buildShareableUrl(search) {
+    const query = typeof search === "string" ? search : window.location.search || "";
+    return `${window.location.origin}${window.location.pathname}${query}`;
+  }
+
+  function writeTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        const promise = navigator.clipboard.writeText(text);
+        if (promise && typeof promise.catch === "function") {
+          promise.catch(() => fallbackCopyText(text));
+        }
+        return true;
+      } catch (_err) {
+        // Fall back to execCommand below
+      }
+    }
+    return fallbackCopyText(text);
+  }
+
+  function fallbackCopyText(text) {
+    try {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "-9999px";
+      textarea.style.left = "-9999px";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function makeIcon(className) {
+    return {
+      type: "I",
+      namespace: "dash_html_components",
+      props: {
+        className,
+        "aria-hidden": "true",
+      },
+    };
+  }
+
+  function makeCopiedPill() {
+    return {
+      type: "Span",
+      namespace: "dash_html_components",
+      props: {
+        className:
+          "d-inline-flex align-items-center gap-1 px-2 py-1 rounded bg-success-subtle text-success-emphasis border border-success-subtle small fw-semibold",
+        children: [makeIcon("bi bi-check-circle-fill me-1"), "Link copied"],
+      },
+    };
+  }
+
+  function getTriggeredPropId() {
+    const ctx = window.dash_clientside && window.dash_clientside.callback_context;
+    if (!ctx || !Array.isArray(ctx.triggered) || !ctx.triggered.length) {
+      return "";
+    }
+    return String(ctx.triggered[0].prop_id || "");
+  }
+
+  window.dash_clientside = window.dash_clientside || {};
+  window.dash_clientside.gbiUrl = {
+    copyViewLink: function (nClicks, search) {
+      const noUpdate = window.dash_clientside.no_update;
+      const triggered = getTriggeredPropId();
+      const defaultChildren = [makeIcon("bi bi-link-45deg me-1"), "Copy View Link"];
+
+      if (triggered === "copy-view-link-btn.n_clicks" && nClicks) {
+        const shareUrl = buildShareableUrl(search);
+        writeTextToClipboard(shareUrl);
+        return [
+          [makeIcon("bi bi-check2 me-1"), "Link copied"],
+          "Copied shareable view link to clipboard.",
+        ];
+      }
+
+      if (triggered === "url.search") {
+        return [defaultChildren, noUpdate];
+      }
+
+      return [noUpdate, noUpdate];
+    },
+
+    copyPilotLink: function (nClicks, activeJurisdiction, isOpen, search) {
+      const noUpdate = window.dash_clientside.no_update;
+      const triggered = getTriggeredPropId();
+      const defaultChildren = [makeIcon("bi bi-link-45deg me-1"), "Copy Pilot Link"];
+
+      if (triggered === "copy-pilot-link-btn.n_clicks" && nClicks) {
+        const shareUrl = buildShareableUrl(search);
+        writeTextToClipboard(shareUrl);
+        const pilotLabel =
+          typeof activeJurisdiction === "string" && activeJurisdiction.trim()
+            ? activeJurisdiction.trim()
+            : "selected pilot";
+        return [
+          [makeIcon("bi bi-check2 me-1"), "Link copied"],
+          makeCopiedPill(),
+          `Copied shareable link for ${pilotLabel} to clipboard.`,
+        ];
+      }
+
+      if (
+        triggered === "active-jurisdiction-store.data" ||
+        triggered === "offcanvas-details.is_open"
+      ) {
+        return [defaultChildren, null, noUpdate];
+      }
+
+      return [noUpdate, noUpdate, noUpdate];
+    },
+
+    copyComparisonLink: function (nClicks, pinnedPilots, isOpen, search) {
+      const noUpdate = window.dash_clientside.no_update;
+      const triggered = getTriggeredPropId();
+      const defaultChildren = [makeIcon("bi bi-link-45deg me-1"), "Copy Comparison Link"];
+
+      if (triggered === "copy-comparison-link-btn.n_clicks" && nClicks) {
+        const shareUrl = buildShareableUrl(search);
+        writeTextToClipboard(shareUrl);
+        const count = Array.isArray(pinnedPilots) ? pinnedPilots.length : 0;
+        const msg =
+          count > 0
+            ? `Copied shareable comparison link for ${count} pinned pilots to clipboard.`
+            : "Copied shareable comparison link to clipboard.";
+        return [
+          [makeIcon("bi bi-check2 me-1"), "Link copied"],
+          makeCopiedPill(),
+          msg,
+        ];
+      }
+
+      if (
+        triggered === "pinned-pilots-store.data" ||
+        triggered === "comparison-modal.is_open"
+      ) {
+        return [defaultChildren, null, noUpdate];
+      }
+
+      return [noUpdate, noUpdate, noUpdate];
+    },
+  };
 })();
