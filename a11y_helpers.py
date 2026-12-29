@@ -19,6 +19,29 @@ def decorative_icon(class_name: str) -> html.I:
     return html.I(className=class_name, **{"aria-hidden": "true"})
 
 
+def acronym_badge(acronym: str, tooltip_id: str, definition: str) -> html.Span:
+    """Render a keyboard-focusable inline acronym with a WCAG 1.4.13 compliant dbc.Tooltip."""
+    return html.Span(
+        [
+            html.Abbr(
+                acronym,
+                id=tooltip_id,
+                tabIndex=0,
+                className="text-decoration-underline",
+                style={"textDecorationStyle": "dotted", "cursor": "help"},
+                **{"data-a11y-tooltip-trigger": "true"},
+            ),
+            dbc.Tooltip(
+                definition,
+                target=tooltip_id,
+                placement="top",
+                trigger="hover focus",
+                autohide=False,
+            ),
+        ]
+    )
+
+
 def accessible_graph_region(
     graph_component: Any,
     region_label: str,

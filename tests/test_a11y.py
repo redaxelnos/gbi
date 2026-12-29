@@ -220,6 +220,7 @@ def test_layout_has_single_h1_continuous_headings_and_persistent_live_regions():
             "dashboard-alert-live",
             "vendor-status-live",
             "vendor-alert-live",
+            "comparison-status-live",
         }
     }
     assert set(live_regions.keys()) == {
@@ -227,11 +228,14 @@ def test_layout_has_single_h1_continuous_headings_and_persistent_live_regions():
         "dashboard-alert-live",
         "vendor-status-live",
         "vendor-alert-live",
+        "comparison-status-live",
     }
     assert live_regions["dashboard-status-live"].role == "status"
     assert live_regions["dashboard-alert-live"].role == "alert"
     assert live_regions["vendor-status-live"].role == "status"
     assert live_regions["vendor-alert-live"].role == "alert"
+    assert live_regions["comparison-status-live"].role == "status"
+    assert getattr(live_regions["comparison-status-live"], "aria-live") == "polite"
 
 
 def test_update_dashboards_emits_polite_status_and_empty_alert():
@@ -287,3 +291,62 @@ def test_offcanvas_drawer_uses_sequential_h2_to_h3_headings():
     assert drawer_levels[0] == 2
     assert set(drawer_levels) == {2, 3}
     _assert_no_skipped_heading_levels(drawer_levels)
+
+
+def _assert_accessible_table_structure(table, expected_row_count):
+    assert isinstance(table, dbc.Table)
+    captions = [c for c in _walk_components(table) if isinstance(c, html.Caption)]
+    assert len(captions) == 1
+    assert f"({expected_row_count} records)" in str(captions[0].children)
+
+    headers = [c for c in _walk_components(table) if isinstance(c, html.Th)]
+    assert len(headers) >= 2
+    for th in headers:
+        assert getattr(th, "scope", None) == "col"
+
+    tbody = next(c for c in _walk_components(table) if isinstance(c, html.Tbody))
+    rows = [c for c in tbody.children if isinstance(c, html.Tr)]
+    assert len(rows) == expected_row_count
+
+
+def test_companion_tables_render_caption_scope_and_all_40_programs():
+    _, map_table, _, donut_table, _, matrix_table = gbi_app.build_dashboard_a11y_summaries(
+        gbi_app.df, "Opportunity_Score"
+    )
+    _assert_accessible_table_structure(map_table, len(gbi_app.df))
+    _assert_accessible_table_structure(matrix_table, len(gbi_app.df))
+    expected_funding_groups = gbi_app.df["Funding_Category"].nunique()
+    _assert_accessible_table_structure(donut_table, expected_funding_groups)
+
+    _, vendor_table = gbi_app.build_vendor_a11y_summary(gbi_app.df, "Intake_Partner")
+    captions = [c for c in _walk_components(vendor_table) if isinstance(c, html.Caption)]
+    headers = [c for c in _walk_components(vendor_table) if isinstance(c, html.Th)]
+    assert len(captions) == 1
+    assert len(headers) == 2
+    assert all(getattr(th, "scope", None) == "col" for th in headers)
+
+
+def test_acronym_badge_helper_is_keyboard_focusable_and_avoids_duplicate_title():
+    badge = a11y_helpers.acronym_badge("GBI", "test-acronym-gbi", "Guaranteed Basic Income")
+    abbrs = [c for c in _walk_components(badge) if isinstance(c, html.Abbr)]
+    tooltips = [c for c in _walk_components(badge) if isinstance(c, dbc.Tooltip)]
+    assert len(abbrs) == 1
+    assert len(tooltips) == 1
+
+    abbr_props = abbrs[0].to_plotly_json()["props"]
+    assert abbr_props.get("tabIndex") == 0
+    assert "title" not in abbr_props
+    assert abbr_props.get("id") == "test-acronym-gbi"
+
+    tooltip_props = tooltips[0].to_plotly_json()["props"]
+    assert tooltip_props.get("target") == "test-acronym-gbi"
+    assert tooltip_props.get("trigger") == "hover focus"
+    assert tooltip_props.get("autohide") is False
+
+    # Every html.Abbr in app.layout should be keyboard focusable without duplicate title
+    layout_abbrs = [c for c in _walk_components(gbi_app.app.layout) if isinstance(c, html.Abbr)]
+    assert len(layout_abbrs) >= 4
+    for abbr in layout_abbrs:
+        props = abbr.to_plotly_json()["props"]
+        assert props.get("tabIndex") == 0
+        assert "title" not in props
