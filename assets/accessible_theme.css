@@ -18,7 +18,7 @@
   --bs-btn-hover-color: #ffffff;
   --bs-btn-hover-bg: #343a40;
   --bs-btn-hover-border-color: #343a40;
-  --bs-btn-focus-shadow-rgb: 73, 80, 87;
+  --bs-btn-focus-box-shadow: none;
   --bs-btn-active-color: #ffffff;
   --bs-btn-active-bg: #343a40;
   --bs-btn-active-border-color: #343a40;
@@ -33,7 +33,7 @@
   --bs-btn-hover-color: #ffffff;
   --bs-btn-hover-bg: #495057;
   --bs-btn-hover-border-color: #495057;
-  --bs-btn-focus-shadow-rgb: 73, 80, 87;
+  --bs-btn-focus-box-shadow: none;
   --bs-btn-active-color: #ffffff;
   --bs-btn-active-bg: #343a40;
   --bs-btn-active-border-color: #343a40;
@@ -49,7 +49,7 @@
   --bs-btn-hover-color: #ffffff;
   --bs-btn-hover-bg: #8f221a;
   --bs-btn-hover-border-color: #8f221a;
-  --bs-btn-focus-shadow-rgb: 176, 42, 32;
+  --bs-btn-focus-box-shadow: none;
   --bs-btn-active-color: #ffffff;
   --bs-btn-active-bg: #8f221a;
   --bs-btn-active-border-color: #8f221a;
@@ -64,7 +64,7 @@
   --bs-btn-hover-color: #ffffff;
   --bs-btn-hover-bg: #b02a20;
   --bs-btn-hover-border-color: #b02a20;
-  --bs-btn-focus-shadow-rgb: 176, 42, 32;
+  --bs-btn-focus-box-shadow: none;
   --bs-btn-active-color: #ffffff;
   --bs-btn-active-bg: #8f221a;
   --bs-btn-active-border-color: #8f221a;
@@ -80,7 +80,7 @@
   --bs-btn-hover-color: #ffffff;
   --bs-btn-hover-bg: #6d4100;
   --bs-btn-hover-border-color: #6d4100;
-  --bs-btn-focus-shadow-rgb: 138, 83, 0;
+  --bs-btn-focus-box-shadow: none;
   --bs-btn-active-color: #ffffff;
   --bs-btn-active-bg: #6d4100;
   --bs-btn-active-border-color: #6d4100;
@@ -96,7 +96,7 @@
   --bs-btn-hover-color: #ffffff;
   --bs-btn-hover-bg: #10466b;
   --bs-btn-hover-border-color: #10466b;
-  --bs-btn-focus-shadow-rgb: 21, 90, 138;
+  --bs-btn-focus-box-shadow: none;
   --bs-btn-active-color: #ffffff;
   --bs-btn-active-bg: #10466b;
   --bs-btn-active-border-color: #10466b;
@@ -112,7 +112,7 @@
   --bs-btn-hover-color: #ffffff;
   --bs-btn-hover-bg: #0b5143;
   --bs-btn-hover-border-color: #0b5143;
-  --bs-btn-focus-shadow-rgb: 15, 107, 88;
+  --bs-btn-focus-box-shadow: none;
   --bs-btn-active-color: #ffffff;
   --bs-btn-active-bg: #0b5143;
   --bs-btn-active-border-color: #0b5143;
@@ -140,4 +140,26 @@
   background-color: var(--bs-alert-bg);
   border-color: var(--bs-alert-border-color);
 }
+
+/* WCAG 2.2 AA styling for Dash RangeSlider controls in Evaluation Filters */
+.rc-slider-track {
+  background-color: #0f6b58;
+}
+
+.rc-slider-handle {
+  border-color: #0f6b58;
+  background-color: #ffffff;
+}
+
+.rc-slider-handle:hover,
+.rc-slider-handle:active,
+.rc-slider-handle:focus {
+  border-color: #0b5143;
+  box-shadow: 0 0 0 3px rgba(15, 107, 88, 0.35);
+}
+
+.rc-slider-dot-active {
+  border-color: #0f6b58;
+}
+
 

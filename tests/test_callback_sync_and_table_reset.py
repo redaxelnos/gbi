@@ -14,11 +14,21 @@ if str(REPO_ROOT) not in sys.path:
 gbi_app = importlib.import_module("app")
 
 
-def _find_callback_output_key(required_substrings: tuple[str, ...]) -> str:
-    for key in gbi_app.app.callback_map:
-        if all(sub in key for sub in required_substrings):
-            return key
-    raise AssertionError(f"No registered callback matching {required_substrings!r}")
+def _find_callback_output_key(
+    required_substrings: tuple[str, ...],
+    required_inputs: tuple[tuple[str, str], ...] = (),
+) -> str:
+    for key, meta in gbi_app.app.callback_map.items():
+        if not all(sub in key for sub in required_substrings):
+            continue
+        if required_inputs:
+            cb_inputs = {(inp["id"], inp["property"]) for inp in meta.get("inputs", [])}
+            if not all(req in cb_inputs for req in required_inputs):
+                continue
+        return key
+    raise AssertionError(
+        f"No registered callback matching outputs={required_substrings!r}, inputs={required_inputs!r}"
+    )
 
 
 def _build_dash_payload(
@@ -103,7 +113,10 @@ def test_callback_map_wiring_aligns_stores_and_states():
     assert ("directory-reset-btn", "n_clicks") in donut_store_inputs
     assert ("reset-chart-btn", "n_clicks") in donut_store_inputs
 
-    active_jur_key = _find_callback_output_key(("active-jurisdiction-store.data",))
+    active_jur_key = _find_callback_output_key(
+        ("active-jurisdiction-store.data",),
+        required_inputs=(("datatable-interactivity", "selected_rows"),),
+    )
     active_jur_states = {
         (st["id"], st["property"]) for st in gbi_app.app.callback_map[active_jur_key]["state"]
     }
@@ -421,7 +434,10 @@ def test_http_callbacks_for_table_reset_and_sorted_active_jurisdiction():
         expected = reversed_data[0]["Jurisdiction"]
         assert raw_table_data[0]["Jurisdiction"] != expected
 
-        active_key = _find_callback_output_key(("active-jurisdiction-store.data",))
+        active_key = _find_callback_output_key(
+            ("active-jurisdiction-store.data",),
+            required_inputs=(("datatable-interactivity", "selected_rows"),),
+        )
         active_payload = _build_dash_payload(
             active_key,
             {"datatable-interactivity.selected_rows": [0]},
