@@ -21,6 +21,16 @@ from a11y_helpers import (
     render_summary_text,
     semantic_heading,
 )
+from theme_tokens import (
+    ACCESSIBLE_CHART_PALETTE,
+    ACCESSIBLE_PLASMA_SCALE,
+    ACCESSIBLE_REDS_SCALE,
+    ACCESSIBLE_VIRIDIS_SCALE,
+    MAP_HALO_COLOR,
+    MAP_HALO_OPACITY,
+    MAP_HALO_SIZE_DELTA,
+    MAP_MARKER_OPACITY,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_FILENAME = os.path.join(BASE_DIR, "gbi_master_database.csv")
@@ -209,23 +219,6 @@ TABLE_COLUMNS = [
 ]
 
 df_table = df[TABLE_COLUMNS].copy()
-
-ACCESSIBLE_CHART_PALETTE = [
-    "#005a9c",
-    "#c43e00",
-    "#007256",
-    "#6b3fa0",
-    "#8a5a00",
-    "#a61c5c",
-    "#2c3e50",
-    "#4f6d1a",
-]
-
-ACCESSIBLE_VIRIDIS_SCALE = ["#440154", "#3b528b", "#1f7a7a", "#1b6e4b"]
-ACCESSIBLE_PLASMA_SCALE = ["#0d0887", "#6a00a8", "#a61c6d", "#b33c00"]
-ACCESSIBLE_REDS_SCALE = ["#c9382b", "#a50f15", "#67000d"]
-MAP_HALO_COLOR = "#1f2937"
-MAP_HALO_SIZE_DELTA = 3.0
 
 PARTNER_LAYER_CONFIG = {
     "Intake_Partner": {
@@ -1888,7 +1881,7 @@ def build_offcanvas_content(loc_data):
 # ---------------------------------------------------------
 # 2. Multi-Dashboard UI Layout
 # ---------------------------------------------------------
-app = dash.Dash(__name__, external_stylesheets=[dbc.themes.FLATLY, dbc.icons.BOOTSTRAP])
+app = dash.Dash(__name__, external_stylesheets=[dbc.icons.BOOTSTRAP])
 app.title = "Guaranteed Basic Income (GBI) Strategic Evaluation Engine"
 app.index_string = """<!DOCTYPE html>
 <html lang="en">
@@ -3582,30 +3575,28 @@ def update_dashboards(
         labels={color_col: current_label},
     )
     fig_map.update_traces(
-        marker={"opacity": 0.85},
+        marker={"opacity": MAP_MARKER_OPACITY},
         hovertemplate=map_hovertemplate,
     )
-
     primary_trace = fig_map.data[0]
     raw_sizes = np.asarray(primary_trace.marker.size, dtype=float)
     sizeref = primary_trace.marker.sizeref
-    if primary_trace.marker.sizemode == "area" and sizeref and sizeref > 0:
-        rendered_diameters = np.sqrt(np.maximum(raw_sizes, 0.0) / sizeref)
-    elif sizeref and sizeref > 0:
-        rendered_diameters = raw_sizes / sizeref
+    if sizeref and sizeref > 0:
+        if primary_trace.marker.sizemode == "area":
+            base_diameters = np.sqrt(np.maximum(raw_sizes, 0.0) / float(sizeref))
+        else:
+            base_diameters = np.maximum(raw_sizes, 0.0) / float(sizeref)
     else:
-        rendered_diameters = raw_sizes
-    halo_sizes = (rendered_diameters + MAP_HALO_SIZE_DELTA).tolist()
-
+        base_diameters = np.maximum(raw_sizes, 0.0)
     halo_trace = go.Scattermap(
-        lat=primary_trace.lat,
-        lon=primary_trace.lon,
+        lat=filtered_df["Lat"],
+        lon=filtered_df["Lon"],
         mode="markers",
         marker={
-            "size": halo_sizes,
+            "size": (base_diameters + MAP_HALO_SIZE_DELTA).tolist(),
             "sizemode": "diameter",
             "color": MAP_HALO_COLOR,
-            "opacity": 1.0,
+            "opacity": MAP_HALO_OPACITY,
         },
         hoverinfo="skip",
         showlegend=False,
