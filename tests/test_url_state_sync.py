@@ -188,7 +188,6 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
         current_statuses=gbi_app.ALL_STATUSES,
         current_demos=[],
         current_funding=[],
-        current_donut=None,
         current_pilot=None,
         current_offcanvas_open=False,
         current_pinned=[],
@@ -200,7 +199,6 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
         next_statuses,
         next_demos,
         next_funding,
-        next_donut,
         next_pilot,
         next_offcanvas_open,
         next_offcanvas_content,
@@ -213,12 +211,26 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
     assert next_statuses == [gbi_app.ALL_STATUSES[0]]
     assert next_demos == [gbi_app.ALL_DEMOS[0]]
     assert next_funding == [gbi_app.ALL_FUNDING[0]]
-    assert next_donut == gbi_app.ALL_FUNDING[0]
     assert next_pilot == pilots[0]
     assert next_offcanvas_open is True
     assert next_offcanvas_content is not dash.no_update
     assert next_pinned == pilots[:2]
     assert next_modal_open is True
+
+    # Legacy ?donut= parameter hydrates into funding-filter when funding is omitted
+    donut_only_result = gbi_app.hydrate_state_from_url(
+        f"?donut={quote_plus(gbi_app.ALL_FUNDING[0])}",
+        current_tab=gbi_app.DEFAULT_TAB,
+        current_metric=gbi_app.DEFAULT_METRIC,
+        current_statuses=gbi_app.ALL_STATUSES,
+        current_demos=[],
+        current_funding=[],
+        current_pilot=None,
+        current_offcanvas_open=False,
+        current_pinned=[],
+        current_modal_open=False,
+    )
+    assert donut_only_result[4] == [gbi_app.ALL_FUNDING[0]]
 
 
 def test_hydrate_and_sync_prevent_callback_loops_and_support_back_navigation():
@@ -239,7 +251,6 @@ def test_hydrate_and_sync_prevent_callback_loops_and_support_back_navigation():
         current_statuses=[gbi_app.ALL_STATUSES[0]],
         current_demos=[],
         current_funding=[],
-        current_donut=None,
         current_pilot=pilots[0],
         current_offcanvas_open=True,
         current_pinned=pilots[:2],
@@ -288,7 +299,6 @@ def test_hydrate_and_sync_prevent_callback_loops_and_support_back_navigation():
         current_statuses=[gbi_app.ALL_STATUSES[0]],
         current_demos=[],
         current_funding=[],
-        current_donut=None,
         current_pilot=pilots[0],
         current_offcanvas_open=True,
         current_pinned=pilots[:2],
@@ -297,10 +307,10 @@ def test_hydrate_and_sync_prevent_callback_loops_and_support_back_navigation():
     assert back_to_default[0] == gbi_app.DEFAULT_TAB
     assert back_to_default[1] == gbi_app.DEFAULT_METRIC
     assert back_to_default[2] == list(gbi_app.ALL_STATUSES)
-    assert back_to_default[6] is None
-    assert back_to_default[7] is False
-    assert back_to_default[9] == []
-    assert back_to_default[10] is False
+    assert back_to_default[5] is None
+    assert back_to_default[6] is False
+    assert back_to_default[8] == []
+    assert back_to_default[9] is False
 
 
 @pytest.mark.parametrize(

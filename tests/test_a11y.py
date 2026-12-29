@@ -83,12 +83,12 @@ def test_all_decorative_bootstrap_icons_have_aria_hidden():
 
 
 def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables():
-    fake_ctx = type("Ctx", (), {"triggered": []})()
+    fake_ctx = type("Ctx", (), {"triggered_id": None})()
     statuses = gbi_app.df["Status"].unique().tolist()
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    with patch.object(dash, "callback_context", fake_ctx):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         fig_map, fig_donut, fig_matrix, status_msg, alert_msg = gbi_app.update_dashboards(
             "Opportunity_Score", statuses, demos, funding, None, None
         )

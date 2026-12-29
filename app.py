@@ -2,7 +2,6 @@ import contextlib
 import csv
 import datetime
 import io
-import json
 import os
 import re
 from collections.abc import Sequence
@@ -725,18 +724,9 @@ def extract_click_value(
 
 
 def _get_triggered_id() -> str | None:
-    """Return the triggered Dash component ID safely across ctx and callback_context."""
+    """Return the triggered Dash component ID safely from dash.ctx."""
     with contextlib.suppress(dash.exceptions.MissingCallbackContextException, AttributeError):
-        triggered_id = getattr(ctx, "triggered_id", None)
-        if triggered_id is not None:
-            return triggered_id
-    with contextlib.suppress(dash.exceptions.MissingCallbackContextException, AttributeError):
-        cb_ctx = dash.callback_context
-        triggered = getattr(cb_ctx, "triggered", None)
-        if isinstance(triggered, list) and triggered and isinstance(triggered[0], dict):
-            prop_id = triggered[0].get("prop_id")
-            if isinstance(prop_id, str) and prop_id:
-                return prop_id.rsplit(".", 1)[0]
+        return getattr(ctx, "triggered_id", None)
     return None
 
 
@@ -3675,16 +3665,6 @@ def sync_funding_filter(donut_click, reset_clicks, current_funding):
     return dash.no_update
 
 
-@app.callback(
-    Output("donut-funding-store", "data"),
-    [
-        Input("funding-donut", "clickData"),
-        Input("funding-filter", "value"),
-        Input("reset-chart-btn", "n_clicks"),
-        Input("directory-reset-btn", "n_clicks"),
-    ],
-    [State("donut-funding-store", "data")],
-)
 def sync_donut_selection(
     donut_click,
     selected_funding,
@@ -3958,6 +3938,9 @@ def update_vendor_a11y_summary(
     cohort_range=None,
     launch_year_range=None,
 ):
+    if active_tab != "tab-market":
+        return dash.no_update, dash.no_update, dash.no_update, dash.no_update
+
     filtered_df = filter_dataframe(
         selected_statuses,
         selected_demos,
@@ -4026,6 +4009,24 @@ def update_vendor_a11y_summary(
     return intake_summary, intake_table, disb_summary, disb_table
 
 
+def _build_vendor_charts_from_df(filtered_df):
+    fig_intake = build_partner_bar_chart(
+        filtered_df,
+        column="Intake_Partner",
+        title=PARTNER_LAYER_CONFIG["Intake_Partner"]["title"],
+        partner_label=PARTNER_LAYER_CONFIG["Intake_Partner"]["partner_label"],
+        color_sequence=[INTAKE_BAR_COLOR],
+    )
+    fig_disbursement = build_partner_bar_chart(
+        filtered_df,
+        column="Disbursement_Partner",
+        title=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["title"],
+        partner_label=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["partner_label"],
+        color_sequence=[DISBURSEMENT_BAR_COLOR],
+    )
+    return fig_intake, fig_disbursement
+
+
 def render_vendor_charts(
     active_tab,
     selected_statuses,
@@ -4047,21 +4048,7 @@ def render_vendor_charts(
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
     )
-    fig_intake = build_partner_bar_chart(
-        filtered_df,
-        column="Intake_Partner",
-        title=PARTNER_LAYER_CONFIG["Intake_Partner"]["title"],
-        partner_label=PARTNER_LAYER_CONFIG["Intake_Partner"]["partner_label"],
-        color_sequence=[INTAKE_BAR_COLOR],
-    )
-    fig_disbursement = build_partner_bar_chart(
-        filtered_df,
-        column="Disbursement_Partner",
-        title=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["title"],
-        partner_label=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["partner_label"],
-        color_sequence=[DISBURSEMENT_BAR_COLOR],
-    )
-    return fig_intake, fig_disbursement
+    return _build_vendor_charts_from_df(filtered_df)
 
 
 @app.callback(
@@ -4094,17 +4081,8 @@ def _render_vendor_charts_callback(
     cohort_range=None,
     launch_year_range=None,
 ):
-    fig_intake, fig_disbursement = render_vendor_charts(
-        active_tab,
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
+    if active_tab != "tab-market":
+        return dash.no_update, dash.no_update, dash.no_update, dash.no_update
     filtered_df = filter_dataframe(
         selected_statuses,
         selected_demos,
@@ -4115,6 +4093,7 @@ def _render_vendor_charts_callback(
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
     )
+    fig_intake, fig_disbursement = _build_vendor_charts_from_df(filtered_df)
     valid_intake = filtered_df[
         filtered_df["Intake_Partner"].notna()
         & (~filtered_df["Intake_Partner"].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
@@ -4166,9 +4145,14 @@ def update_directory_table(
         Output("directory-filter-badge", "children"),
         Output("directory-filter-badge", "color"),
     ],
-    [Input("shared-filter-store", "data")],
+    [
+        Input("shared-filter-store", "data"),
+        Input("tabs", "active_tab"),
+    ],
 )
-def sync_directory_from_filter_store(filter_state):
+def sync_directory_from_filter_store(filter_state, active_tab="tab-2"):
+    if active_tab != "tab-2":
+        return dash.no_update, dash.no_update, dash.no_update, dash.no_update
     state = filter_state if isinstance(filter_state, dict) else {}
     statuses = state.get("statuses", ALL_STATUSES)
     demos = state.get("demos", ALL_DEMOS)
@@ -4202,8 +4186,8 @@ def sync_directory_from_filter_store(filter_state):
     return records, page, badge_text, badge_color
 
 
-def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
-    """Build accessible text summaries and companion tables for Tab 1 charts."""
+def _build_map_a11y_summary(filtered_df, selected_metric=DEFAULT_METRIC):
+    """Build accessible text summary and companion table for the Tab 1 map chart."""
     metric = validate_metric(selected_metric)
     metric_label = METRIC_LEGEND_LABELS.get(metric, metric)
     count = len(filtered_df)
@@ -4221,6 +4205,14 @@ def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
         ],
         max_rows=table_max_rows,
     )
+    return map_summary, map_table
+
+
+def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
+    """Build accessible text summaries and companion tables for Tab 1 charts."""
+    count = len(filtered_df)
+    table_max_rows = max(count, 50)
+    map_summary, map_table = _build_map_a11y_summary(filtered_df, selected_metric)
 
     funding_counts = filtered_df.groupby("Funding_Category").size().reset_index(name="Programs")
     donut_summary = html.P(
@@ -4293,6 +4285,7 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
         Input("demo-filter", "value"),
         Input("funding-filter", "value"),
         Input("donut-funding-store", "data"),
+        Input("tabs", "active_tab"),
         Input("monthly-payment-filter", "value"),
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
@@ -4305,11 +4298,21 @@ def update_dashboard_a11y_summaries(
     selected_demos,
     selected_funding,
     donut_funding=None,
+    active_tab="tab-1",
     payment_range=None,
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
 ):
+    if active_tab is not None and active_tab != "tab-1":
+        return (
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
     safe_metric = validate_metric(selected_metric)
     filtered_df = filter_dataframe(
         selected_statuses,
@@ -4321,6 +4324,16 @@ def update_dashboard_a11y_summaries(
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
     )
+    if _get_triggered_id() == "metric-toggle":
+        map_summary, map_table = _build_map_a11y_summary(filtered_df, safe_metric)
+        return (
+            map_summary,
+            map_table,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
     (
         map_summary,
         map_table,
@@ -4394,123 +4407,21 @@ def update_pilot_timeline_callback(
     return fig_timeline, summary, table
 
 
-@app.callback(
-    [
-        Output("gbi-map", "figure"),
-        Output("funding-donut", "figure"),
-        Output("risk-matrix", "figure"),
-        Output("jurisdiction-search", "options"),
-        Output("dashboard-status-live", "children"),
-        Output("dashboard-alert-live", "children"),
-    ],
-    [
-        Input("metric-toggle", "value"),
-        Input("status-filter", "value"),
-        Input("demo-filter", "value"),
-        Input("funding-filter", "value"),
-        Input("funding-donut", "clickData"),
-        Input("reset-chart-btn", "n_clicks"),
-        Input("monthly-payment-filter", "value"),
-        Input("include-unspecified-amounts", "value"),
-        Input("cohort-size-filter", "value"),
-        Input("launch-year-filter", "value"),
-    ],
-)
-def _update_dashboards_callback(
-    selected_metric,
-    selected_statuses,
-    selected_demos,
-    selected_funding,
-    donut_funding=None,
-    reset_clicks=0,
-    payment_range=None,
-    include_unspecified=True,
-    cohort_range=None,
-    launch_year_range=None,
-):
-    safe_metric = validate_metric(selected_metric)
-    fig_map, fig_donut, fig_matrix, status_msg, alert_msg = update_dashboards(
-        safe_metric,
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        reset_clicks,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-    filtered_df = filter_dataframe(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-    return (
-        fig_map,
-        fig_donut,
-        fig_matrix,
-        build_jurisdiction_options(filtered_df),
-        status_msg,
-        alert_msg,
-    )
-
-
-def update_dashboards(
-    selected_metric,
-    selected_statuses,
-    selected_demos,
-    selected_funding,
-    donut_funding=_UNSET,
-    reset_clicks=_UNSET,
-    payment_range=None,
-    include_unspecified=True,
-    cohort_range=None,
-    launch_year_range=None,
-):
-    include_live_status = reset_clicks is not _UNSET
-    selected_metric = validate_metric(selected_metric)
-
-    raw_donut = None if donut_funding is _UNSET else donut_funding
-    effective_donut = None
+def _normalize_donut_funding(raw_donut):
     if isinstance(raw_donut, dict):
         candidate = extract_click_value(raw_donut, field="label")
         if candidate in ALLOWED_FUNDING:
-            effective_donut = candidate
+            return candidate
     elif isinstance(raw_donut, str) and raw_donut in ALLOWED_FUNDING:
-        effective_donut = raw_donut
+        return raw_donut
+    return None
 
-    filtered_df = filter_dataframe(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        effective_donut,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-    current_label = METRIC_LEGEND_LABELS[selected_metric]
 
+def _build_map_figure(filtered_df, selected_metric):
     if filtered_df.empty:
-        fig_map = build_empty_figure("Geographic Program Distribution")
-        fig_donut = build_empty_figure("Funding Distribution (Click slice to filter)")
-        fig_matrix = build_empty_figure("Strategic Evaluation: Need vs. Pilot Viability")
-        if include_live_status:
-            return (
-                fig_map,
-                fig_donut,
-                fig_matrix,
-                "",
-                "No programs match the current filter selection. Strategic evaluation charts are empty.",
-            )
-        return fig_map, fig_donut, fig_matrix
+        return build_empty_figure("Geographic Program Distribution")
 
+    current_label = METRIC_LEGEND_LABELS[selected_metric]
     hover_metric_label = METRIC_HOVER_LABELS[selected_metric]
     map_custom_data = [
         "Status",
@@ -4519,9 +4430,10 @@ def update_dashboards(
         "Need_Index",
         "Viability_Score",
     ]
+    map_df = filtered_df.copy()
 
     if selected_metric == "Cohort_Size":
-        filtered_df["Visual_Size"] = np.sqrt(filtered_df["Cohort_Size"].replace(0, 10)) + 4
+        map_df["Visual_Size"] = np.sqrt(map_df["Cohort_Size"].replace(0, 10)) + 4
         size_col = "Visual_Size"
         color_col = "Cohort_Size"
         color_scale = ACCESSIBLE_VIRIDIS_SCALE
@@ -4568,9 +4480,8 @@ def update_dashboards(
             f"{hover_metric_label}: " + "%{customdata[2]}<extra></extra>"
         )
 
-    # 1. Map
     fig_map = px.scatter_map(
-        filtered_df,
+        map_df,
         lat="Lat",
         lon="Lon",
         color=color_col,
@@ -4599,8 +4510,8 @@ def update_dashboards(
     else:
         base_diameters = np.maximum(raw_sizes, 0.0)
     halo_trace = go.Scattermap(
-        lat=filtered_df["Lat"],
-        lon=filtered_df["Lon"],
+        lat=map_df["Lat"],
+        lon=map_df["Lon"],
         mode="markers",
         marker={
             "size": (base_diameters + MAP_HALO_SIZE_DELTA).tolist(),
@@ -4619,8 +4530,13 @@ def update_dashboards(
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
     )
+    return fig_map
 
-    # 2. Donut Chart
+
+def _build_donut_figure(filtered_df):
+    if filtered_df.empty:
+        return build_empty_figure("Funding Distribution (Click slice to filter)")
+
     fig_donut = px.pie(
         filtered_df,
         names="Funding_Category",
@@ -4654,11 +4570,17 @@ def update_dashboards(
             "font": {"size": 11},
         },
     )
+    return fig_donut
 
-    # 3. Risk Matrix
-    filtered_df.loc[:, "Bubble_Size"] = filtered_df["Cohort_Size"].replace(0, 100)
+
+def _build_risk_matrix_figure(filtered_df):
+    if filtered_df.empty:
+        return build_empty_figure("Strategic Evaluation: Need vs. Pilot Viability")
+
+    matrix_df = filtered_df.copy()
+    matrix_df.loc[:, "Bubble_Size"] = matrix_df["Cohort_Size"].replace(0, 100)
     fig_matrix = px.scatter(
-        filtered_df,
+        matrix_df,
         x="Need_Index",
         y="Viability_Score",
         color="Status",
@@ -4695,13 +4617,146 @@ def update_dashboards(
         plot_bgcolor="rgba(0,0,0,0)",
         legend={"orientation": "h", "yanchor": "top", "y": -0.22, "xanchor": "center", "x": 0.5},
     )
+    return fig_matrix
+
+
+def _build_dashboard_live_messages(filtered_df, selected_metric):
+    if filtered_df.empty:
+        return (
+            "",
+            "No programs match the current filter selection. Strategic evaluation charts are empty.",
+        )
+    current_label = METRIC_LEGEND_LABELS[selected_metric]
+    status_msg = (
+        f"Dashboard updated ({current_label}): showing {len(filtered_df)} programs "
+        f"across {filtered_df['Funding_Category'].nunique()} funding categories."
+    )
+    return status_msg, ""
+
+
+@app.callback(
+    [
+        Output("gbi-map", "figure"),
+        Output("funding-donut", "figure"),
+        Output("risk-matrix", "figure"),
+        Output("jurisdiction-search", "options"),
+        Output("dashboard-status-live", "children"),
+        Output("dashboard-alert-live", "children"),
+    ],
+    [
+        Input("metric-toggle", "value"),
+        Input("status-filter", "value"),
+        Input("demo-filter", "value"),
+        Input("funding-filter", "value"),
+        Input("reset-chart-btn", "n_clicks"),
+        Input("tabs", "active_tab"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
+    ],
+)
+def _update_dashboards_callback(
+    selected_metric,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    reset_clicks=0,
+    active_tab="tab-1",
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+    donut_funding=None,
+):
+    if isinstance(reset_clicks, (str, dict)):
+        donut_funding = reset_clicks
+        reset_clicks = 0
+        active_tab = "tab-1"
+
+    if active_tab is not None and active_tab != "tab-1":
+        return (
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
+
+    safe_metric = validate_metric(selected_metric)
+    effective_donut = _normalize_donut_funding(donut_funding)
+    filtered_df = filter_dataframe(
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        effective_donut,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+    )
+    status_msg, alert_msg = _build_dashboard_live_messages(filtered_df, safe_metric)
+    fig_map = _build_map_figure(filtered_df, safe_metric)
+
+    if _get_triggered_id() == "metric-toggle":
+        return (
+            fig_map,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            status_msg,
+            alert_msg,
+        )
+
+    fig_donut = _build_donut_figure(filtered_df)
+    fig_matrix = _build_risk_matrix_figure(filtered_df)
+    return (
+        fig_map,
+        fig_donut,
+        fig_matrix,
+        build_jurisdiction_options(filtered_df),
+        status_msg,
+        alert_msg,
+    )
+
+
+def update_dashboards(
+    selected_metric,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=_UNSET,
+    reset_clicks=_UNSET,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+):
+    include_live_status = reset_clicks is not _UNSET
+    selected_metric = validate_metric(selected_metric)
+
+    raw_donut = None if donut_funding is _UNSET else donut_funding
+    effective_donut = _normalize_donut_funding(raw_donut)
+
+    filtered_df = filter_dataframe(
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        effective_donut,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+    )
+
+    fig_map = _build_map_figure(filtered_df, selected_metric)
+    fig_donut = _build_donut_figure(filtered_df)
+    fig_matrix = _build_risk_matrix_figure(filtered_df)
 
     if include_live_status:
-        status_msg = (
-            f"Dashboard updated ({current_label}): showing {len(filtered_df)} programs "
-            f"across {filtered_df['Funding_Category'].nunique()} funding categories."
-        )
-        return fig_map, fig_donut, fig_matrix, status_msg, ""
+        status_msg, alert_msg = _build_dashboard_live_messages(filtered_df, selected_metric)
+        return fig_map, fig_donut, fig_matrix, status_msg, alert_msg
 
     return fig_map, fig_donut, fig_matrix
 
@@ -4902,25 +4957,6 @@ def display_keyboard_program_details(
         Output("offcanvas-details", "is_open", allow_duplicate=True),
         Output("offcanvas-content", "children", allow_duplicate=True),
     ],
-    [Input("jurisdiction-search", "value")],
-    prevent_initial_call=True,
-)
-def open_offcanvas_from_search(jurisdiction_search):
-    if not isinstance(jurisdiction_search, str) or not jurisdiction_search.strip():
-        return dash.no_update, dash.no_update
-
-    matching_rows = df[df["Jurisdiction"] == jurisdiction_search.strip()]
-    if matching_rows.empty:
-        return dash.no_update, dash.no_update
-
-    return True, build_offcanvas_content(matching_rows.iloc[0])
-
-
-@app.callback(
-    [
-        Output("offcanvas-details", "is_open", allow_duplicate=True),
-        Output("offcanvas-content", "children", allow_duplicate=True),
-    ],
     [Input("pilot-timeline-chart", "clickData")],
     [State("offcanvas-details", "is_open")],
     prevent_initial_call=True,
@@ -5063,20 +5099,27 @@ def manage_pinned_pilots(
     active_jurisdiction,
     pinned_pilots,
 ):
-    cb_ctx = dash.callback_context
-    if not getattr(cb_ctx, "triggered", None):
+    triggered = None
+    triggered_id = None
+    with contextlib.suppress(
+        dash.exceptions.MissingCallbackContextException, AttributeError, ValueError
+    ):
+        triggered = getattr(ctx, "triggered", None)
+        if triggered:
+            triggered_id = getattr(ctx, "triggered_id", None)
+
+    if not triggered or not isinstance(triggered, list):
         return dash.no_update, dash.no_update, dash.no_update
 
-    triggered_item = cb_ctx.triggered[0]
+    triggered_item = triggered[0]
     if not isinstance(triggered_item, dict) or not triggered_item.get("value"):
         return dash.no_update, dash.no_update, dash.no_update
 
-    raw_id = str(triggered_item.get("prop_id", "")).rsplit(".", 1)[0]
-    if raw_id in ("clear-pins-btn", "modal-clear-pins-btn"):
+    if triggered_id in ("clear-pins-btn", "modal-clear-pins-btn"):
         updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "clear")
         return updated, limit_msg, "Cleared all pinned pilots from comparison."
 
-    if raw_id == "offcanvas-pin-btn":
+    if triggered_id == "offcanvas-pin-btn":
         if not isinstance(active_jurisdiction, str) or not active_jurisdiction.strip():
             return dash.no_update, dash.no_update, dash.no_update
         target = active_jurisdiction.strip()
@@ -5094,21 +5137,16 @@ def manage_pinned_pilots(
             )
         return updated, limit_msg, status_msg
 
-    if raw_id.startswith("{"):
-        try:
-            parsed = json.loads(raw_id)
-        except ValueError:
-            return dash.no_update, dash.no_update, dash.no_update
-        if isinstance(parsed, dict) and parsed.get("type") in (
-            "unpin-chip-btn",
-            "modal-unpin-btn",
-        ):
-            target = parsed.get("index")
-            updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "remove", target)
-            status_msg = (
-                f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
-            )
-            return updated, limit_msg, status_msg
+    if isinstance(triggered_id, dict) and triggered_id.get("type") in (
+        "unpin-chip-btn",
+        "modal-unpin-btn",
+    ):
+        target = triggered_id.get("index")
+        updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "remove", target)
+        status_msg = (
+            f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+        )
+        return updated, limit_msg, status_msg
 
     return dash.no_update, dash.no_update, dash.no_update
 
@@ -5238,7 +5276,6 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         Output("status-filter", "value", allow_duplicate=True),
         Output("demo-filter", "value", allow_duplicate=True),
         Output("funding-filter", "value", allow_duplicate=True),
-        Output("donut-funding-store", "data", allow_duplicate=True),
         Output("active-jurisdiction-store", "data", allow_duplicate=True),
         Output("offcanvas-details", "is_open", allow_duplicate=True),
         Output("offcanvas-content", "children", allow_duplicate=True),
@@ -5252,7 +5289,6 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         State("status-filter", "value"),
         State("demo-filter", "value"),
         State("funding-filter", "value"),
-        State("donut-funding-store", "data"),
         State("active-jurisdiction-store", "data"),
         State("offcanvas-details", "is_open"),
         State("pinned-pilots-store", "data"),
@@ -5267,7 +5303,6 @@ def hydrate_state_from_url(
     current_statuses=None,
     current_demos=None,
     current_funding=None,
-    current_donut=None,
     current_pilot=None,
     current_offcanvas_open=False,
     current_pinned=None,
@@ -5289,11 +5324,6 @@ def hydrate_state_from_url(
     cur_funding = _order_by_reference(
         normalize_filter_values(current_funding, ALLOWED_FUNDING), ALL_FUNDING
     )
-    cur_donut = (
-        current_donut
-        if isinstance(current_donut, str) and current_donut in ALLOWED_FUNDING
-        else None
-    )
     cur_pilot = (
         current_pilot
         if isinstance(current_pilot, str) and current_pilot in ALLOWED_JURISDICTIONS
@@ -5301,12 +5331,15 @@ def hydrate_state_from_url(
     )
     cur_pinned = sanitize_pinned_pilots(current_pinned, max_pins=MAX_PINNED_PILOTS)
 
+    target_funding = list(parsed["funding"])
+    if parsed["donut"] and parsed["donut"] not in target_funding:
+        target_funding = _order_by_reference([*target_funding, parsed["donut"]], ALL_FUNDING)
+
     next_tab = parsed["tab"] if parsed["tab"] != current_tab else dash.no_update
     next_metric = parsed["metric"] if parsed["metric"] != current_metric else dash.no_update
     next_statuses = parsed["statuses"] if parsed["statuses"] != cur_statuses else dash.no_update
     next_demos = parsed["demos"] if parsed["demos"] != cur_demos else dash.no_update
-    next_funding = parsed["funding"] if parsed["funding"] != cur_funding else dash.no_update
-    next_donut = parsed["donut"] if parsed["donut"] != cur_donut else dash.no_update
+    next_funding = target_funding if target_funding != cur_funding else dash.no_update
 
     target_pilot = parsed["pilot"]
     if target_pilot:
@@ -5343,7 +5376,6 @@ def hydrate_state_from_url(
         next_statuses,
         next_demos,
         next_funding,
-        next_donut,
         next_pilot,
         next_offcanvas_open,
         next_offcanvas_content,
