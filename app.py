@@ -1711,6 +1711,34 @@ app.layout = dbc.Container(
                                                                 className="w-100 mb-3",
                                                             ),
                                                             html.Hr(className="my-2"),
+                                                            dbc.Button(
+                                                                "Reset All Filters",
+                                                                id="reset-chart-btn",
+                                                                color="outline-primary",
+                                                                size="sm",
+                                                                className="w-100 mb-3",
+                                                            ),
+                                                            html.Hr(className="my-2"),
+                                                            html.Label(
+                                                                "5. Inspect Program (Keyboard):",
+                                                                id="program-selector-label",
+                                                                htmlFor="program-selector",
+                                                                className="fw-bold mb-2 text-dark small",
+                                                            ),
+                                                            dcc.Dropdown(
+                                                                id="program-selector",
+                                                                options=ALL_JURISDICTION_OPTIONS,
+                                                                placeholder="Select a jurisdiction...",
+                                                                className="mb-2",
+                                                            ),
+                                                            dbc.Button(
+                                                                "Open Program Details",
+                                                                id="open-details-btn",
+                                                                color="secondary",
+                                                                size="sm",
+                                                                className="w-100 mb-3",
+                                                            ),
+                                                            html.Hr(className="my-2"),
                                                             html.Button(
                                                                 [
                                                                     decorative_icon(
