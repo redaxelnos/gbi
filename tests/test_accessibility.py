@@ -255,6 +255,113 @@ def test_compiled_bootstrap_aa_stylesheet_and_forced_colors_safety():
         assert ratio >= 4.5, f".alert-{variant} contrast is {ratio:.2f}:1 (< 4.5:1)"
 
 
+def test_compiled_focus_tokens_and_outlines_meet_wcag_aa():
+    compiled_css = (REPO_ROOT / "assets" / "gbi_bootstrap_aa.css").read_text(encoding="utf-8")
+    all_surfaces = theme_tokens.SURFACE_COLORS
+    light_surfaces = ("white", "light", "flatly_light")
+
+    # 1. Global focus ring token must be opaque and meet WCAG 2.2 SC 1.4.11 (>= 3.0:1)
+    opacity_match = re.search(r"--bs-focus-ring-opacity:\s*([^;]+);", compiled_css)
+    assert opacity_match, "Missing --bs-focus-ring-opacity in compiled CSS"
+    assert float(opacity_match.group(1).strip()) == 1.0
+
+    ring_color_match = re.search(r"--bs-focus-ring-color:\s*(#[0-9a-fA-F]{3,6});", compiled_css)
+    assert ring_color_match, "--bs-focus-ring-color must compile to an opaque hex color"
+    ring_color = ring_color_match.group(1).lower()
+    assert ring_color == theme_tokens.UI_COLORS["primary"]
+
+    for surface_name, surface_hex in all_surfaces.items():
+        ratio = _contrast_ratio(ring_color, surface_hex)
+        assert ratio >= 3.0, (
+            f"--bs-focus-ring-color ({ring_color}) on {surface_name} ({surface_hex}) "
+            f"is {ratio:.2f}:1 (< 3.0:1)"
+        )
+    for surface_name in light_surfaces:
+        surface_hex = all_surfaces[surface_name]
+        ratio = _contrast_ratio(ring_color, surface_hex)
+        assert ratio >= 9.5, (
+            f"--bs-focus-ring-color ({ring_color}) on {surface_name} ({surface_hex}) "
+            f"is {ratio:.2f}:1 (< 9.5:1)"
+        )
+
+    # 2. Form focus borders must meet WCAG 2.2 SC 1.4.11 (>= 3.0:1) on all surfaces
+    for selector in (".form-control:focus", ".form-select:focus", ".form-check-input:focus"):
+        props = _parse_css_rule(compiled_css, selector)
+        border_color = props.get("border-color", "")
+        assert re.fullmatch(r"#[0-9a-fA-F]{3,6}", border_color), (
+            f"{selector} border-color must be an opaque hex color, got {border_color!r}"
+        )
+        for surface_name, surface_hex in all_surfaces.items():
+            ratio = _contrast_ratio(border_color, surface_hex)
+            assert ratio >= 3.0, (
+                f"{selector} border-color ({border_color}) on {surface_name} ({surface_hex}) "
+                f"is {ratio:.2f}:1 (< 3.0:1)"
+            )
+        box_shadow = props.get("box-shadow", "")
+        assert "rgba(" not in box_shadow.lower(), (
+            f"{selector} must not use translucent rgba box-shadow: {box_shadow!r}"
+        )
+
+    # 3. Accordion, close button, and nav-link focus shadow tokens must be opaque high-contrast
+    for token_name in ("--bs-accordion-btn-focus-box-shadow", "--bs-btn-close-focus-shadow"):
+        token_match = re.search(rf"{re.escape(token_name)}:\s*([^;]+);", compiled_css)
+        assert token_match, f"Missing {token_name} in compiled CSS"
+        color_match = re.search(r"#[0-9a-fA-F]{3,6}", token_match.group(1))
+        assert color_match, f"{token_name} must use an opaque hex color: {token_match.group(1)!r}"
+        for surface_name, surface_hex in all_surfaces.items():
+            ratio = _contrast_ratio(color_match.group(0), surface_hex)
+            assert ratio >= 3.0, (
+                f"{token_name} ({color_match.group(0)}) on {surface_name} is {ratio:.2f}:1 (< 3.0:1)"
+            )
+
+    # 4. Button focus override must disable translucent 0.5-alpha --bs-btn-focus-box-shadow
+    btn_override_blocks = re.findall(r"(?m)^\.btn\s*\{([^}]+)\}", compiled_css)
+    assert any("--bs-btn-focus-box-shadow: none;" in block for block in btn_override_blocks), (
+        "Compiled CSS must override .btn { --bs-btn-focus-box-shadow: none; }"
+    )
+
+    # 5. Shared :focus-visible outline rule must cover all interactive Bootstrap controls
+    required_focus_selectors = (
+        ".btn:focus-visible",
+        ".btn-check:focus-visible + .btn",
+        ".btn-check + .btn:focus-visible",
+        ".form-control:focus-visible",
+        ".form-select:focus-visible",
+        ".form-check-input:focus-visible",
+        ".nav-link:focus-visible",
+        ".accordion-button:focus-visible",
+        ".btn-close:focus-visible",
+    )
+    focus_visible_rules = re.findall(r"([^{}]+:focus-visible[^{}]*)\{([^}]+)\}", compiled_css)
+    matching_outline_rules = [
+        (sel_group, body)
+        for sel_group, body in focus_visible_rules
+        if "outline:" in body and "outline-offset:" in body
+    ]
+    assert matching_outline_rules, "Missing shared :focus-visible outline rule in compiled CSS"
+
+    sel_group, body = matching_outline_rules[-1]
+    assert "!important" not in body.lower(), "Shared :focus-visible rule must not use !important"
+    for required_sel in required_focus_selectors:
+        assert required_sel in sel_group, (
+            f"Shared :focus-visible outline rule missing selector {required_sel!r}"
+        )
+
+    outline_match = re.search(r"outline:\s*2px\s+solid\s+(#[0-9a-fA-F]{3,6});", body)
+    assert outline_match, f"Shared :focus-visible rule must set 2px solid hex outline: {body!r}"
+    assert re.search(r"outline-offset:\s*2px;", body), (
+        f"Shared :focus-visible rule must set outline-offset: 2px: {body!r}"
+    )
+
+    outline_color = outline_match.group(1).lower()
+    for surface_name, surface_hex in all_surfaces.items():
+        ratio = _contrast_ratio(outline_color, surface_hex)
+        assert ratio >= 3.0, (
+            f":focus-visible outline ({outline_color}) on {surface_name} ({surface_hex}) "
+            f"is {ratio:.2f}:1 (< 3.0:1)"
+        )
+
+
 def test_freshness_badge_stale_state_uses_white_text():
     stale_summary = {
         "stale_count": 3,
@@ -404,7 +511,12 @@ def test_flatly_component_css_overrides_meet_wcag_aa():
                 f"{selector} {fg_key} ({props[fg_key]}) on {bg_key} ({props[bg_key]}) "
                 f"is {ratio:.2f}:1 (< 4.5:1)"
             )
-        assert "--bs-btn-focus-shadow-rgb" in props, f"{selector} must preserve focus ring token"
+        assert "--bs-btn-focus-shadow-rgb" not in props, (
+            f"{selector} must not rely on translucent 0.5-alpha focus shadow RGB token"
+        )
+        assert props.get("--bs-btn-focus-box-shadow") == "none", (
+            f"{selector} must disable translucent focus box-shadow in favor of shared outline"
+        )
 
     outline_buttons = (".btn-outline-secondary", ".btn-outline-danger")
     for selector in outline_buttons:
@@ -429,7 +541,12 @@ def test_flatly_component_css_overrides_meet_wcag_aa():
                 f"{selector} {fg_key} ({props[fg_key]}) on {bg_key} ({props[bg_key]}) "
                 f"is {ratio:.2f}:1 (< 4.5:1)"
             )
-        assert "--bs-btn-focus-shadow-rgb" in props, f"{selector} must preserve focus ring token"
+        assert "--bs-btn-focus-shadow-rgb" not in props, (
+            f"{selector} must not rely on translucent 0.5-alpha focus shadow RGB token"
+        )
+        assert props.get("--bs-btn-focus-box-shadow") == "none", (
+            f"{selector} must disable translucent focus box-shadow in favor of shared outline"
+        )
 
     expected_alerts = {
         ".alert-warning": ("#ffffff", "#8a5300"),
