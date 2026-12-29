@@ -439,6 +439,10 @@ def test_shared_filter_store_and_directory_filter_badge_and_reset():
         "demos": ["Maternal Health"],
         "funding": gbi_app.ALL_FUNDING,
         "donut_funding": None,
+        "payment_range": gbi_app.DEFAULT_PAYMENT_RANGE,
+        "include_unspecified": True,
+        "cohort_range": gbi_app.DEFAULT_COHORT_RANGE,
+        "launch_year_range": gbi_app.DEFAULT_LAUNCH_YEAR_RANGE,
     }
 
     records, page, badge_text, badge_color = gbi_app.sync_directory_from_filter_store(state)

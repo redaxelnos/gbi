@@ -56,10 +56,11 @@ $border-radius: 0.25rem;
 $border-radius-sm: 0.2rem;
 $border-radius-lg: 0.3rem;
 
-// Preserve visible Bootstrap 5 focus rings (WCAG 2.2 SC 1.4.11 / Technique G195)
+// Preserve visible high-contrast Bootstrap 5 focus rings (WCAG 2.2 SC 1.4.11 / SC 2.4.7 / Technique G195)
 $focus-ring-width: 0.25rem;
-$focus-ring-opacity: 0.35;
-$focus-ring-color: rgba($primary, $focus-ring-opacity);
+$focus-ring-opacity: 1;
+$focus-ring-color: $primary;
+$input-focus-border-color: $primary;
 
 // -----------------------------------------------------------------------------
 // 3. Import Bootstrap 5.3
@@ -81,4 +82,24 @@ $focus-ring-color: rgba($primary, $focus-ring-opacity);
   --bs-nav-tabs-border-color: var(--bs-border-color);
   --bs-nav-tabs-link-active-border-color: var(--bs-border-color) var(--bs-border-color) transparent;
   --bs-nav-tabs-link-hover-border-color: var(--bs-border-color) var(--bs-border-color) transparent;
+}
+
+.btn {
+  --bs-btn-focus-box-shadow: none;
+}
+
+// High-contrast keyboard focus outline (WCAG 2.2 SC 1.4.11 / SC 2.4.7 / SC 2.4.13 / Technique G195)
+// Uses native CSS outline (Forced Colors Mode safe) to preserve focus visibility.
+.btn:focus-visible,
+.btn-check:focus-visible + .btn,
+.btn-check + .btn:focus-visible,
+.form-control:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible,
+.nav-link:focus-visible,
+.accordion-button:focus-visible,
+.btn-close:focus-visible {
+  outline: 2px solid $primary;
+  outline-offset: 2px;
+  box-shadow: none;
 }
