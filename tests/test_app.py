@@ -1,5 +1,6 @@
 import json
 import math
+from collections import Counter
 from contextvars import copy_context
 
 import dash
@@ -582,3 +583,69 @@ def test_tab2_partner_layer_selector_switches_intake_and_disbursement():
     assert "Unknown" not in disb_partners
     assert "Pending RFP" not in disb_partners
     assert len(disb_partners) > 0
+
+
+def _collect_component_ids(component):
+    """Recursively collect Dash component IDs from a layout tree."""
+    layout = component() if callable(component) else component
+    data = _serialize_component(layout)
+    ids = []
+
+    def _walk(node):
+        if isinstance(node, dict):
+            props = node.get("props")
+            if isinstance(props, dict) and "type" in node and "namespace" in node:
+                comp_id = props.get("id")
+                if comp_id is not None:
+                    normalized = (
+                        json.dumps(comp_id, sort_keys=True)
+                        if isinstance(comp_id, dict)
+                        else comp_id
+                    )
+                    ids.append(normalized)
+            for v in node.values():
+                _walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    _walk(data)
+    return ids
+
+
+def _find_duplicate_component_ids(component):
+    counts = Counter(_collect_component_ids(component))
+    return {comp_id: count for comp_id, count in counts.items() if count > 1}
+
+
+def test_app_layout_has_no_duplicate_component_ids():
+    all_ids = _collect_component_ids(gbi_app.app.layout)
+    duplicates = _find_duplicate_component_ids(gbi_app.app.layout)
+    assert duplicates == {}, f"Duplicate component IDs in app.layout: {duplicates}"
+
+    id_counts = Counter(all_ids)
+    assert id_counts["open-details-btn"] == 1
+    assert id_counts["reset-chart-btn"] == 1
+    assert "program-selector" not in id_counts
+
+    # Verify the helper detects injected duplicate IDs
+    injected_layout = dash.html.Div(
+        [
+            dash.html.Button("First", id="duplicate-test-id"),
+            dash.html.Div(dash.html.Button("Second", id="duplicate-test-id")),
+        ]
+    )
+    assert _find_duplicate_component_ids(injected_layout) == {"duplicate-test-id": 2}
+
+
+def test_root_page_returns_http_200():
+    server = gbi_app.app.server
+    prev_testing = server.testing
+    server.testing = False
+    try:
+        client = server.test_client()
+        response = client.get("/")
+        assert response.status_code == 200
+        assert b"<html" in response.data.lower()
+    finally:
+        server.testing = prev_testing

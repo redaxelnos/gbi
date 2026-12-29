@@ -177,9 +177,7 @@ def test_pinned_pilot_store_malformed_values_are_sanitized():
         [valid_pilots[0], 12345, None, "", valid_pilots[0], valid_pilots[1]]
     ) == [valid_pilots[0], valid_pilots[1]]
 
-    pinned, message = gbi_app.update_pinned_pilots_list(
-        12345, "toggle", valid_pilots[0]
-    )
+    pinned, message = gbi_app.update_pinned_pilots_list(12345, "toggle", valid_pilots[0])
     assert pinned == [valid_pilots[0]]
     assert message is None
 
