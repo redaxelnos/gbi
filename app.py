@@ -1,8 +1,11 @@
 import contextlib
+import csv
 import datetime
+import io
 import json
 import os
 import re
+from collections.abc import Sequence
 from urllib.parse import urlparse
 
 import dash
@@ -63,11 +66,198 @@ REQUIRED_COLUMNS = (
     "Source_URL",
 )
 
+FULL_EXPORT_COLUMNS: tuple[str, ...] = (
+    "Jurisdiction",
+    "Lat",
+    "Lon",
+    "Status",
+    "Need_Index",
+    "Viability_Score",
+    "Funding_Category",
+    "Funding_Detail",
+    "Demographic",
+    "Intake_Partner",
+    "Disbursement_Partner",
+    "Vendor_Rationale",
+    "Cohort_Size",
+    "Disbursement_Monthly",
+    "Monthly_Amount_Min",
+    "Monthly_Amount_Max",
+    "Timeline",
+    "Need_Math",
+    "Viability_Math",
+    "Rationale",
+    "Deployment_Playbook",
+    "Effectiveness_Score",
+    "Eval_Summary",
+    "Eval_Link",
+    "Last_Verified_Date",
+    "Source_URL",
+    "Opportunity_Score",
+)
+
+TIMELINE_PRESENT_END_DATE = datetime.date(2026, 12, 31)
+PAYMENT_RANGE_MIN = 350
+PAYMENT_RANGE_MAX = 1000
+DEFAULT_PAYMENT_RANGE = [PAYMENT_RANGE_MIN, PAYMENT_RANGE_MAX]
+COHORT_RANGE_MIN = 25
+COHORT_RANGE_MAX = 5000
+DEFAULT_COHORT_RANGE = [COHORT_RANGE_MIN, COHORT_RANGE_MAX]
+LAUNCH_YEAR_MIN = 2018
+LAUNCH_YEAR_MAX = 2027
+DEFAULT_LAUNCH_YEAR_RANGE = [LAUNCH_YEAR_MIN, LAUNCH_YEAR_MAX]
+
+_MONTH_MAP: dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+
+_MONTH_YEAR_RE = re.compile(r"^([A-Za-z]+)\s+(\d{4})$")
+_YEAR_ONLY_RE = re.compile(r"^(\d{4})$")
+_PROPOSED_RE = re.compile(r"proposed\s+(\d{4})(?:\s*/\s*(\d{4}))?", re.IGNORECASE)
+_HALTED_RE = re.compile(r"(?:halted|terminated)\s+(\d{4})", re.IGNORECASE)
+_TIMELINE_SPLIT_RE = re.compile(r"\s*(?:\u2013|\u2014|-)\s*")
+
+
+def _last_day_of_month(year: int, month: int) -> int:
+    if month == 12:
+        return 31
+    return (datetime.date(year, month + 1, 1) - datetime.timedelta(days=1)).day
+
+
+def _parse_date_token(token: str, *, is_end: bool = False) -> datetime.date | None:
+    cleaned = token.strip()
+    if not cleaned:
+        return None
+    m_my = _MONTH_YEAR_RE.match(cleaned)
+    if m_my:
+        month = _MONTH_MAP.get(m_my.group(1).lower())
+        year = int(m_my.group(2))
+        if month is not None:
+            day = _last_day_of_month(year, month) if is_end else 1
+            return datetime.date(year, month, day)
+    m_y = _YEAR_ONLY_RE.match(cleaned)
+    if m_y:
+        year = int(m_y.group(1))
+        return datetime.date(year, 12, 31) if is_end else datetime.date(year, 1, 1)
+    return None
+
+
+def parse_timeline_entry(
+    raw_timeline,
+    reference_date: datetime.date | None = None,
+) -> dict:
+    """Parse a dataset Timeline string into structured dates, launch year, category, and milestone flag."""
+    ref_end = reference_date or TIMELINE_PRESENT_END_DATE
+    text = "" if pd.isna(raw_timeline) else str(raw_timeline).strip()
+    if not text:
+        return {
+            "Timeline_Start": None,
+            "Timeline_End": None,
+            "Launch_Year": None,
+            "Timeline_Category": "Unknown",
+            "Timeline_Is_Milestone": True,
+        }
+
+    m_proposed = _PROPOSED_RE.search(text)
+    if m_proposed:
+        start_year = int(m_proposed.group(1))
+        end_year = int(m_proposed.group(2)) if m_proposed.group(2) else start_year
+        return {
+            "Timeline_Start": datetime.date(start_year, 1, 1),
+            "Timeline_End": datetime.date(end_year, 12, 31),
+            "Launch_Year": start_year,
+            "Timeline_Category": "Proposed",
+            "Timeline_Is_Milestone": True,
+        }
+
+    m_halted = _HALTED_RE.search(text)
+    if m_halted:
+        year = int(m_halted.group(1))
+        return {
+            "Timeline_Start": datetime.date(year, 1, 1),
+            "Timeline_End": datetime.date(year, 12, 31),
+            "Launch_Year": year,
+            "Timeline_Category": "Halted",
+            "Timeline_Is_Milestone": True,
+        }
+
+    parts = _TIMELINE_SPLIT_RE.split(text, maxsplit=1)
+    if len(parts) == 2:
+        start_str, end_str = parts[0].strip(), parts[1].strip()
+        start_date = _parse_date_token(start_str, is_end=False)
+        if "present" in end_str.lower():
+            if start_date is not None:
+                end_date = max(ref_end, start_date + datetime.timedelta(days=30))
+                return {
+                    "Timeline_Start": start_date,
+                    "Timeline_End": end_date,
+                    "Launch_Year": start_date.year,
+                    "Timeline_Category": "Ongoing",
+                    "Timeline_Is_Milestone": False,
+                }
+        else:
+            end_date = _parse_date_token(end_str, is_end=True)
+            if start_date is not None and end_date is not None:
+                if end_date < start_date:
+                    end_date = start_date
+                return {
+                    "Timeline_Start": start_date,
+                    "Timeline_End": end_date,
+                    "Launch_Year": start_date.year,
+                    "Timeline_Category": "Completed",
+                    "Timeline_Is_Milestone": False,
+                }
+
+    # Fallback: extract any 4-digit year so no record is dropped
+    years = re.findall(r"\b(20\d{2})\b", text)
+    if years:
+        start_year = int(years[0])
+        end_year = int(years[-1])
+        return {
+            "Timeline_Start": datetime.date(start_year, 1, 1),
+            "Timeline_End": datetime.date(end_year, 12, 31),
+            "Launch_Year": start_year,
+            "Timeline_Category": "Completed",
+            "Timeline_Is_Milestone": start_year == end_year,
+        }
+
+    return {
+        "Timeline_Start": None,
+        "Timeline_End": None,
+        "Launch_Year": None,
+        "Timeline_Category": "Unknown",
+        "Timeline_Is_Milestone": True,
+    }
+
+
 _UNSET = object()
 
 
 def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
-    """Load the GBI dataset read-only from CSV and compute Opportunity_Score in memory."""
+    """Load the GBI dataset read-only from CSV and compute derived fields in memory."""
     if not os.path.exists(csv_path):
         raise FileNotFoundError(
             f"Required GBI dataset file not found: '{csv_path}'. "
@@ -93,6 +283,15 @@ def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
     dataframe["Opportunity_Score"] = (
         (dataframe["Viability_Score"] * 0.6) + (dataframe["Need_Index"] * 0.4)
     ).round(1)
+
+    parsed_timelines = [parse_timeline_entry(v) for v in dataframe["Timeline"]]
+    dataframe["Timeline_Start"] = [p["Timeline_Start"] for p in parsed_timelines]
+    dataframe["Timeline_End"] = [p["Timeline_End"] for p in parsed_timelines]
+    dataframe["Launch_Year"] = pd.to_numeric(
+        [p["Launch_Year"] for p in parsed_timelines], errors="coerce"
+    )
+    dataframe["Timeline_Category"] = [p["Timeline_Category"] for p in parsed_timelines]
+    dataframe["Timeline_Is_Milestone"] = [p["Timeline_Is_Milestone"] for p in parsed_timelines]
     return dataframe
 
 
@@ -302,6 +501,37 @@ def sanitize_pinned_pilots(pinned_pilots, max_pins: int = MAX_PINNED_PILOTS) -> 
             if len(sanitized) >= max_pins:
                 break
     return sanitized
+
+
+def normalize_numeric_range(
+    raw_range,
+    min_bound: int | float,
+    max_bound: int | float,
+) -> list[int]:
+    """Validate and clamp a 2-element numeric slider range against [min_bound, max_bound]."""
+    default = [int(min_bound), int(max_bound)]
+    if not isinstance(raw_range, (list, tuple)) or len(raw_range) != 2:
+        return default
+    try:
+        raw_low, raw_high = raw_range[0], raw_range[1]
+        if isinstance(raw_low, bool) or isinstance(raw_high, bool):
+            return default
+        low = round(float(raw_low))
+        high = round(float(raw_high))
+    except (TypeError, ValueError):
+        return default
+    low = max(int(min_bound), min(int(max_bound), low))
+    high = max(int(min_bound), min(int(max_bound), high))
+    if low > high:
+        low, high = high, low
+    return [low, high]
+
+
+def normalize_bool_flag(raw_value, default: bool = True) -> bool:
+    """Safely normalize a boolean checkbox value."""
+    if isinstance(raw_value, bool):
+        return raw_value
+    return default
 
 
 def validate_metric(selected_metric, default: str = DEFAULT_METRIC) -> str:
@@ -589,6 +819,23 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
             return fallback
         return f"{_format_score(val)} / 100"
 
+    def _fmt_external_link(url, label_text, fallback="N/A", aria_label=None):
+        if not _is_safe_http_url(url):
+            return fallback
+        href = str(url).strip()
+        extra_props = {"aria-label": aria_label} if aria_label else {}
+        return html.A(
+            [
+                label_text,
+                decorative_icon("bi bi-box-arrow-up-right ms-1"),
+            ],
+            href=href,
+            target="_blank",
+            rel="noopener noreferrer",
+            className="text-break",
+            **extra_props,
+        )
+
     field_specs = [
         ("Status", lambda r: _status_badge(r.get("Status"))),
         ("Demographic", lambda r: _fmt_text(r.get("Demographic"))),
@@ -604,6 +851,34 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
         (
             "Effectiveness Score",
             lambda r: _fmt_score(r.get("Effectiveness_Score"), fallback="Not yet evaluated"),
+        ),
+        (
+            "Evaluation Summary",
+            lambda r: _fmt_text(r.get("Eval_Summary"), fallback="Not yet evaluated"),
+        ),
+        (
+            "Evaluation Report",
+            lambda r: _fmt_external_link(
+                r.get("Eval_Link"),
+                "View Evaluation Report",
+                fallback="Not yet evaluated",
+                aria_label=f"View evaluation report for {r.get('Jurisdiction', 'pilot')}",
+            ),
+        ),
+        (
+            "Primary Source",
+            lambda r: _fmt_external_link(
+                r.get("Source_URL"),
+                str(r.get("Source_URL")).strip()
+                if _is_populated(r.get("Source_URL"))
+                else "Source",
+                fallback="N/A",
+                aria_label=f"Open primary source for {r.get('Jurisdiction', 'pilot')}",
+            ),
+        ),
+        (
+            "Last Verified Date",
+            lambda r: _fmt_text(r.get("Last_Verified_Date"), fallback="Unknown"),
         ),
     ]
 
@@ -648,6 +923,111 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
         size="sm",
         className="mb-0 small",
     )
+
+
+def _get_pinned_dataframe(pinned_pilots: list[str] | None) -> pd.DataFrame:
+    """Return a DataFrame of sanitized pinned pilots preserving pin order."""
+    pinned = sanitize_pinned_pilots(pinned_pilots)
+    if not pinned:
+        return df.iloc[0:0].copy()
+    matched = []
+    for name in pinned:
+        rows = df[df["Jurisdiction"] == name]
+        if not rows.empty:
+            matched.append(rows.iloc[0])
+    if not matched:
+        return df.iloc[0:0].copy()
+    return pd.DataFrame(matched)
+
+
+def build_cited_comparison_markdown(pinned_pilots: list[str] | None) -> str:
+    """Build a cited Markdown policy comparison brief for 2 to 4 pinned pilots."""
+    pinned_df = _get_pinned_dataframe(pinned_pilots)
+    if pinned_df.empty:
+        return ""
+
+    def _cell(val, fallback="N/A"):
+        if not _is_populated(val):
+            return fallback
+        return str(val).strip().replace("|", "\\|").replace("\n", " ")
+
+    lines = [
+        "# Guaranteed Basic Income (GBI) Cited Pilot Comparison Brief",
+        "",
+        f"Pinned Pilots: {len(pinned_df)} · Latest Dataset Verification: {freshness_summary['latest_date']}",
+        "",
+        "## Side-by-Side Summary",
+        "",
+        "| Jurisdiction | Status | Demographic | Cohort Size | Monthly Disbursement | Timeline | Funding Category | Opportunity Score | Effectiveness Score | Last Verified Date |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for _, row in pinned_df.iterrows():
+        cohort_str = (
+            f"{round(float(row['Cohort_Size'])):,}" if _is_populated(row["Cohort_Size"]) else "N/A"
+        )
+        opp_str = (
+            f"{_format_score(row['Opportunity_Score'])}/100"
+            if _is_populated(row["Opportunity_Score"])
+            else "N/A"
+        )
+        eff_str = (
+            f"{_format_score(row['Effectiveness_Score'])}/100"
+            if _is_populated(row["Effectiveness_Score"])
+            else "Not yet evaluated"
+        )
+        lines.append(
+            f"| {_cell(row['Jurisdiction'])} | {_cell(row['Status'])} | {_cell(row['Demographic'])} "
+            f"| {cohort_str} | {_cell(row['Disbursement_Monthly'])} | {_cell(row['Timeline'])} "
+            f"| {_cell(row['Funding_Category'])} | {opp_str} | {eff_str} "
+            f"| {_cell(row['Last_Verified_Date'], fallback='Unknown')} |"
+        )
+
+    lines.extend(["", "## Evaluation Findings & Verified Sources", ""])
+    for _, row in pinned_df.iterrows():
+        jurisdiction = _cell(row["Jurisdiction"])
+        eval_summary = _cell(row.get("Eval_Summary"), fallback="Not yet evaluated")
+        eval_link = (
+            str(row.get("Eval_Link")).strip()
+            if _is_safe_http_url(row.get("Eval_Link"))
+            else "Not yet evaluated"
+        )
+        source_url = (
+            str(row.get("Source_URL")).strip()
+            if _is_safe_http_url(row.get("Source_URL"))
+            else "N/A"
+        )
+        verified_date = _cell(row.get("Last_Verified_Date"), fallback="Unknown")
+        lines.extend(
+            [
+                f"### {jurisdiction}",
+                f"- **Eval_Summary**: {eval_summary}",
+                f"- **Eval_Link**: {eval_link}",
+                f"- **Source_URL**: {source_url}",
+                f"- **Last_Verified_Date**: {verified_date}",
+                "",
+            ]
+        )
+
+    return "\n".join(lines).strip() + "\n"
+
+
+def _dataframe_to_csv_string(frame: pd.DataFrame, columns: Sequence[str]) -> str:
+    """Serialize a DataFrame slice to a UTF-8 CSV string in memory without file writes."""
+    export_cols = [c for c in columns if c in frame.columns]
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(export_cols)
+    for _, row in frame[export_cols].iterrows():
+        writer.writerow(["" if pd.isna(row[c]) else row[c] for c in export_cols])
+    return buffer.getvalue()
+
+
+def build_cited_comparison_csv(pinned_pilots: list[str] | None) -> str:
+    """Build a UTF-8 cited CSV containing all 27 canonical dataset columns for pinned pilots."""
+    pinned_df = _get_pinned_dataframe(pinned_pilots)
+    if pinned_df.empty:
+        return ""
+    return _dataframe_to_csv_string(pinned_df, FULL_EXPORT_COLUMNS)
 
 
 POLICY_GLOSSARY = [
@@ -740,7 +1120,16 @@ def _format_score(value):
     return str(int(num)) if num.is_integer() else f"{num:.1f}"
 
 
-def filter_dataframe(selected_statuses, selected_demos, selected_funding, donut_funding=None):
+def filter_dataframe(
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+):
     statuses = normalize_filter_values(selected_statuses, ALLOWED_STATUSES)
     demos = _resolve_multi_filter(selected_demos, ALL_DEMOS, ALLOWED_DEMOS)
 
@@ -757,10 +1146,34 @@ def filter_dataframe(selected_statuses, selected_demos, selected_funding, donut_
     else:
         funding = _resolve_multi_filter(selected_funding, ALL_FUNDING, ALLOWED_FUNDING)
 
+    pay_low, pay_high = normalize_numeric_range(payment_range, PAYMENT_RANGE_MIN, PAYMENT_RANGE_MAX)
+    include_blank_payment = normalize_bool_flag(include_unspecified, default=True)
+    cohort_low, cohort_high = normalize_numeric_range(
+        cohort_range, COHORT_RANGE_MIN, COHORT_RANGE_MAX
+    )
+    year_low, year_high = normalize_numeric_range(
+        launch_year_range, LAUNCH_YEAR_MIN, LAUNCH_YEAR_MAX
+    )
+
+    has_payment = df["Monthly_Amount_Min"].notna() & df["Monthly_Amount_Max"].notna()
+    payment_match = (
+        has_payment & (df["Monthly_Amount_Max"] >= pay_low) & (df["Monthly_Amount_Min"] <= pay_high)
+    )
+    if include_blank_payment:
+        payment_mask = payment_match | (~has_payment)
+    else:
+        payment_mask = payment_match
+
+    cohort_mask = df["Cohort_Size"].between(cohort_low, cohort_high, inclusive="both")
+    year_mask = df["Launch_Year"].between(year_low, year_high, inclusive="both")
+
     return df[
         (df["Status"].isin(statuses))
         & (df["Demographic"].isin(demos))
         & (df["Funding_Category"].isin(funding))
+        & payment_mask
+        & cohort_mask
+        & year_mask
     ].copy()
 
 
@@ -978,7 +1391,14 @@ def build_kpi_cards(filtered_df):
 
 
 def get_active_filter_parts(
-    selected_statuses, selected_demos, selected_funding, donut_funding=None
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     """Return a list of (label, summary_text) pairs for active sidebar filters."""
     parts = []
@@ -1003,14 +1423,48 @@ def get_active_filter_parts(
         if funding and set(funding) != set(ALL_FUNDING):
             parts.append(("Funding", ", ".join(funding)))
 
+    pay_low, pay_high = normalize_numeric_range(payment_range, PAYMENT_RANGE_MIN, PAYMENT_RANGE_MAX)
+    include_blank_payment = normalize_bool_flag(include_unspecified, default=True)
+    if [pay_low, pay_high] != DEFAULT_PAYMENT_RANGE:
+        parts.append(("Payment", f"${pay_low:,}-${pay_high:,}"))
+    if not include_blank_payment:
+        parts.append(("Unspecified Amounts", "Excluded"))
+
+    cohort_low, cohort_high = normalize_numeric_range(
+        cohort_range, COHORT_RANGE_MIN, COHORT_RANGE_MAX
+    )
+    if [cohort_low, cohort_high] != DEFAULT_COHORT_RANGE:
+        parts.append(("Cohort", f"{cohort_low:,}-{cohort_high:,}"))
+
+    year_low, year_high = normalize_numeric_range(
+        launch_year_range, LAUNCH_YEAR_MIN, LAUNCH_YEAR_MAX
+    )
+    if [year_low, year_high] != DEFAULT_LAUNCH_YEAR_RANGE:
+        parts.append(("Launch Year", f"{year_low}-{year_high}"))
+
     return parts
 
 
 def build_active_filter_badge(
-    selected_statuses, selected_demos, selected_funding, donut_funding, matching_count
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding,
+    matching_count,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     parts = get_active_filter_parts(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     active_filters = len(parts)
 
@@ -1029,11 +1483,26 @@ def build_active_filter_badge(
 
 
 def build_tab2_filter_summary(
-    selected_statuses, selected_demos, selected_funding, donut_funding, matching_count
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding,
+    matching_count,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     """Render read-only active filter summary content for Tab 2."""
     parts = get_active_filter_parts(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     if not parts:
         return (
@@ -1063,6 +1532,203 @@ def build_tab2_filter_summary(
         ],
         "light",
     )
+
+
+def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
+    """Build an interactive WCAG 2.2 AA horizontal timeline chart for filtered pilots."""
+    if filtered_df is None or filtered_df.empty:
+        return build_empty_figure("Pilot Timelines (2018\u20132027)")
+
+    ordered_df = filtered_df.copy()
+    ordered_df["_sort_start"] = pd.to_datetime(ordered_df["Timeline_Start"], errors="coerce")
+    ordered_df = ordered_df.sort_values(
+        by=["_sort_start", "Jurisdiction"], ascending=[False, True], na_position="last"
+    )
+
+    fig = go.Figure()
+    status_order = ["Active Pilot", "Completed", "Banned / Blocked", "Target Opportunity"]
+    seen_statuses = list(
+        dict.fromkeys(
+            [s for s in status_order if s in ordered_df["Status"].values]
+            + ordered_df["Status"].dropna().unique().tolist()
+        )
+    )
+
+    legend_shown: set[str] = set()
+    for status in seen_statuses:
+        status_rows = ordered_df[ordered_df["Status"] == status]
+        color = STATUS_COLOR_MAP.get(status, ACCESSIBLE_CHART_PALETTE[0])
+
+        bar_rows = status_rows[
+            (~status_rows["Timeline_Is_Milestone"])
+            & status_rows["Timeline_Start"].notna()
+            & status_rows["Timeline_End"].notna()
+        ]
+        if not bar_rows.empty:
+            starts = [pd.Timestamp(d) for d in bar_rows["Timeline_Start"]]
+            ends = [pd.Timestamp(d) for d in bar_rows["Timeline_End"]]
+            durations_ms = [
+                max(int((e - s).total_seconds() * 1000), 90 * 86400 * 1000)
+                for s, e in zip(starts, ends, strict=True)
+            ]
+            custom_data = [
+                [
+                    str(r["Jurisdiction"]),
+                    str(r["Status"]),
+                    str(r["Disbursement_Monthly"])
+                    if _is_populated(r["Disbursement_Monthly"])
+                    else "TBD",
+                    f"{round(float(r['Cohort_Size'])):,}"
+                    if _is_populated(r["Cohort_Size"])
+                    else "N/A",
+                    str(r["Timeline"]),
+                    str(r["Timeline_Category"]),
+                ]
+                for _, r in bar_rows.iterrows()
+            ]
+            fig.add_trace(
+                go.Bar(
+                    name=status,
+                    legendgroup=status,
+                    showlegend=status not in legend_shown,
+                    orientation="h",
+                    y=bar_rows["Jurisdiction"].tolist(),
+                    x=durations_ms,
+                    base=[s.isoformat() for s in starts],
+                    marker={
+                        "color": color,
+                        "line": {"color": "#1f2937", "width": 0.75},
+                    },
+                    customdata=custom_data,
+                    hovertemplate=(
+                        "<b>%{customdata[0]}</b><br>"
+                        "Status: %{customdata[1]} (%{customdata[5]})<br>"
+                        "Monthly Payment: %{customdata[2]}<br>"
+                        "Cohort Size: %{customdata[3]}<br>"
+                        "Timeline: %{customdata[4]}<extra></extra>"
+                    ),
+                )
+            )
+            legend_shown.add(status)
+
+        milestone_rows = status_rows[
+            status_rows["Timeline_Is_Milestone"] & status_rows["Timeline_Start"].notna()
+        ]
+        if not milestone_rows.empty:
+            milestone_dates = []
+            for _, r in milestone_rows.iterrows():
+                s = pd.Timestamp(r["Timeline_Start"])
+                e = pd.Timestamp(r["Timeline_End"]) if pd.notna(r["Timeline_End"]) else s
+                mid = s + (e - s) / 2
+                milestone_dates.append(mid.isoformat())
+
+            custom_data = [
+                [
+                    str(r["Jurisdiction"]),
+                    str(r["Status"]),
+                    str(r["Disbursement_Monthly"])
+                    if _is_populated(r["Disbursement_Monthly"])
+                    else "TBD",
+                    f"{round(float(r['Cohort_Size'])):,}"
+                    if _is_populated(r["Cohort_Size"])
+                    else "N/A",
+                    str(r["Timeline"]),
+                    str(r["Timeline_Category"]),
+                ]
+                for _, r in milestone_rows.iterrows()
+            ]
+            symbol = STATUS_SYMBOL_MAP.get(status, "diamond")
+            fig.add_trace(
+                go.Scatter(
+                    name=status,
+                    legendgroup=status,
+                    showlegend=status not in legend_shown,
+                    mode="markers",
+                    x=milestone_dates,
+                    y=milestone_rows["Jurisdiction"].tolist(),
+                    marker={
+                        "color": color,
+                        "symbol": symbol,
+                        "size": 13,
+                        "line": {"color": "#1f2937", "width": 1.5},
+                    },
+                    customdata=custom_data,
+                    hovertemplate=(
+                        "<b>%{customdata[0]}</b><br>"
+                        "Status: %{customdata[1]} (%{customdata[5]} milestone)<br>"
+                        "Monthly Payment: %{customdata[2]}<br>"
+                        "Cohort Size: %{customdata[3]}<br>"
+                        "Timeline: %{customdata[4]}<extra></extra>"
+                    ),
+                )
+            )
+            legend_shown.add(status)
+
+    chart_height = max(420, len(ordered_df) * 28 + 130)
+    fig.update_layout(
+        title={
+            "text": "Pilot Timelines (2018\u20132027) — Click any pilot bar or marker for details",
+            "font": {"size": 14, "color": "#2c3e50"},
+        },
+        barmode="overlay",
+        autosize=True,
+        height=chart_height,
+        margin={"r": 20, "t": 44, "l": 20, "b": 48},
+        xaxis={
+            "type": "date",
+            "range": ["2018-01-01", "2027-12-31"],
+            "dtick": "M12",
+            "tickformat": "%Y",
+            "gridcolor": "#dee2e6",
+            "automargin": True,
+            "title": "Timeline Year",
+        },
+        yaxis={
+            "categoryorder": "array",
+            "categoryarray": ordered_df["Jurisdiction"].tolist(),
+            "autorange": "reversed",
+            "automargin": True,
+            "tickfont": {"size": 11},
+        },
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.08,
+            "xanchor": "center",
+            "x": 0.5,
+            "font": {"size": 11},
+        },
+    )
+    return fig
+
+
+def build_timeline_a11y_summary(filtered_df: pd.DataFrame):
+    """Build accessible summary text and companion table for the Pilot Timelines view."""
+    count = len(filtered_df)
+    if count == 0:
+        summary = render_summary_text("No pilot timelines match the current filters.")
+    else:
+        counts = filtered_df["Timeline_Category"].value_counts().to_dict()
+        breakdown = ", ".join(f"{cnt} {cat}" for cat, cnt in counts.items())
+        summary = render_summary_text(
+            f"Pilot timelines chart showing {count} guaranteed income programs across 2018\u20132027 ({breakdown})."
+        )
+    table = render_accessible_table(
+        filtered_df,
+        caption="Pilot Timelines Data",
+        columns=[
+            ("Jurisdiction", "Jurisdiction"),
+            ("Status", "Status"),
+            ("Timeline", "Timeline"),
+            ("Timeline_Category", "Timeline Category"),
+            ("Disbursement_Monthly", "Monthly Payment"),
+            ("Cohort_Size", "Cohort Size"),
+        ],
+        max_rows=max(count, 50),
+    )
+    return summary, table
 
 
 def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None) -> html.Div:
@@ -1488,11 +2154,18 @@ app.layout = dbc.Container(
                 "demos": ALL_DEMOS,
                 "funding": ALL_FUNDING,
                 "donut_funding": None,
+                "payment_range": DEFAULT_PAYMENT_RANGE,
+                "include_unspecified": True,
+                "cohort_range": DEFAULT_COHORT_RANGE,
+                "launch_year_range": DEFAULT_LAUNCH_YEAR_RANGE,
             },
         ),
         dcc.Store(id="pinned-pilots-store", data=[]),
         dcc.Store(id="active-jurisdiction-store", data=None),
         dcc.Store(id="pin-limit-message-store", data=None),
+        dcc.Download(id="download-comparison-md"),
+        dcc.Download(id="download-comparison-csv"),
+        dcc.Download(id="download-directory-full-csv"),
         # GLOBAL HEADER
         html.Header(
             dbc.Row(
@@ -1703,38 +2376,113 @@ app.layout = dbc.Container(
                                                                 multi=True,
                                                                 className="mb-3",
                                                             ),
+                                                            html.Hr(className="my-2"),
+                                                            html.Div(
+                                                                [
+                                                                    html.Label(
+                                                                        "5. Monthly Payment ($350 - $1,000):",
+                                                                        id="monthly-payment-filter-label",
+                                                                        className="fw-bold mb-1 text-dark small d-block",
+                                                                    ),
+                                                                    html.Div(
+                                                                        "$350 \u2013 $1,000",
+                                                                        id="monthly-payment-range-label",
+                                                                        className="small fw-semibold text-primary mb-2",
+                                                                    ),
+                                                                    dcc.RangeSlider(
+                                                                        id="monthly-payment-filter",
+                                                                        min=PAYMENT_RANGE_MIN,
+                                                                        max=PAYMENT_RANGE_MAX,
+                                                                        step=25,
+                                                                        value=DEFAULT_PAYMENT_RANGE,
+                                                                        allowCross=False,
+                                                                        marks={
+                                                                            350: "$350",
+                                                                            675: "$675",
+                                                                            1000: "$1,000",
+                                                                        },
+                                                                        tooltip={
+                                                                            "placement": "bottom",
+                                                                            "always_visible": False,
+                                                                        },
+                                                                    ),
+                                                                    dbc.Checkbox(
+                                                                        id="include-unspecified-amounts",
+                                                                        label="Include unspecified amounts",
+                                                                        value=True,
+                                                                        className="small text-dark mt-2 mb-0",
+                                                                    ),
+                                                                ],
+                                                                className="mb-3",
+                                                            ),
+                                                            html.Div(
+                                                                [
+                                                                    html.Label(
+                                                                        "6. Cohort Size (25 - 5,000):",
+                                                                        id="cohort-size-filter-label",
+                                                                        className="fw-bold mb-1 text-dark small d-block",
+                                                                    ),
+                                                                    html.Div(
+                                                                        "25 \u2013 5,000",
+                                                                        id="cohort-size-range-label",
+                                                                        className="small fw-semibold text-primary mb-2",
+                                                                    ),
+                                                                    dcc.RangeSlider(
+                                                                        id="cohort-size-filter",
+                                                                        min=COHORT_RANGE_MIN,
+                                                                        max=COHORT_RANGE_MAX,
+                                                                        step=25,
+                                                                        value=DEFAULT_COHORT_RANGE,
+                                                                        allowCross=False,
+                                                                        marks={
+                                                                            25: "25",
+                                                                            2500: "2.5k",
+                                                                            5000: "5,000",
+                                                                        },
+                                                                        tooltip={
+                                                                            "placement": "bottom",
+                                                                            "always_visible": False,
+                                                                        },
+                                                                    ),
+                                                                ],
+                                                                className="mb-3",
+                                                            ),
+                                                            html.Div(
+                                                                [
+                                                                    html.Label(
+                                                                        "7. Launch Year (2018 - 2027):",
+                                                                        id="launch-year-filter-label",
+                                                                        className="fw-bold mb-1 text-dark small d-block",
+                                                                    ),
+                                                                    html.Div(
+                                                                        "2018 \u2013 2027",
+                                                                        id="launch-year-range-label",
+                                                                        className="small fw-semibold text-primary mb-2",
+                                                                    ),
+                                                                    dcc.RangeSlider(
+                                                                        id="launch-year-filter",
+                                                                        min=LAUNCH_YEAR_MIN,
+                                                                        max=LAUNCH_YEAR_MAX,
+                                                                        step=1,
+                                                                        value=DEFAULT_LAUNCH_YEAR_RANGE,
+                                                                        allowCross=False,
+                                                                        marks={
+                                                                            2018: "2018",
+                                                                            2022: "2022",
+                                                                            2027: "2027",
+                                                                        },
+                                                                        tooltip={
+                                                                            "placement": "bottom",
+                                                                            "always_visible": False,
+                                                                        },
+                                                                    ),
+                                                                ],
+                                                                className="mb-3",
+                                                            ),
                                                             dbc.Button(
                                                                 "Reset All Filters",
                                                                 id="reset-chart-btn",
                                                                 color="outline-primary",
-                                                                size="sm",
-                                                                className="w-100 mb-3",
-                                                            ),
-                                                            html.Hr(className="my-2"),
-                                                            dbc.Button(
-                                                                "Reset All Filters",
-                                                                id="reset-chart-btn",
-                                                                color="outline-primary",
-                                                                size="sm",
-                                                                className="w-100 mb-3",
-                                                            ),
-                                                            html.Hr(className="my-2"),
-                                                            html.Label(
-                                                                "5. Inspect Program (Keyboard):",
-                                                                id="program-selector-label",
-                                                                htmlFor="program-selector",
-                                                                className="fw-bold mb-2 text-dark small",
-                                                            ),
-                                                            dcc.Dropdown(
-                                                                id="program-selector",
-                                                                options=ALL_JURISDICTION_OPTIONS,
-                                                                placeholder="Select a jurisdiction...",
-                                                                className="mb-2",
-                                                            ),
-                                                            dbc.Button(
-                                                                "Open Program Details",
-                                                                id="open-details-btn",
-                                                                color="secondary",
                                                                 size="sm",
                                                                 className="w-100 mb-3",
                                                             ),
@@ -1839,6 +2587,19 @@ app.layout = dbc.Container(
                                                                             className="me-2",
                                                                         ),
                                                                         dbc.Button(
+                                                                            [
+                                                                                decorative_icon(
+                                                                                    "bi bi-file-earmark-text me-1"
+                                                                                ),
+                                                                                "Export Cited Brief (MD)",
+                                                                            ],
+                                                                            id="tray-export-brief-btn",
+                                                                            color="outline-primary",
+                                                                            size="sm",
+                                                                            disabled=True,
+                                                                            className="me-2",
+                                                                        ),
+                                                                        dbc.Button(
                                                                             "Clear",
                                                                             id="clear-pins-btn",
                                                                             color="outline-secondary",
@@ -1859,31 +2620,95 @@ app.layout = dbc.Container(
                                             id="comparison-tray-bar",
                                             className="shadow-sm border-0 rounded mb-3",
                                         ),
-                                        # Map
+                                        # Primary Visualization Card (Geographic Map / Pilot Timelines)
                                         dbc.Card(
                                             [
+                                                dbc.CardHeader(
+                                                    html.Div(
+                                                        [
+                                                            html.Div(
+                                                                dbc.RadioItems(
+                                                                    id="primary-view-toggle",
+                                                                    options=[
+                                                                        {
+                                                                            "label": "Geographic Map",
+                                                                            "value": "map",
+                                                                        },
+                                                                        {
+                                                                            "label": "Pilot Timelines",
+                                                                            "value": "timeline",
+                                                                        },
+                                                                    ],
+                                                                    value="map",
+                                                                    className="btn-group",
+                                                                    inputClassName="btn-check",
+                                                                    labelClassName="btn btn-sm btn-outline-primary",
+                                                                    labelCheckedClassName="active",
+                                                                ),
+                                                                role="group",
+                                                                **{
+                                                                    "aria-label": "Primary visualization view"
+                                                                },
+                                                            ),
+                                                            html.Span(
+                                                                "Click any pilot marker or timeline bar to inspect full provenance & evaluation details.",
+                                                                className="small text-muted",
+                                                            ),
+                                                        ],
+                                                        className="d-flex flex-wrap justify-content-between align-items-center gap-2",
+                                                    ),
+                                                    className="bg-white border-bottom py-2 px-3",
+                                                ),
                                                 dbc.CardBody(
                                                     [
-                                                        accessible_graph_region(
-                                                            dcc.Loading(
-                                                                id="loading-gbi-map",
-                                                                type="circle",
-                                                                color="#0f6b58",
-                                                                children=dcc.Graph(
-                                                                    id="gbi-map",
-                                                                    style={
-                                                                        "height": "48vh",
-                                                                        "minHeight": "360px",
-                                                                    },
-                                                                ),
-                                                            ),
-                                                            region_label="Geographic Program Distribution Map",
-                                                            summary_id="map-summary",
-                                                            table_id="map-table",
-                                                        )
+                                                        html.Div(
+                                                            id="map-view-container",
+                                                            style={"display": "block"},
+                                                            children=[
+                                                                accessible_graph_region(
+                                                                    dcc.Loading(
+                                                                        id="loading-gbi-map",
+                                                                        type="circle",
+                                                                        color="#0f6b58",
+                                                                        children=dcc.Graph(
+                                                                            id="gbi-map",
+                                                                            style={
+                                                                                "height": "48vh",
+                                                                                "minHeight": "360px",
+                                                                            },
+                                                                        ),
+                                                                    ),
+                                                                    region_label="Geographic Program Distribution Map",
+                                                                    summary_id="map-summary",
+                                                                    table_id="map-table",
+                                                                )
+                                                            ],
+                                                        ),
+                                                        html.Div(
+                                                            id="timeline-view-container",
+                                                            style={"display": "none"},
+                                                            children=[
+                                                                accessible_graph_region(
+                                                                    dcc.Loading(
+                                                                        id="loading-pilot-timeline",
+                                                                        type="circle",
+                                                                        color="#0f6b58",
+                                                                        children=dcc.Graph(
+                                                                            id="pilot-timeline-chart",
+                                                                            style={
+                                                                                "minHeight": "420px",
+                                                                            },
+                                                                        ),
+                                                                    ),
+                                                                    region_label="Pilot Timelines Chart",
+                                                                    summary_id="timeline-summary",
+                                                                    table_id="timeline-table",
+                                                                )
+                                                            ],
+                                                        ),
                                                     ],
                                                     className="p-2",
-                                                )
+                                                ),
                                             ],
                                             className="shadow-sm border-0 rounded overflow-hidden mb-4",
                                         ),
@@ -2306,6 +3131,18 @@ app.layout = dbc.Container(
                                                                     color="outline-secondary",
                                                                     size="sm",
                                                                 ),
+                                                                dbc.Button(
+                                                                    [
+                                                                        decorative_icon(
+                                                                            "bi bi-download me-1"
+                                                                        ),
+                                                                        "Download Full Cited CSV (27 columns)",
+                                                                    ],
+                                                                    id="download-full-csv-btn",
+                                                                    color="primary",
+                                                                    size="sm",
+                                                                    className="ms-md-auto",
+                                                                ),
                                                             ],
                                                             className="d-flex flex-wrap align-items-center gap-2 mb-3",
                                                         ),
@@ -2459,6 +3296,26 @@ app.layout = dbc.Container(
                             className="me-auto",
                         ),
                         dbc.Button(
+                            [
+                                decorative_icon("bi bi-file-earmark-text me-1"),
+                                "Export Cited Brief (MD)",
+                            ],
+                            id="export-comparison-md-btn",
+                            color="outline-primary",
+                            size="sm",
+                            className="me-1",
+                        ),
+                        dbc.Button(
+                            [
+                                decorative_icon("bi bi-filetype-csv me-1"),
+                                "Export Cited CSV",
+                            ],
+                            id="export-comparison-csv-btn",
+                            color="outline-primary",
+                            size="sm",
+                            className="me-1",
+                        ),
+                        dbc.Button(
                             "Close",
                             id="close-compare-modal-btn",
                             color="secondary",
@@ -2539,6 +3396,58 @@ def reset_all_filters(reset_clicks, tab2_reset_clicks=None, directory_reset_clic
 
 
 @app.callback(
+    [
+        Output("monthly-payment-filter", "value"),
+        Output("include-unspecified-amounts", "value"),
+        Output("cohort-size-filter", "value"),
+        Output("launch-year-filter", "value"),
+    ],
+    [
+        Input("reset-chart-btn", "n_clicks"),
+        Input("tab2-reset-filters-btn", "n_clicks"),
+        Input("directory-reset-btn", "n_clicks"),
+    ],
+    prevent_initial_call=True,
+)
+def reset_range_filters(reset_clicks, tab2_reset_clicks=None, directory_reset_clicks=None):
+    if not reset_clicks and not tab2_reset_clicks and not directory_reset_clicks:
+        return (dash.no_update,) * 4
+    return (
+        DEFAULT_PAYMENT_RANGE,
+        True,
+        DEFAULT_COHORT_RANGE,
+        DEFAULT_LAUNCH_YEAR_RANGE,
+    )
+
+
+@app.callback(
+    [
+        Output("monthly-payment-range-label", "children"),
+        Output("cohort-size-range-label", "children"),
+        Output("launch-year-range-label", "children"),
+    ],
+    [
+        Input("monthly-payment-filter", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
+    ],
+)
+def update_range_filter_labels(payment_range, cohort_range, launch_year_range):
+    pay_low, pay_high = normalize_numeric_range(payment_range, PAYMENT_RANGE_MIN, PAYMENT_RANGE_MAX)
+    cohort_low, cohort_high = normalize_numeric_range(
+        cohort_range, COHORT_RANGE_MIN, COHORT_RANGE_MAX
+    )
+    year_low, year_high = normalize_numeric_range(
+        launch_year_range, LAUNCH_YEAR_MIN, LAUNCH_YEAR_MAX
+    )
+    return (
+        f"${pay_low:,} \u2013 ${pay_high:,}",
+        f"{cohort_low:,} \u2013 {cohort_high:,}",
+        f"{year_low} \u2013 {year_high}",
+    )
+
+
+@app.callback(
     Output("funding-filter", "value", allow_duplicate=True),
     [Input("funding-donut", "clickData")],
     [State("funding-filter", "value")],
@@ -2591,9 +3500,22 @@ def sync_donut_selection(donut_click, selected_funding, reset_clicks, directory_
         Input("demo-filter", "value"),
         Input("funding-filter", "value"),
         Input("donut-funding-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
     ],
 )
-def sync_shared_filter_state(selected_statuses, selected_demos, selected_funding, donut_funding):
+def sync_shared_filter_state(
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+):
     valid_donut = (
         donut_funding
         if isinstance(donut_funding, str) and donut_funding in ALLOWED_FUNDING
@@ -2604,6 +3526,14 @@ def sync_shared_filter_state(selected_statuses, selected_demos, selected_funding
         "demos": normalize_filter_values(selected_demos, ALLOWED_DEMOS),
         "funding": normalize_filter_values(selected_funding, ALLOWED_FUNDING),
         "donut_funding": valid_donut,
+        "payment_range": normalize_numeric_range(
+            payment_range, PAYMENT_RANGE_MIN, PAYMENT_RANGE_MAX
+        ),
+        "include_unspecified": normalize_bool_flag(include_unspecified, default=True),
+        "cohort_range": normalize_numeric_range(cohort_range, COHORT_RANGE_MIN, COHORT_RANGE_MAX),
+        "launch_year_range": normalize_numeric_range(
+            launch_year_range, LAUNCH_YEAR_MIN, LAUNCH_YEAR_MAX
+        ),
     }
 
 
@@ -2620,20 +3550,54 @@ def sync_shared_filter_state(selected_statuses, selected_demos, selected_funding
         Input("demo-filter", "value"),
         Input("funding-filter", "value"),
         Input("donut-funding-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
     ],
 )
 def update_kpi_and_badges_callback(
-    selected_statuses, selected_demos, selected_funding, donut_funding=None
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     kpi_children = build_kpi_cards(filtered_df)
     badge_text, badge_color = build_active_filter_badge(
-        selected_statuses, selected_demos, selected_funding, donut_funding, len(filtered_df)
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        len(filtered_df),
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     tab2_summary, tab2_color = build_tab2_filter_summary(
-        selected_statuses, selected_demos, selected_funding, donut_funding, len(filtered_df)
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        len(filtered_df),
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     return (
         kpi_children,
@@ -2644,13 +3608,37 @@ def update_kpi_and_badges_callback(
     )
 
 
-def update_kpi_and_badge(selected_statuses, selected_demos, selected_funding, donut_funding=None):
+def update_kpi_and_badge(
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+):
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     kpi_children = build_kpi_cards(filtered_df)
     badge_text, badge_color = build_active_filter_badge(
-        selected_statuses, selected_demos, selected_funding, donut_funding, len(filtered_df)
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        len(filtered_df),
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     return kpi_children, badge_text, badge_color
 
@@ -2739,13 +3727,32 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
         Input("demo-filter", "value"),
         Input("funding-filter", "value"),
         Input("donut-funding-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
     ],
 )
 def update_vendor_a11y_summary(
-    active_tab, selected_statuses, selected_demos, selected_funding, donut_funding=None
+    active_tab,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
 
     valid_intake = filtered_df[
@@ -2806,10 +3813,25 @@ def update_vendor_a11y_summary(
 
 
 def render_vendor_charts(
-    active_tab, selected_statuses, selected_demos, selected_funding, donut_funding=None
+    active_tab,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     fig_intake = build_partner_bar_chart(
         filtered_df,
@@ -2840,16 +3862,44 @@ def render_vendor_charts(
         Input("status-filter", "value"),
         Input("demo-filter", "value"),
         Input("funding-filter", "value"),
+        Input("donut-funding-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
     ],
 )
 def _render_vendor_charts_callback(
-    active_tab, selected_statuses, selected_demos, selected_funding, donut_funding=None
+    active_tab,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     fig_intake, fig_disbursement = render_vendor_charts(
-        active_tab, selected_statuses, selected_demos, selected_funding, donut_funding
+        active_tab,
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     valid_intake = filtered_df[
         filtered_df["Intake_Partner"].notna()
@@ -2872,9 +3922,25 @@ def _render_vendor_charts_callback(
     return fig_intake, fig_disbursement, status_msg, alert_msg
 
 
-def update_directory_table(selected_statuses, selected_demos, selected_funding, donut_funding=None):
+def update_directory_table(
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+):
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     return build_table_records(filtered_df), 0
 
@@ -2894,9 +3960,30 @@ def sync_directory_from_filter_store(filter_state):
     demos = state.get("demos", ALL_DEMOS)
     funding = state.get("funding", ALL_FUNDING)
     donut_funding = state.get("donut_funding")
-    records, page = update_directory_table(statuses, demos, funding, donut_funding)
+    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
+    include_unspecified = state.get("include_unspecified", True)
+    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
+    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
+    records, page = update_directory_table(
+        statuses,
+        demos,
+        funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+    )
     badge_text, badge_color = build_active_filter_badge(
-        statuses, demos, funding, donut_funding, len(records)
+        statuses,
+        demos,
+        funding,
+        donut_funding,
+        len(records),
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     return records, page, badge_text, badge_color
 
@@ -2992,14 +4079,33 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
         Input("demo-filter", "value"),
         Input("funding-filter", "value"),
         Input("donut-funding-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
     ],
 )
 def update_dashboard_a11y_summaries(
-    selected_metric, selected_statuses, selected_demos, selected_funding, donut_funding=None
+    selected_metric,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     safe_metric = validate_metric(selected_metric)
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     (
         map_summary,
@@ -3021,6 +4127,61 @@ def update_dashboard_a11y_summaries(
 
 @app.callback(
     [
+        Output("map-view-container", "style"),
+        Output("timeline-view-container", "style"),
+    ],
+    [Input("primary-view-toggle", "value")],
+)
+def toggle_primary_view(selected_view):
+    if selected_view == "timeline":
+        return {"display": "none"}, {"display": "block"}
+    return {"display": "block"}, {"display": "none"}
+
+
+@app.callback(
+    [
+        Output("pilot-timeline-chart", "figure"),
+        Output("timeline-summary", "children"),
+        Output("timeline-table", "children"),
+    ],
+    [
+        Input("status-filter", "value"),
+        Input("demo-filter", "value"),
+        Input("funding-filter", "value"),
+        Input("donut-funding-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
+    ],
+)
+def update_pilot_timeline_callback(
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+):
+    filtered_df = filter_dataframe(
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+    )
+    fig_timeline = build_pilot_timeline_figure(filtered_df)
+    summary, table = build_timeline_a11y_summary(filtered_df)
+    return fig_timeline, summary, table
+
+
+@app.callback(
+    [
         Output("gbi-map", "figure"),
         Output("funding-donut", "figure"),
         Output("risk-matrix", "figure"),
@@ -3035,6 +4196,10 @@ def update_dashboard_a11y_summaries(
         Input("funding-filter", "value"),
         Input("funding-donut", "clickData"),
         Input("reset-chart-btn", "n_clicks"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
     ],
 )
 def _update_dashboards_callback(
@@ -3044,6 +4209,10 @@ def _update_dashboards_callback(
     selected_funding,
     donut_funding=None,
     reset_clicks=0,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     safe_metric = validate_metric(selected_metric)
     fig_map, fig_donut, fig_matrix, status_msg, alert_msg = update_dashboards(
@@ -3053,9 +4222,20 @@ def _update_dashboards_callback(
         selected_funding,
         donut_funding,
         reset_clicks,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     return (
         fig_map,
@@ -3074,6 +4254,10 @@ def update_dashboards(
     selected_funding,
     donut_funding=_UNSET,
     reset_clicks=_UNSET,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     include_live_status = reset_clicks is not _UNSET
     selected_metric = validate_metric(selected_metric)
@@ -3088,7 +4272,14 @@ def update_dashboards(
         effective_donut = raw_donut
 
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, effective_donut
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        effective_donut,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     current_label = METRIC_LEGEND_LABELS[selected_metric]
 
@@ -3512,6 +4703,47 @@ def open_offcanvas_from_search(jurisdiction_search):
 
 
 @app.callback(
+    [
+        Output("offcanvas-details", "is_open", allow_duplicate=True),
+        Output("offcanvas-content", "children", allow_duplicate=True),
+    ],
+    [Input("pilot-timeline-chart", "clickData")],
+    [State("offcanvas-details", "is_open")],
+    prevent_initial_call=True,
+)
+def open_offcanvas_from_timeline(timeline_click, is_open=False):
+    loc_name = extract_click_value(timeline_click, customdata_index=0) or extract_click_value(
+        timeline_click, field="y"
+    )
+    if not loc_name:
+        return is_open, dash.no_update
+
+    matching_rows = df[df["Jurisdiction"] == loc_name]
+    if matching_rows.empty:
+        return is_open, dash.no_update
+
+    return True, build_offcanvas_content(matching_rows.iloc[0])
+
+
+@app.callback(
+    Output("active-jurisdiction-store", "data", allow_duplicate=True),
+    [Input("pilot-timeline-chart", "clickData")],
+    [State("active-jurisdiction-store", "data")],
+    prevent_initial_call=True,
+)
+def sync_active_jurisdiction_from_timeline(timeline_click, active_jurisdiction=None):
+    loc_name = extract_click_value(timeline_click, customdata_index=0) or extract_click_value(
+        timeline_click, field="y"
+    )
+    if not loc_name:
+        return active_jurisdiction
+    matching_rows = df[df["Jurisdiction"] == loc_name]
+    if matching_rows.empty:
+        return active_jurisdiction
+    return matching_rows.iloc[0]["Jurisdiction"]
+
+
+@app.callback(
     Output("active-jurisdiction-store", "data"),
     [
         Input("gbi-map", "clickData"),
@@ -3772,6 +5004,82 @@ def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
     if trigger_id == "pinned-pilots-store" and len(pinned) < 2:
         return False
     return is_open
+
+
+@app.callback(
+    [
+        Output("tray-export-brief-btn", "disabled"),
+        Output("export-comparison-md-btn", "disabled"),
+        Output("export-comparison-csv-btn", "disabled"),
+    ],
+    [Input("pinned-pilots-store", "data")],
+)
+def sync_export_buttons_disabled(pinned_pilots):
+    disabled = len(sanitize_pinned_pilots(pinned_pilots)) < 2
+    return disabled, disabled, disabled
+
+
+@app.callback(
+    Output("download-comparison-md", "data"),
+    [
+        Input("export-comparison-md-btn", "n_clicks"),
+        Input("tray-export-brief-btn", "n_clicks"),
+    ],
+    [State("pinned-pilots-store", "data")],
+    prevent_initial_call=True,
+)
+def download_comparison_markdown(modal_clicks, tray_clicks, pinned_pilots):
+    if not modal_clicks and not tray_clicks:
+        return dash.no_update
+    pinned = sanitize_pinned_pilots(pinned_pilots)
+    if len(pinned) < 2:
+        return dash.no_update
+    markdown_text = build_cited_comparison_markdown(pinned)
+    if not markdown_text:
+        return dash.no_update
+    return dcc.send_string(markdown_text, "gbi_cited_comparison_brief.md")
+
+
+@app.callback(
+    Output("download-comparison-csv", "data"),
+    [Input("export-comparison-csv-btn", "n_clicks")],
+    [State("pinned-pilots-store", "data")],
+    prevent_initial_call=True,
+)
+def download_comparison_csv(n_clicks, pinned_pilots):
+    if not n_clicks:
+        return dash.no_update
+    pinned = sanitize_pinned_pilots(pinned_pilots)
+    if len(pinned) < 2:
+        return dash.no_update
+    csv_text = build_cited_comparison_csv(pinned)
+    if not csv_text:
+        return dash.no_update
+    return dcc.send_string(csv_text, "gbi_cited_comparison.csv")
+
+
+@app.callback(
+    Output("download-directory-full-csv", "data"),
+    [Input("download-full-csv-btn", "n_clicks")],
+    [State("shared-filter-store", "data")],
+    prevent_initial_call=True,
+)
+def download_full_directory_csv(n_clicks, filter_state):
+    if not n_clicks:
+        return dash.no_update
+    state = filter_state if isinstance(filter_state, dict) else {}
+    filtered_df = filter_dataframe(
+        state.get("statuses", ALL_STATUSES),
+        state.get("demos", ALL_DEMOS),
+        state.get("funding", ALL_FUNDING),
+        state.get("donut_funding"),
+        payment_range=state.get("payment_range", DEFAULT_PAYMENT_RANGE),
+        include_unspecified=state.get("include_unspecified", True),
+        cohort_range=state.get("cohort_range", DEFAULT_COHORT_RANGE),
+        launch_year_range=state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE),
+    )
+    csv_text = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS)
+    return dcc.send_string(csv_text, "gbi_full_cited_directory_27cols.csv")
 
 
 def is_debug_enabled() -> bool:

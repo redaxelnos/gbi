@@ -141,3 +141,25 @@
   border-color: var(--bs-alert-border-color);
 }
 
+/* WCAG 2.2 AA styling for Dash RangeSlider controls in Evaluation Filters */
+.rc-slider-track {
+  background-color: #0f6b58;
+}
+
+.rc-slider-handle {
+  border-color: #0f6b58;
+  background-color: #ffffff;
+}
+
+.rc-slider-handle:hover,
+.rc-slider-handle:active,
+.rc-slider-handle:focus {
+  border-color: #0b5143;
+  box-shadow: 0 0 0 3px rgba(15, 107, 88, 0.35);
+}
+
+.rc-slider-dot-active {
+  border-color: #0f6b58;
+}
+
+
