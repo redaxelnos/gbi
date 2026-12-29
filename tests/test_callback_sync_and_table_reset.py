@@ -98,13 +98,21 @@ def test_callback_map_wiring_aligns_stores_and_states():
     assert ("funding-donut", "clickData") not in dash_inputs
 
     vendor_key = _find_callback_output_key(
-        ("vendor-bar-chart.figure", "disbursement-bar-chart.figure")
+        ("vendor-bar-chart.figure", "vendor-chart-header.children")
     )
     vendor_inputs = {
         (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[vendor_key]["inputs"]
     }
-    assert ("funding-filter", "value") in vendor_inputs
-    assert ("donut-funding-store", "data") in vendor_inputs
+    assert ("shared-filter-store", "data") in vendor_inputs
+    assert ("partner-layer-selector", "value") in vendor_inputs
+
+    shared_filter_key = _find_callback_output_key(("shared-filter-store.data",))
+    shared_filter_inputs = {
+        (inp["id"], inp["property"])
+        for inp in gbi_app.app.callback_map[shared_filter_key]["inputs"]
+    }
+    assert ("funding-filter", "value") in shared_filter_inputs
+    assert ("donut-funding-store", "data") in shared_filter_inputs
 
     reset_filters_key = _find_callback_output_key(("funding-filter.value", "status-filter.value"))
     reset_filters_inputs = {
