@@ -15,14 +15,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
 
 DEFAULT_CSV_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "gbi_master_database.csv",
 )
 
-REQUIRED_COLUMNS: Tuple[str, ...] = (
+REQUIRED_COLUMNS: tuple[str, ...] = (
     "Jurisdiction",
     "Lat",
     "Lon",
@@ -48,7 +48,7 @@ REQUIRED_COLUMNS: Tuple[str, ...] = (
     "Source_URL",
 )
 
-REQUIRED_NON_EMPTY_FIELDS: Tuple[str, ...] = (
+REQUIRED_NON_EMPTY_FIELDS: tuple[str, ...] = (
     "Jurisdiction",
     "Status",
     "Funding_Category",
@@ -71,7 +71,7 @@ DEFAULT_MAX_WORKERS = 8
 
 def parse_float(
     value: str, field: str, line_no: int, jurisdiction: str
-) -> Tuple[Optional[float], Optional[str]]:
+) -> tuple[float | None, str | None]:
     raw = (value or "").strip()
     if not raw:
         return None, f"Line {line_no} ({jurisdiction}): '{field}' is required and cannot be empty."
@@ -94,7 +94,7 @@ def validate_math_expression(
     score_field: str,
     line_no: int,
     jurisdiction: str,
-) -> Optional[str]:
+) -> str | None:
     text = (expr or "").strip()
     if "=" not in text:
         return f"Line {line_no} ({jurisdiction}): '{math_field}' must contain '=' (got {text!r})."
@@ -136,7 +136,7 @@ def validate_url(
     line_no: int,
     jurisdiction: str,
     require_non_root_path: bool = False,
-) -> Optional[str]:
+) -> str | None:
     text = (url or "").strip()
     parsed = urllib.parse.urlparse(text)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -154,7 +154,7 @@ def validate_url(
 
 def validate_iso_date(
     value: str, field: str, line_no: int, jurisdiction: str
-) -> Tuple[Optional[datetime.date], Optional[str]]:
+) -> tuple[datetime.date | None, str | None]:
     text = (value or "").strip()
     if not ISO_DATE_RE.match(text):
         return (
@@ -175,10 +175,10 @@ def validate_csv(
     csv_path: str,
     check_freshness: bool = False,
     max_stale_days: int = 180,
-    reference_date: Optional[datetime.date] = None,
-) -> Tuple[List[str], List[Dict[str, str]]]:
+    reference_date: datetime.date | None = None,
+) -> tuple[list[str], list[dict[str, str]]]:
     """Validate schema, data types, arithmetic, disbursements, URLs, and optional freshness."""
-    errors: List[str] = []
+    errors: list[str] = []
     if not os.path.exists(csv_path):
         return [f"CSV file not found: {csv_path}"], []
 
@@ -359,7 +359,7 @@ def check_url_reachability(
     retries: int = 3,
     timeout: int = 10,
     backoff_base: float = 1.0,
-) -> Tuple[str, str]:
+) -> tuple[str, str]:
     """Check a single URL with retries and backoff for transient errors.
 
     Returns (status, detail) where status is one of: 'ok', 'warn', 'error'.
@@ -407,17 +407,17 @@ def check_url_reachability(
 
 
 def check_links(
-    rows: Sequence[Dict[str, str]],
+    rows: Sequence[dict[str, str]],
     retries: int = 3,
     timeout: int = 10,
     max_workers: int = DEFAULT_MAX_WORKERS,
-) -> Tuple[List[str], List[str]]:
+) -> tuple[list[str], list[str]]:
     """Verify reachability of all Source_URL and populated Eval_Link URLs."""
     if max_workers < 1:
         raise ValueError("max_workers must be at least 1.")
 
-    unique_urls: List[str] = []
-    seen_urls: Dict[str, None] = {}
+    unique_urls: list[str] = []
+    seen_urls: dict[str, None] = {}
     for row in rows:
         for field in ("Source_URL", "Eval_Link"):
             url = (row.get(field) or "").strip()
@@ -428,7 +428,7 @@ def check_links(
     if not unique_urls:
         return [], []
 
-    cache: Dict[str, Tuple[str, str]] = {}
+    cache: dict[str, tuple[str, str]] = {}
     worker_count = min(max_workers, len(unique_urls))
     with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as executor:
         future_to_url = {
@@ -438,8 +438,8 @@ def check_links(
         for future, url in future_to_url.items():
             cache[url] = future.result()
 
-    errors: List[str] = []
-    warnings: List[str] = []
+    errors: list[str] = []
+    warnings: list[str] = []
     for idx, row in enumerate(rows, start=2):
         jurisdiction = (row.get("Jurisdiction") or "").strip() or f"<row {idx}>"
         for field in ("Source_URL", "Eval_Link"):
@@ -456,7 +456,7 @@ def check_links(
     return errors, warnings
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Validate gbi_master_database.csv schema, math, disbursements, URLs, and freshness."
     )
@@ -510,7 +510,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         max_stale_days=args.max_stale_days,
     )
 
-    warnings: List[str] = []
+    warnings: list[str] = []
     if not errors and args.check_links:
         link_errors, warnings = check_links(
             rows,
