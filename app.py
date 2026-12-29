@@ -546,13 +546,27 @@ def build_jurisdiction_options(filtered_df: pd.DataFrame) -> list[dict]:
     return [{"label": name, "value": name} for name in jurisdictions]
 
 
+def sanitize_pinned_pilots(pinned_pilots) -> list[str]:
+    """Normalize pinned-pilot Dash store data into unique, valid entries."""
+    if not isinstance(pinned_pilots, list):
+        return []
+
+    sanitized = []
+    for pilot in pinned_pilots:
+        if isinstance(pilot, str) and pilot.strip() and pilot not in sanitized:
+            sanitized.append(pilot)
+            if len(sanitized) == MAX_PINNED_PILOTS:
+                break
+    return sanitized
+
+
 def update_pinned_pilots_list(
     pinned_pilots: list[str] | None,
     action: str,
     jurisdiction: str | None = None,
 ) -> tuple[list[str], str | None]:
     """Pure state transition helper for pinning/unpinning/clearing pilots (max 4)."""
-    current = list(pinned_pilots or [])
+    current = sanitize_pinned_pilots(pinned_pilots)
     if action == "clear":
         return [], None
     if action == "remove" and jurisdiction:
@@ -572,7 +586,7 @@ def update_pinned_pilots_list(
 
 def build_comparison_tray_chips(pinned_pilots: list[str] | None):
     """Render removable pill chips for pinned pilots in the Tab 1 comparison tray."""
-    pinned = list(pinned_pilots or [])
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     if not pinned:
         return html.Span(
             "Open any pilot and click Pin to compare 2 to 4 pilots side by side.",
@@ -602,7 +616,7 @@ def build_comparison_tray_chips(pinned_pilots: list[str] | None):
 
 def build_comparison_modal_body(pinned_pilots: list[str] | None):
     """Render the side-by-side comparison table for 2 to 4 pinned pilots."""
-    pinned = list(pinned_pilots or [])
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     matched_rows = []
     for name in pinned:
         matches = df[df["Jurisdiction"] == name]
@@ -4057,9 +4071,7 @@ def manage_pinned_pilots(
     ],
 )
 def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message):
-    pinned = (
-        [p for p in pinned_pilots if isinstance(p, str)] if isinstance(pinned_pilots, list) else []
-    )
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     count = len(pinned)
     is_pinned = bool(isinstance(active_jurisdiction, str) and active_jurisdiction in pinned)
 
@@ -4133,9 +4145,7 @@ def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
     if not trigger_id:
         return is_open
 
-    pinned = (
-        [p for p in pinned_pilots if isinstance(p, str)] if isinstance(pinned_pilots, list) else []
-    )
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     if trigger_id == "open-compare-modal-btn" and open_clicks:
         return len(pinned) >= 2
     if trigger_id == "close-compare-modal-btn" and close_clicks:
