@@ -1,6 +1,6 @@
 {
   "repository": "redaxelnos/gbi",
-  "generated_at": "2026-12-28T16:50:11.805434+00:00",
+  "generated_at": "2026-12-29T01:46:30.744526+00:00",
   "datasets_validated": 1,
   "datasets": [
     {
@@ -22,6 +22,8 @@
         "Vendor_Rationale",
         "Cohort_Size",
         "Disbursement_Monthly",
+        "Monthly_Amount_Min",
+        "Monthly_Amount_Max",
         "Timeline",
         "Need_Math",
         "Viability_Math",
@@ -30,6 +32,8 @@
         "Effectiveness_Score",
         "Eval_Summary",
         "Eval_Link",
+        "Last_Verified_Date",
+        "Source_URL",
         "Opportunity_Score"
       ],
       "status_breakdown": {
@@ -38,8 +42,8 @@
         "Banned / Blocked": 3,
         "Target Opportunity": 2
       },
-      "file_size_bytes": 26405,
-      "refreshed_at": "2026-12-28T16:50:11.805539+00:00",
+      "file_size_bytes": 29749,
+      "refreshed_at": "2026-12-29T01:46:30.744526+00:00",
       "status": "ok"
     }
   ]

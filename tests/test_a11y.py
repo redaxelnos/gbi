@@ -99,7 +99,6 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
             donut_table,
             matrix_summary,
             matrix_table,
-            jurisdiction_options,
         ) = gbi_app.update_dashboard_a11y_summaries(
             "Opportunity_Score", statuses, demos, funding, None
         )
@@ -118,7 +117,6 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
     assert isinstance(map_table, dbc.Table)
     assert isinstance(donut_table, dbc.Table)
     assert isinstance(matrix_table, dbc.Table)
-    assert len(jurisdiction_options) == len(gbi_app.df)
 
 
 def test_render_vendor_chart_returns_figure_and_status():

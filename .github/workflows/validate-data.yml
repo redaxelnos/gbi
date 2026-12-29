@@ -32,6 +32,9 @@ jobs:
       - name: Validate CSV schema, math, disbursements, and URL paths
         run: python scripts/validate_data.py
 
+      - name: Verify data_manifest.json parity with gbi_master_database.csv
+        run: python scripts/refresh_data.py --check
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip

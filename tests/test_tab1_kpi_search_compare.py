@@ -95,13 +95,24 @@ def test_tab1_kpi_banner_default_40_records():
 
 
 def test_tab1_kpi_banner_reactive_to_filters_donut_reset_and_empty():
+    # Consolidated KPI strip & lookup dropdown (no duplicate banner or selector)
+    assert _find_component_by_id(gbi_app.app.layout, "kpi-summary-strip") is not None
+    assert _find_component_by_id(gbi_app.app.layout, "tab1-kpi-banner") is None
+    assert _find_component_by_id(gbi_app.app.layout, "program-selector") is None
+
     # Active Pilot filter
-    _, _, _, banner_active, search_opts, _, _ = gbi_app._update_dashboards_callback(
+    _, _, _, search_opts, _, _ = gbi_app._update_dashboards_callback(
         gbi_app.DEFAULT_METRIC,
         ["Active Pilot"],
         gbi_app.ALL_DEMOS,
         gbi_app.ALL_FUNDING,
         None,
+        None,
+    )
+    banner_active, _, _, _, _ = gbi_app.update_kpi_and_badges_callback(
+        ["Active Pilot"],
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
         None,
     )
     active_df = gbi_app.filter_dataframe(
@@ -113,13 +124,19 @@ def test_tab1_kpi_banner_reactive_to_filters_donut_reset_and_empty():
     assert len(search_opts) == len(active_df)
 
     # Donut slice override
-    _, _, _, banner_donut, donut_opts, _, _ = gbi_app._update_dashboards_callback(
+    _, _, _, donut_opts, _, _ = gbi_app._update_dashboards_callback(
         gbi_app.DEFAULT_METRIC,
         gbi_app.ALL_STATUSES,
         gbi_app.ALL_DEMOS,
         gbi_app.ALL_FUNDING,
         "Public ARPA",
         None,
+    )
+    banner_donut, _, _, _, _ = gbi_app.update_kpi_and_badges_callback(
+        gbi_app.ALL_STATUSES,
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
+        "Public ARPA",
     )
     arpa_df = gbi_app.filter_dataframe(
         gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, "Public ARPA"
@@ -128,12 +145,18 @@ def test_tab1_kpi_banner_reactive_to_filters_donut_reset_and_empty():
     assert len(donut_opts) == len(arpa_df)
 
     # Empty filter result -> 0 counts and N/A averages without crashing
-    _, _, _, banner_empty, empty_opts, _, alert_msg = gbi_app._update_dashboards_callback(
+    _, _, _, empty_opts, _, alert_msg = gbi_app._update_dashboards_callback(
         gbi_app.DEFAULT_METRIC,
         [],
         gbi_app.ALL_DEMOS,
         gbi_app.ALL_FUNDING,
         None,
+        None,
+    )
+    banner_empty, _, _, _, _ = gbi_app.update_kpi_and_badges_callback(
+        [],
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
         None,
     )
     empty_text = _extract_text(banner_empty)
