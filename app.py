@@ -730,6 +730,18 @@ def _get_triggered_id() -> str | None:
     return None
 
 
+def _get_triggered_prop_id() -> str | None:
+    """Return the full triggered 'component.property' string when available."""
+    for source in (ctx, dash.callback_context):
+        with contextlib.suppress(dash.exceptions.MissingCallbackContextException, AttributeError):
+            triggered = getattr(source, "triggered", None)
+            if isinstance(triggered, list) and triggered and isinstance(triggered[0], dict):
+                prop_id = triggered[0].get("prop_id")
+                if isinstance(prop_id, str) and prop_id:
+                    return prop_id
+    return None
+
+
 INTAKE_BAR_COLOR = ACCESSIBLE_CHART_PALETTE[0]
 DISBURSEMENT_BAR_COLOR = ACCESSIBLE_CHART_PALETTE[2]
 STATUS_COLOR_MAP = {
@@ -3543,6 +3555,25 @@ def reset_all_filters(reset_clicks, tab2_reset_clicks=None, directory_reset_clic
 
 @app.callback(
     [
+        Output("datatable-interactivity", "filter_query"),
+        Output("datatable-interactivity", "sort_by"),
+        Output("datatable-interactivity", "selected_rows"),
+    ],
+    [
+        Input("reset-chart-btn", "n_clicks"),
+        Input("tab2-reset-filters-btn", "n_clicks"),
+        Input("directory-reset-btn", "n_clicks"),
+    ],
+    prevent_initial_call=True,
+)
+def reset_directory_table_state(reset_clicks, tab2_reset_clicks=None, directory_reset_clicks=None):
+    if not reset_clicks and not tab2_reset_clicks and not directory_reset_clicks:
+        return (dash.no_update,) * 3
+    return "", [], []
+
+
+@app.callback(
+    [
         Output("monthly-payment-filter", "value"),
         Output("include-unspecified-amounts", "value"),
         Output("cohort-size-filter", "value"),
@@ -3626,6 +3657,7 @@ def sync_donut_selection(
     selected_funding,
     reset_clicks,
     directory_reset_clicks=None,
+    tab2_reset_clicks=None,
     current_donut=None,
 ):
     triggered_prop = _get_triggered_id()
@@ -5006,6 +5038,7 @@ def sync_active_jurisdiction_from_timeline(timeline_click, active_jurisdiction=N
         State("datatable-interactivity", "derived_viewport_data"),
         State("datatable-interactivity", "data"),
         State("active-jurisdiction-store", "data"),
+        State("datatable-interactivity", "derived_virtual_data"),
     ],
 )
 def sync_active_jurisdiction(
@@ -5019,12 +5052,14 @@ def sync_active_jurisdiction(
     derived_viewport_data=None,
     table_data=None,
     active_jurisdiction=None,
+    derived_virtual_data=None,
     selected_program=None,
 ):
     trigger_id = _get_triggered_id()
     if not trigger_id:
         return active_jurisdiction
 
+    triggered_prop_id = _get_triggered_prop_id()
     loc_name = None
     chosen_program = selected_program if isinstance(selected_program, str) else jurisdiction_search
     if (
@@ -5033,20 +5068,27 @@ def sync_active_jurisdiction(
         and chosen_program.strip()
     ):
         loc_name = chosen_program.strip()
-    elif trigger_id == "open-table-details-btn" or (
-        trigger_id == "datatable-interactivity"
-        and isinstance(selected_rows, list)
-        and selected_rows
-        and not isinstance(active_cell, dict)
+    elif (
+        trigger_id == "open-table-details-btn"
+        or triggered_prop_id == "datatable-interactivity.selected_rows"
+        or (
+            trigger_id == "datatable-interactivity"
+            and triggered_prop_id != "datatable-interactivity.active_cell"
+            and isinstance(selected_rows, list)
+            and selected_rows
+            and not isinstance(active_cell, dict)
+        )
     ):
-        if isinstance(selected_rows, list) and selected_rows and isinstance(table_data, list):
+        rows = derived_virtual_data if isinstance(derived_virtual_data, list) else table_data
+        if isinstance(selected_rows, list) and selected_rows and isinstance(rows, list):
             row_idx = selected_rows[0]
             if (
-                isinstance(row_idx, int)
-                and 0 <= row_idx < len(table_data)
-                and isinstance(table_data[row_idx], dict)
+                not isinstance(row_idx, bool)
+                and isinstance(row_idx, int)
+                and 0 <= row_idx < len(rows)
+                and isinstance(rows[row_idx], dict)
             ):
-                candidate = table_data[row_idx].get("Jurisdiction")
+                candidate = rows[row_idx].get("Jurisdiction")
                 if isinstance(candidate, str) and candidate.strip():
                     loc_name = candidate.strip()
     else:
