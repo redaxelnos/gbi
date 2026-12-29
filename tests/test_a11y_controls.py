@@ -142,3 +142,68 @@ def test_tab3_open_table_details_button_is_wired_and_opens_offcanvas():
 
     assert is_open is True
     assert content is not dash.no_update
+
+
+def _collect_layout_ids(component):
+    """Recursively collect every Dash component id in a layout tree."""
+    ids = []
+    if component is None or isinstance(component, (str, int, float, bool)):
+        return ids
+    if isinstance(component, (list, tuple)):
+        for item in component:
+            ids.extend(_collect_layout_ids(item))
+        return ids
+    if isinstance(component, dict):
+        if "id" in component and component["id"] is not None:
+            ids.append(component["id"])
+        for value in component.values():
+            ids.extend(_collect_layout_ids(value))
+        return ids
+
+    comp_id = getattr(component, "id", None)
+    if comp_id is not None:
+        ids.append(comp_id)
+
+    children = getattr(component, "children", None)
+    if children is not None:
+        ids.extend(_collect_layout_ids(children))
+    return ids
+
+
+def test_app_layout_has_unique_component_ids_and_no_program_selector():
+    raw_ids = _collect_layout_ids(gbi_app.app.layout)
+    normalized_ids = [
+        tuple(sorted(comp_id.items())) if isinstance(comp_id, dict) else comp_id
+        for comp_id in raw_ids
+    ]
+
+    seen = set()
+    duplicates = []
+    for comp_id in normalized_ids:
+        if comp_id in seen:
+            duplicates.append(comp_id)
+        seen.add(comp_id)
+
+    assert duplicates == [], f"Duplicate Dash component IDs found in app.layout: {duplicates}"
+    assert "program-selector" not in seen
+    assert "program-selector-label" not in seen
+    assert normalized_ids.count("open-details-btn") == 1
+    assert normalized_ids.count("reset-chart-btn") == 1
+    assert normalized_ids.count("jurisdiction-search") == 1
+
+
+def test_open_details_button_with_empty_search_is_noop():
+    fake_ctx = type("Ctx", (), {"triggered_id": "open-details-btn"})()
+
+    for empty_val in (None, "", "   "):
+        with patch.object(gbi_app, "ctx", fake_ctx):
+            is_open, content = gbi_app.display_keyboard_program_details(
+                open_btn_clicks=1,
+                selected_rows=[],
+                open_table_btn_clicks=None,
+                is_open=False,
+                selected_program=empty_val,
+                table_data=gbi_app.df_table.to_dict("records"),
+            )
+        assert is_open is False
+        assert content is dash.no_update

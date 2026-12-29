@@ -171,9 +171,41 @@ def test_quick_jurisdiction_search_layout_and_opens_offcanvas_with_disbursement(
     assert dropdown is not None
     assert dropdown["props"]["searchable"] is True
     assert len(dropdown["props"]["options"]) == 40
+    assert _find_component_by_id(gbi_app.app.layout, "open-details-btn") is not None
+    assert not hasattr(gbi_app, "open_offcanvas_from_search")
+
+    # Changing jurisdiction-search must not automatically open offcanvas-details (WCAG 3.2.2)
+    for meta in gbi_app.app.callback_map.values():
+        input_ids = {
+            f"{inp['id']}.{inp['property']}"
+            for inp in meta.get("inputs", [])
+            if isinstance(inp.get("id"), str)
+        }
+        output_ids = {
+            f"{out['id']}.{out['property']}"
+            for out in (
+                meta.get("output", [])
+                if isinstance(meta.get("output"), list)
+                else [meta.get("output")]
+            )
+            if isinstance(out, dict) and isinstance(out.get("id"), str)
+        }
+        if "jurisdiction-search.value" in input_ids:
+            assert "offcanvas-details.is_open" not in output_ids
 
     target = "Flint, MI (Rx Kids)"
-    is_open, content = gbi_app.open_offcanvas_from_search(target)
+    is_open, content = _run_with_triggered(
+        "open-details-btn.n_clicks",
+        1,
+        gbi_app._keyboard_program_details_callback,
+        1,
+        [],
+        None,
+        False,
+        target,
+        None,
+        None,
+    )
     active_jurisdiction = _run_with_triggered(
         "jurisdiction-search.value",
         target,

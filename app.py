@@ -1711,34 +1711,6 @@ app.layout = dbc.Container(
                                                                 className="w-100 mb-3",
                                                             ),
                                                             html.Hr(className="my-2"),
-                                                            dbc.Button(
-                                                                "Reset All Filters",
-                                                                id="reset-chart-btn",
-                                                                color="outline-primary",
-                                                                size="sm",
-                                                                className="w-100 mb-3",
-                                                            ),
-                                                            html.Hr(className="my-2"),
-                                                            html.Label(
-                                                                "5. Inspect Program (Keyboard):",
-                                                                id="program-selector-label",
-                                                                htmlFor="program-selector",
-                                                                className="fw-bold mb-2 text-dark small",
-                                                            ),
-                                                            dcc.Dropdown(
-                                                                id="program-selector",
-                                                                options=ALL_JURISDICTION_OPTIONS,
-                                                                placeholder="Select a jurisdiction...",
-                                                                className="mb-2",
-                                                            ),
-                                                            dbc.Button(
-                                                                "Open Program Details",
-                                                                id="open-details-btn",
-                                                                color="secondary",
-                                                                size="sm",
-                                                                className="w-100 mb-3",
-                                                            ),
-                                                            html.Hr(className="my-2"),
                                                             html.Button(
                                                                 [
                                                                     decorative_icon(
@@ -3489,25 +3461,6 @@ def display_keyboard_program_details(
     matching_rows = df[df["Jurisdiction"] == loc_name]
     if matching_rows.empty:
         return is_open, dash.no_update
-    return True, build_offcanvas_content(matching_rows.iloc[0])
-
-
-@app.callback(
-    [
-        Output("offcanvas-details", "is_open", allow_duplicate=True),
-        Output("offcanvas-content", "children", allow_duplicate=True),
-    ],
-    [Input("jurisdiction-search", "value")],
-    prevent_initial_call=True,
-)
-def open_offcanvas_from_search(jurisdiction_search):
-    if not isinstance(jurisdiction_search, str) or not jurisdiction_search.strip():
-        return dash.no_update, dash.no_update
-
-    matching_rows = df[df["Jurisdiction"] == jurisdiction_search.strip()]
-    if matching_rows.empty:
-        return dash.no_update, dash.no_update
-
     return True, build_offcanvas_content(matching_rows.iloc[0])
 
 
