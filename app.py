@@ -4744,25 +4744,6 @@ def display_keyboard_program_details(
         Output("offcanvas-details", "is_open", allow_duplicate=True),
         Output("offcanvas-content", "children", allow_duplicate=True),
     ],
-    [Input("jurisdiction-search", "value")],
-    prevent_initial_call=True,
-)
-def open_offcanvas_from_search(jurisdiction_search):
-    if not isinstance(jurisdiction_search, str) or not jurisdiction_search.strip():
-        return dash.no_update, dash.no_update
-
-    matching_rows = df[df["Jurisdiction"] == jurisdiction_search.strip()]
-    if matching_rows.empty:
-        return dash.no_update, dash.no_update
-
-    return True, build_offcanvas_content(matching_rows.iloc[0])
-
-
-@app.callback(
-    [
-        Output("offcanvas-details", "is_open", allow_duplicate=True),
-        Output("offcanvas-content", "children", allow_duplicate=True),
-    ],
     [Input("pilot-timeline-chart", "clickData")],
     [State("offcanvas-details", "is_open")],
     prevent_initial_call=True,
