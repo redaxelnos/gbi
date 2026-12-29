@@ -7,7 +7,8 @@ for Dash visualizations using Techniques G115, G140, G141, C22, ARIA22, and ARIA
 
 from __future__ import annotations
 
-from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any
 
 import dash_bootstrap_components as dbc
 import pandas as pd
@@ -173,7 +174,7 @@ _HEADING_COMPONENTS = {
 def semantic_heading(
     children: Any,
     level: int,
-    visual_level: Optional[int] = None,
+    visual_level: int | None = None,
     class_name: str = "",
     **kwargs: Any,
 ):
