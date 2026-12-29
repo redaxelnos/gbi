@@ -168,14 +168,19 @@ def test_update_dashboards_rejects_non_allowlisted_metric_columns():
 
 
 def test_pinned_pilot_store_malformed_values_are_sanitized():
-    assert gbi_app.sanitize_pinned_pilots(12345) == []
-    assert gbi_app.sanitize_pinned_pilots({"pilot": "Stockton, CA"}) == []
-    assert gbi_app.sanitize_pinned_pilots(
-        ["Stockton, CA", 12345, None, "", "Stockton, CA", "Oakland, CA"]
-    ) == ["Stockton, CA", "Oakland, CA"]
+    valid_pilots = gbi_app.df["Jurisdiction"].dropna().unique().tolist()
+    assert len(valid_pilots) >= 2
 
-    pinned, message = gbi_app.update_pinned_pilots_list(12345, "toggle", "Stockton, CA")
-    assert pinned == ["Stockton, CA"]
+    assert gbi_app.sanitize_pinned_pilots(12345) == []
+    assert gbi_app.sanitize_pinned_pilots({"pilot": valid_pilots[0]}) == []
+    assert gbi_app.sanitize_pinned_pilots(
+        [valid_pilots[0], 12345, None, "", valid_pilots[0], valid_pilots[1]]
+    ) == [valid_pilots[0], valid_pilots[1]]
+
+    pinned, message = gbi_app.update_pinned_pilots_list(
+        12345, "toggle", valid_pilots[0]
+    )
+    assert pinned == [valid_pilots[0]]
     assert message is None
 
 

@@ -487,20 +487,6 @@ def build_jurisdiction_options(filtered_df: pd.DataFrame) -> list[dict]:
     return [{"label": name, "value": name} for name in jurisdictions]
 
 
-def sanitize_pinned_pilots(pinned_pilots) -> list[str]:
-    """Normalize pinned-pilot Dash store data into unique, valid entries."""
-    if not isinstance(pinned_pilots, list):
-        return []
-
-    sanitized = []
-    for pilot in pinned_pilots:
-        if isinstance(pilot, str) and pilot.strip() and pilot not in sanitized:
-            sanitized.append(pilot)
-            if len(sanitized) == MAX_PINNED_PILOTS:
-                break
-    return sanitized
-
-
 def update_pinned_pilots_list(
     pinned_pilots: list[str] | None,
     action: str,
