@@ -260,6 +260,9 @@ ALLOWED_METRICS = frozenset(METRIC_LEGEND_LABELS.keys())
 ALLOWED_STATUSES = frozenset(str(v) for v in ALL_STATUSES if pd.notna(v) and str(v).strip() != "")
 ALLOWED_DEMOS = frozenset(str(v) for v in ALL_DEMOS if pd.notna(v) and str(v).strip() != "")
 ALLOWED_FUNDING = frozenset(str(v) for v in ALL_FUNDING if pd.notna(v) and str(v).strip() != "")
+ALLOWED_JURISDICTIONS = frozenset(
+    str(v) for v in df["Jurisdiction"].dropna().unique() if str(v).strip() != ""
+)
 
 
 def normalize_filter_values(values, allowlist) -> list[str]:
@@ -278,6 +281,26 @@ def normalize_filter_values(values, allowlist) -> list[str]:
             normalized.append(item)
             seen.add(item)
     return normalized
+
+
+def sanitize_pinned_pilots(pinned_pilots, max_pins: int = MAX_PINNED_PILOTS) -> list[str]:
+    """Sanitize ``pinned-pilots-store`` inputs against ``ALLOWED_JURISDICTIONS``.
+
+    Rejects non-list/tuple inputs, retains only unique strings present in
+    ``ALLOWED_JURISDICTIONS`` while preserving order, and caps the result to
+    ``max_pins`` entries.
+    """
+    if not isinstance(pinned_pilots, (list, tuple)) or max_pins <= 0:
+        return []
+    sanitized = []
+    seen = set()
+    for item in pinned_pilots:
+        if isinstance(item, str) and item in ALLOWED_JURISDICTIONS and item not in seen:
+            sanitized.append(item)
+            seen.add(item)
+            if len(sanitized) >= max_pins:
+                break
+    return sanitized
 
 
 def validate_metric(selected_metric, default: str = DEFAULT_METRIC) -> str:
@@ -552,12 +575,16 @@ def update_pinned_pilots_list(
     jurisdiction: str | None = None,
 ) -> tuple[list[str], str | None]:
     """Pure state transition helper for pinning/unpinning/clearing pilots (max 4)."""
-    current = list(pinned_pilots or [])
+    current = sanitize_pinned_pilots(pinned_pilots)
     if action == "clear":
         return [], None
-    if action == "remove" and jurisdiction:
+    if action == "remove" and isinstance(jurisdiction, str) and jurisdiction:
         return [j for j in current if j != jurisdiction], None
-    if action == "toggle" and jurisdiction:
+    if (
+        action == "toggle"
+        and isinstance(jurisdiction, str)
+        and jurisdiction in ALLOWED_JURISDICTIONS
+    ):
         if jurisdiction in current:
             return [j for j in current if j != jurisdiction], None
         if len(current) >= MAX_PINNED_PILOTS:
@@ -572,7 +599,7 @@ def update_pinned_pilots_list(
 
 def build_comparison_tray_chips(pinned_pilots: list[str] | None):
     """Render removable pill chips for pinned pilots in the Tab 1 comparison tray."""
-    pinned = list(pinned_pilots or [])
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     if not pinned:
         return html.Span(
             "Open any pilot and click Pin to compare 2 to 4 pilots side by side.",
@@ -602,7 +629,7 @@ def build_comparison_tray_chips(pinned_pilots: list[str] | None):
 
 def build_comparison_modal_body(pinned_pilots: list[str] | None):
     """Render the side-by-side comparison table for 2 to 4 pinned pilots."""
-    pinned = list(pinned_pilots or [])
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     matched_rows = []
     for name in pinned:
         matches = df[df["Jurisdiction"] == name]
@@ -4057,9 +4084,7 @@ def manage_pinned_pilots(
     ],
 )
 def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message):
-    pinned = (
-        [p for p in pinned_pilots if isinstance(p, str)] if isinstance(pinned_pilots, list) else []
-    )
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     count = len(pinned)
     is_pinned = bool(isinstance(active_jurisdiction, str) and active_jurisdiction in pinned)
 
@@ -4133,9 +4158,7 @@ def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
     if not trigger_id:
         return is_open
 
-    pinned = (
-        [p for p in pinned_pilots if isinstance(p, str)] if isinstance(pinned_pilots, list) else []
-    )
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     if trigger_id == "open-compare-modal-btn" and open_clicks:
         return len(pinned) >= 2
     if trigger_id == "close-compare-modal-btn" and close_clicks:

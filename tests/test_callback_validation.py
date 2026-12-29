@@ -38,6 +38,11 @@ def _build_dash_payload(
     changed = []
     for inp in meta["inputs"]:
         key = f"{inp['id']}.{inp['property']}"
+        if isinstance(inp["id"], str) and '["ALL"]' in inp["id"]:
+            inputs.append(input_overrides.get(key, []))
+            if key in input_overrides:
+                changed.append(key)
+            continue
         val = input_overrides.get(key)
         inputs.append({"id": inp["id"], "property": inp["property"], "value": val})
         if key in input_overrides:
@@ -66,6 +71,9 @@ def test_module_level_allowlists_match_dataset_and_metrics():
     assert gbi_app.ALLOWED_STATUSES == frozenset(gbi_app.ALL_STATUSES)
     assert gbi_app.ALLOWED_DEMOS == frozenset(gbi_app.ALL_DEMOS)
     assert gbi_app.ALLOWED_FUNDING == frozenset(gbi_app.ALL_FUNDING)
+    assert gbi_app.ALLOWED_JURISDICTIONS == frozenset(
+        gbi_app.df["Jurisdiction"].dropna().unique().tolist()
+    )
 
 
 @pytest.mark.parametrize(
@@ -264,5 +272,215 @@ def test_http_dash_update_component_malformed_payloads_return_non_500():
             )
             click_resp = client.post("/_dash-update-component", json=click_payload)
             assert click_resp.status_code == 200
+    finally:
+        server.testing = prev_testing
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        (None, []),
+        (12345, []),
+        (True, []),
+        (False, []),
+        ({"Stockton, CA": True}, []),
+        ("Stockton, CA", []),
+        ([], []),
+        (["NONEXISTENT_CITY", "FAKE_PILOT"], []),
+    ],
+)
+def test_sanitize_pinned_pilots_rejects_non_iterables_and_unknowns(raw_value, expected):
+    assert gbi_app.sanitize_pinned_pilots(raw_value) == expected
+
+
+def test_sanitize_pinned_pilots_deduplicates_filters_mixed_types_and_caps_max_pins():
+    valid_pilots = gbi_app.df["Jurisdiction"].dropna().unique().tolist()
+    assert len(valid_pilots) >= gbi_app.MAX_PINNED_PILOTS + 2
+
+    mixed = [
+        valid_pilots[0],
+        "NONEXISTENT_CITY",
+        42,
+        None,
+        True,
+        {"nested": "dict"},
+        valid_pilots[0],
+        valid_pilots[1],
+    ]
+    assert gbi_app.sanitize_pinned_pilots(mixed) == [valid_pilots[0], valid_pilots[1]]
+
+    # Duplicates collapse to a single pin
+    assert gbi_app.sanitize_pinned_pilots([valid_pilots[0]] * 20) == [valid_pilots[0]]
+
+    # Lists and tuples larger than MAX_PINNED_PILOTS are sliced to MAX_PINNED_PILOTS
+    over_limit = valid_pilots[: gbi_app.MAX_PINNED_PILOTS + 2]
+    assert gbi_app.sanitize_pinned_pilots(over_limit) == valid_pilots[: gbi_app.MAX_PINNED_PILOTS]
+    assert (
+        gbi_app.sanitize_pinned_pilots(tuple(over_limit))
+        == valid_pilots[: gbi_app.MAX_PINNED_PILOTS]
+    )
+
+    # Non-positive max_pins returns empty list
+    assert gbi_app.sanitize_pinned_pilots(valid_pilots[:2], max_pins=0) == []
+
+
+def test_update_pinned_pilots_list_sanitizes_inputs_and_preserves_limit_warning():
+    valid_pilots = gbi_app.df["Jurisdiction"].dropna().unique().tolist()
+
+    # Non-iterable pinned_pilots must not raise TypeError
+    for bad_store in (None, 12345, True, {"a": 1}, valid_pilots[0]):
+        updated, msg = gbi_app.update_pinned_pilots_list(bad_store, "toggle", valid_pilots[0])
+        assert updated == [valid_pilots[0]]
+        assert msg is None
+
+        cleared, clear_msg = gbi_app.update_pinned_pilots_list(bad_store, "clear")
+        assert cleared == []
+        assert clear_msg is None
+
+        removed, remove_msg = gbi_app.update_pinned_pilots_list(
+            bad_store, "remove", valid_pilots[0]
+        )
+        assert removed == []
+        assert remove_msg is None
+
+    # Unknown jurisdiction is ignored on toggle
+    updated, msg = gbi_app.update_pinned_pilots_list(
+        [valid_pilots[0]], "toggle", "NONEXISTENT_CITY"
+    )
+    assert updated == [valid_pilots[0]]
+    assert msg is None
+
+    # 4 valid unique jurisdictions + 5th valid jurisdiction preserves limit warning
+    four_valid = valid_pilots[: gbi_app.MAX_PINNED_PILOTS]
+    fifth_valid = valid_pilots[gbi_app.MAX_PINNED_PILOTS]
+    updated, msg = gbi_app.update_pinned_pilots_list(four_valid, "toggle", fifth_valid)
+    assert updated == four_valid
+    assert msg is not None
+    assert "Comparison limit reached" in msg
+
+    # Duplicate/over-limit store payloads are sanitized before toggling
+    updated_dup, msg_dup = gbi_app.update_pinned_pilots_list(
+        [valid_pilots[0]] * 20, "toggle", valid_pilots[1]
+    )
+    assert updated_dup == [valid_pilots[0], valid_pilots[1]]
+    assert msg_dup is None
+
+
+def test_sync_and_comparison_helpers_sanitize_untrusted_store_payloads():
+    valid_pilots = gbi_app.df["Jurisdiction"].dropna().unique().tolist()
+    fake_20 = [f"NONEXISTENT_MARKER_{i}" for i in range(20)]
+    dup_20 = [valid_pilots[0]] * 20
+    over_limit = valid_pilots[: gbi_app.MAX_PINNED_PILOTS + 2]
+
+    # Non-iterable and 20 fake markers render placeholder span (not a list of chips)
+    for payload in (12345, None, True, {"x": 1}, fake_20):
+        chips = gbi_app.build_comparison_tray_chips(payload)
+        assert not isinstance(chips, list)
+        modal_body = gbi_app.build_comparison_modal_body(payload)
+        assert modal_body.to_plotly_json()["type"] == "Alert"
+
+    # 20 duplicates deduplicate to 1 pin -> modal shows <2 pilots alert
+    ui_dup = gbi_app.sync_pinned_comparison_ui(dup_20, valid_pilots[0], None)
+    assert ui_dup[3] == f"1 / {gbi_app.MAX_PINNED_PILOTS} pinned"
+    assert ui_dup[5] == f"1 / {gbi_app.MAX_PINNED_PILOTS}"
+    assert isinstance(ui_dup[7], list)
+    assert len(ui_dup[7]) == 1
+    assert ui_dup[10] is True  # compare button disabled with only 1 unique pin
+    assert ui_dup[12].to_plotly_json()["type"] == "Alert"
+
+    # More than MAX_PINNED_PILOTS valid jurisdictions are capped to MAX_PINNED_PILOTS
+    ui_over = gbi_app.sync_pinned_comparison_ui(over_limit, valid_pilots[0], None)
+    assert ui_over[3] == f"{gbi_app.MAX_PINNED_PILOTS} / {gbi_app.MAX_PINNED_PILOTS} pinned"
+    assert isinstance(ui_over[7], list)
+    assert len(ui_over[7]) == gbi_app.MAX_PINNED_PILOTS
+
+
+def test_http_pinned_pilots_store_sanitization_and_bounds():
+    valid_pilots = gbi_app.df["Jurisdiction"].dropna().unique().tolist()
+    server = gbi_app.app.server
+    prev_testing = server.testing
+    server.testing = False
+    try:
+        client = server.test_client()
+
+        # 1. Non-iterable pinned-pilots-store.data to manage_pinned_pilots returns HTTP 200 (not 500)
+        manage_key = _find_callback_output_key(
+            ("pinned-pilots-store.data", "pin-limit-message-store.data")
+        )
+        manage_payload = _build_dash_payload(
+            manage_key,
+            {"offcanvas-pin-btn.n_clicks": 1},
+            {
+                "active-jurisdiction-store.data": valid_pilots[0],
+                "pinned-pilots-store.data": 12345,
+            },
+        )
+        resp_type = client.post("/_dash-update-component", json=manage_payload)
+        assert resp_type.status_code == 200
+        assert resp_type.get_json()["response"]["pinned-pilots-store"]["data"] == [valid_pilots[0]]
+
+        # 2. 20 nonexistent markers to sync_pinned_comparison_ui must not render > MAX_PINNED_PILOTS chips
+        sync_key = _find_callback_output_key(
+            ("comparison-tray-chips.children", "comparison-modal-body.children")
+        )
+        fake_payload = _build_dash_payload(
+            sync_key,
+            {
+                "pinned-pilots-store.data": [f"FAKE_MARKER_{i}" for i in range(20)],
+                "active-jurisdiction-store.data": None,
+                "pin-limit-message-store.data": None,
+            },
+        )
+        resp_fake = client.post("/_dash-update-component", json=fake_payload)
+        assert resp_fake.status_code == 200
+        fake_response = resp_fake.get_json()["response"]
+        assert not isinstance(fake_response["comparison-tray-chips"]["children"], list)
+        assert fake_response["comparison-modal-body"]["children"]["type"] == "Alert"
+
+        # 3. 20 duplicates of a valid jurisdiction must deduplicate to 1 pin (modal shows <2 pilots alert)
+        dup_payload = _build_dash_payload(
+            sync_key,
+            {
+                "pinned-pilots-store.data": [valid_pilots[0]] * 20,
+                "active-jurisdiction-store.data": valid_pilots[0],
+                "pin-limit-message-store.data": None,
+            },
+        )
+        resp_dup = client.post("/_dash-update-component", json=dup_payload)
+        assert resp_dup.status_code == 200
+        dup_response = resp_dup.get_json()["response"]
+        assert len(dup_response["comparison-tray-chips"]["children"]) == 1
+        assert dup_response["comparison-modal-body"]["children"]["type"] == "Alert"
+
+        # 4. toggle_comparison_modal with 20 duplicates of 1 valid jurisdiction stays closed (False)
+        modal_key = _find_callback_output_key(("comparison-modal.is_open",))
+        modal_dup_payload = _build_dash_payload(
+            modal_key,
+            {
+                "open-compare-modal-btn.n_clicks": 1,
+                "close-compare-modal-btn.n_clicks": 0,
+                "pinned-pilots-store.data": [valid_pilots[0]] * 20,
+            },
+            {"comparison-modal.is_open": False},
+        )
+        modal_dup_payload["changedPropIds"] = ["open-compare-modal-btn.n_clicks"]
+        resp_modal = client.post("/_dash-update-component", json=modal_dup_payload)
+        assert resp_modal.status_code == 200
+        assert resp_modal.get_json()["response"]["comparison-modal"]["is_open"] is False
+
+        # 5. Over-limit list of valid unique jurisdictions is capped to MAX_PINNED_PILOTS chips
+        over_payload = _build_dash_payload(
+            sync_key,
+            {
+                "pinned-pilots-store.data": valid_pilots[: gbi_app.MAX_PINNED_PILOTS + 3],
+                "active-jurisdiction-store.data": valid_pilots[0],
+                "pin-limit-message-store.data": None,
+            },
+        )
+        resp_over = client.post("/_dash-update-component", json=over_payload)
+        assert resp_over.status_code == 200
+        over_chips = resp_over.get_json()["response"]["comparison-tray-chips"]["children"]
+        assert isinstance(over_chips, list)
+        assert len(over_chips) == gbi_app.MAX_PINNED_PILOTS
     finally:
         server.testing = prev_testing
