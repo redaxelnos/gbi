@@ -34,3 +34,136 @@
   --bs-nav-tabs-link-active-border-color: var(--bs-border-color) var(--bs-border-color) transparent;
   --bs-nav-tabs-link-hover-border-color: var(--bs-border-color) var(--bs-border-color) transparent;
 }
+
+/* Bootswatch Flatly compiles hardcoded hex colors into .btn-* and .alert-* rules.
+   Override Bootstrap 5 component custom properties cleanly so Forced Colors Mode works. */
+.btn-secondary {
+  --bs-btn-color: #ffffff;
+  --bs-btn-bg: #495057;
+  --bs-btn-border-color: #495057;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #343a40;
+  --bs-btn-hover-border-color: #343a40;
+  --bs-btn-focus-shadow-rgb: 73, 80, 87;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #343a40;
+  --bs-btn-active-border-color: #343a40;
+  --bs-btn-disabled-color: #ffffff;
+  --bs-btn-disabled-bg: #495057;
+  --bs-btn-disabled-border-color: #495057;
+}
+
+.btn-outline-secondary {
+  --bs-btn-color: #495057;
+  --bs-btn-border-color: #495057;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #495057;
+  --bs-btn-hover-border-color: #495057;
+  --bs-btn-focus-shadow-rgb: 73, 80, 87;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #343a40;
+  --bs-btn-active-border-color: #343a40;
+  --bs-btn-disabled-color: #495057;
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: #495057;
+}
+
+.btn-danger {
+  --bs-btn-color: #ffffff;
+  --bs-btn-bg: #b02a20;
+  --bs-btn-border-color: #b02a20;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #8f221a;
+  --bs-btn-hover-border-color: #8f221a;
+  --bs-btn-focus-shadow-rgb: 176, 42, 32;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #8f221a;
+  --bs-btn-active-border-color: #8f221a;
+  --bs-btn-disabled-color: #ffffff;
+  --bs-btn-disabled-bg: #b02a20;
+  --bs-btn-disabled-border-color: #b02a20;
+}
+
+.btn-outline-danger {
+  --bs-btn-color: #b02a20;
+  --bs-btn-border-color: #b02a20;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #b02a20;
+  --bs-btn-hover-border-color: #b02a20;
+  --bs-btn-focus-shadow-rgb: 176, 42, 32;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #8f221a;
+  --bs-btn-active-border-color: #8f221a;
+  --bs-btn-disabled-color: #b02a20;
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: #b02a20;
+}
+
+.btn-warning {
+  --bs-btn-color: #ffffff;
+  --bs-btn-bg: #8a5300;
+  --bs-btn-border-color: #8a5300;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #6d4100;
+  --bs-btn-hover-border-color: #6d4100;
+  --bs-btn-focus-shadow-rgb: 138, 83, 0;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #6d4100;
+  --bs-btn-active-border-color: #6d4100;
+  --bs-btn-disabled-color: #ffffff;
+  --bs-btn-disabled-bg: #8a5300;
+  --bs-btn-disabled-border-color: #8a5300;
+}
+
+.btn-info {
+  --bs-btn-color: #ffffff;
+  --bs-btn-bg: #155a8a;
+  --bs-btn-border-color: #155a8a;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #10466b;
+  --bs-btn-hover-border-color: #10466b;
+  --bs-btn-focus-shadow-rgb: 21, 90, 138;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #10466b;
+  --bs-btn-active-border-color: #10466b;
+  --bs-btn-disabled-color: #ffffff;
+  --bs-btn-disabled-bg: #155a8a;
+  --bs-btn-disabled-border-color: #155a8a;
+}
+
+.btn-success {
+  --bs-btn-color: #ffffff;
+  --bs-btn-bg: #0f6b58;
+  --bs-btn-border-color: #0f6b58;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: #0b5143;
+  --bs-btn-hover-border-color: #0b5143;
+  --bs-btn-focus-shadow-rgb: 15, 107, 88;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: #0b5143;
+  --bs-btn-active-border-color: #0b5143;
+  --bs-btn-disabled-color: #ffffff;
+  --bs-btn-disabled-bg: #0f6b58;
+  --bs-btn-disabled-border-color: #0f6b58;
+}
+
+.alert-warning {
+  --bs-alert-color: #ffffff;
+  --bs-alert-bg: #8a5300;
+  --bs-alert-border-color: #8a5300;
+  --bs-alert-link-color: #ffffff;
+  color: var(--bs-alert-color);
+  background-color: var(--bs-alert-bg);
+  border-color: var(--bs-alert-border-color);
+}
+
+.alert-info {
+  --bs-alert-color: #ffffff;
+  --bs-alert-bg: #155a8a;
+  --bs-alert-border-color: #155a8a;
+  --bs-alert-link-color: #ffffff;
+  color: var(--bs-alert-color);
+  background-color: var(--bs-alert-bg);
+  border-color: var(--bs-alert-border-color);
+}
+

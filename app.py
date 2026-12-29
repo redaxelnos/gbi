@@ -146,7 +146,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
             ],
             id="freshness-badge",
             color="success" if stale_count == 0 else "warning",
-            text_color="white" if stale_count == 0 else "dark",
+            text_color="white",
             className="me-2 px-3 py-2 fs-6",
         )
     ]
@@ -220,6 +220,12 @@ ACCESSIBLE_CHART_PALETTE = [
     "#2c3e50",
     "#4f6d1a",
 ]
+
+ACCESSIBLE_VIRIDIS_SCALE = ["#440154", "#3b528b", "#1f7a7a", "#1b6e4b"]
+ACCESSIBLE_PLASMA_SCALE = ["#0d0887", "#6a00a8", "#a61c6d", "#b33c00"]
+ACCESSIBLE_REDS_SCALE = ["#c9382b", "#a50f15", "#67000d"]
+MAP_HALO_COLOR = "#1f2937"
+MAP_HALO_SIZE_DELTA = 3.0
 
 PARTNER_LAYER_CONFIG = {
     "Intake_Partner": {
@@ -3515,7 +3521,7 @@ def update_dashboards(
         filtered_df["Visual_Size"] = np.sqrt(filtered_df["Cohort_Size"].replace(0, 10)) + 4
         size_col = "Visual_Size"
         color_col = "Cohort_Size"
-        color_scale = "Viridis"
+        color_scale = ACCESSIBLE_VIRIDIS_SCALE
         max_map_size = 35
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3526,7 +3532,7 @@ def update_dashboards(
     elif selected_metric == "Need_Index":
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Reds"
+        color_scale = ACCESSIBLE_REDS_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3538,7 +3544,7 @@ def update_dashboards(
     elif selected_metric == "Viability_Score":
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Viridis"
+        color_scale = ACCESSIBLE_VIRIDIS_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3550,7 +3556,7 @@ def update_dashboards(
     else:
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Plasma"
+        color_scale = ACCESSIBLE_PLASMA_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3579,6 +3585,33 @@ def update_dashboards(
         marker={"opacity": 0.85},
         hovertemplate=map_hovertemplate,
     )
+
+    primary_trace = fig_map.data[0]
+    raw_sizes = np.asarray(primary_trace.marker.size, dtype=float)
+    sizeref = primary_trace.marker.sizeref
+    if primary_trace.marker.sizemode == "area" and sizeref and sizeref > 0:
+        rendered_diameters = np.sqrt(np.maximum(raw_sizes, 0.0) / sizeref)
+    elif sizeref and sizeref > 0:
+        rendered_diameters = raw_sizes / sizeref
+    else:
+        rendered_diameters = raw_sizes
+    halo_sizes = (rendered_diameters + MAP_HALO_SIZE_DELTA).tolist()
+
+    halo_trace = go.Scattermap(
+        lat=primary_trace.lat,
+        lon=primary_trace.lon,
+        mode="markers",
+        marker={
+            "size": halo_sizes,
+            "sizemode": "diameter",
+            "color": MAP_HALO_COLOR,
+            "opacity": 1.0,
+        },
+        hoverinfo="skip",
+        showlegend=False,
+    )
+    fig_map.add_trace(halo_trace)
+    fig_map.data = (fig_map.data[-1], *fig_map.data[:-1])
     fig_map.update_layout(
         autosize=True,
         margin={"r": 0, "t": 0, "l": 0, "b": 0},

@@ -49,6 +49,29 @@ def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+def _blend_alpha(fg_hex: str, bg_hex: str, alpha: float) -> str:
+    fr, fg, fb = _hex_to_rgb(fg_hex)
+    br, bg, bb = _hex_to_rgb(bg_hex)
+    r = round(fr * alpha + br * (1.0 - alpha))
+    g = round(fg * alpha + bg * (1.0 - alpha))
+    b = round(fb * alpha + bb * (1.0 - alpha))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _parse_css_rule(css: str, selector: str) -> dict[str, str]:
+    pattern = rf"{re.escape(selector)}\s*\{{([^}}]*)\}}"
+    match = re.search(pattern, css, flags=re.DOTALL)
+    assert match, f"Missing CSS rule for selector {selector}"
+    props: dict[str, str] = {}
+    for line in match.group(1).splitlines():
+        cleaned = line.strip()
+        if not cleaned or cleaned.startswith("/*") or ":" not in cleaned:
+            continue
+        prop, val = cleaned.split(":", 1)
+        props[prop.strip()] = val.strip().rstrip(";").strip()
+    return props
+
+
 def _get_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -220,3 +243,152 @@ def test_dash_serves_accessible_theme_css_after_flatly(tmp_path):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5.0)
+
+
+def test_flatly_component_css_overrides_meet_wcag_aa():
+    css_path = REPO_ROOT / "assets" / "accessible_theme.css"
+    css = css_path.read_text(encoding="utf-8")
+
+    # Preserve Forced Colors Mode compatibility
+    assert "!important" not in css.lower()
+
+    solid_buttons = (
+        ".btn-secondary",
+        ".btn-danger",
+        ".btn-warning",
+        ".btn-info",
+        ".btn-success",
+    )
+    for selector in solid_buttons:
+        props = _parse_css_rule(css, selector)
+        for fg_key, bg_key in (
+            ("--bs-btn-color", "--bs-btn-bg"),
+            ("--bs-btn-hover-color", "--bs-btn-hover-bg"),
+            ("--bs-btn-active-color", "--bs-btn-active-bg"),
+        ):
+            assert fg_key in props and bg_key in props, f"{selector} missing {fg_key}/{bg_key}"
+            ratio = _contrast_ratio(props[fg_key], props[bg_key])
+            assert ratio >= 4.5, (
+                f"{selector} {fg_key} ({props[fg_key]}) on {bg_key} ({props[bg_key]}) "
+                f"is {ratio:.2f}:1 (< 4.5:1)"
+            )
+        assert "--bs-btn-focus-shadow-rgb" in props, f"{selector} must preserve focus ring token"
+
+    outline_buttons = (".btn-outline-secondary", ".btn-outline-danger")
+    for selector in outline_buttons:
+        props = _parse_css_rule(css, selector)
+        fg = props["--bs-btn-color"]
+        border = props["--bs-btn-border-color"]
+        for surface in ("#ffffff", "#ecf0f1"):
+            fg_ratio = _contrast_ratio(fg, surface)
+            border_ratio = _contrast_ratio(border, surface)
+            assert fg_ratio >= 4.5, (
+                f"{selector} text ({fg}) on {surface} is {fg_ratio:.2f}:1 (< 4.5:1)"
+            )
+            assert border_ratio >= 4.5, (
+                f"{selector} border ({border}) on {surface} is {border_ratio:.2f}:1 (< 4.5:1)"
+            )
+        for fg_key, bg_key in (
+            ("--bs-btn-hover-color", "--bs-btn-hover-bg"),
+            ("--bs-btn-active-color", "--bs-btn-active-bg"),
+        ):
+            ratio = _contrast_ratio(props[fg_key], props[bg_key])
+            assert ratio >= 4.5, (
+                f"{selector} {fg_key} ({props[fg_key]}) on {bg_key} ({props[bg_key]}) "
+                f"is {ratio:.2f}:1 (< 4.5:1)"
+            )
+        assert "--bs-btn-focus-shadow-rgb" in props, f"{selector} must preserve focus ring token"
+
+    expected_alerts = {
+        ".alert-warning": ("#ffffff", "#8a5300"),
+        ".alert-info": ("#ffffff", "#155a8a"),
+    }
+    for selector, (expected_fg, expected_bg) in expected_alerts.items():
+        props = _parse_css_rule(css, selector)
+        assert props.get("--bs-alert-color") == expected_fg
+        assert props.get("--bs-alert-bg") == expected_bg
+        ratio = _contrast_ratio(props["--bs-alert-color"], props["--bs-alert-bg"])
+        assert ratio >= 4.5, f"{selector} contrast is {ratio:.2f}:1 (< 4.5:1)"
+
+
+def test_freshness_badge_uses_white_text_for_fresh_and_stale_states():
+    fresh_summary = {
+        "latest_date": "2026-03-01",
+        "oldest_date": "2026-02-01",
+        "stale_count": 0,
+        "total_count": 50,
+        "stale_threshold_days": 180,
+    }
+    stale_summary = {
+        "latest_date": "2025-01-15",
+        "oldest_date": "2024-01-01",
+        "stale_count": 12,
+        "total_count": 50,
+        "stale_threshold_days": 180,
+    }
+
+    fresh_div = gbi_app.build_freshness_badges(fresh_summary)
+    fresh_badge = fresh_div.children[0]
+    assert fresh_badge.id == "freshness-badge"
+    assert fresh_badge.color == "success"
+    assert fresh_badge.text_color == "white"
+    assert _contrast_ratio("#ffffff", "#0f6b58") >= 4.5
+
+    stale_div = gbi_app.build_freshness_badges(stale_summary)
+    stale_badge = stale_div.children[0]
+    assert stale_badge.id == "freshness-badge"
+    assert stale_badge.color == "warning"
+    assert stale_badge.text_color == "white"
+    assert _contrast_ratio("#ffffff", "#8a5300") >= 4.5
+
+
+def test_gbi_map_uses_accessible_scales_and_dark_halo_trace():
+    basemap_bg = "#f2f3f0"
+    statuses = gbi_app.df["Status"].unique().tolist()
+    demos = gbi_app.df["Demographic"].unique().tolist()
+    funding = gbi_app.df["Funding_Category"].unique().tolist()
+
+    expected_scales = {
+        "Cohort_Size": gbi_app.ACCESSIBLE_VIRIDIS_SCALE,
+        "Need_Index": gbi_app.ACCESSIBLE_REDS_SCALE,
+        "Viability_Score": gbi_app.ACCESSIBLE_VIRIDIS_SCALE,
+        "Opportunity_Score": gbi_app.ACCESSIBLE_PLASMA_SCALE,
+    }
+
+    for metric, expected_stops in expected_scales.items():
+        fig_map, _fig_donut, _fig_matrix = gbi_app.update_dashboards(
+            metric, statuses, demos, funding, None
+        )
+        assert len(fig_map.data) == 2, f"{metric}: expected halo + primary data trace"
+
+        halo_trace, data_trace = fig_map.data[0], fig_map.data[1]
+        assert halo_trace.type == "scattermap"
+        assert halo_trace.marker.color == "#1f2937"
+        assert halo_trace.marker.opacity == 1.0
+        assert halo_trace.marker.sizemode == "diameter"
+        assert halo_trace.hoverinfo == "skip"
+        assert halo_trace.showlegend is False
+        assert _contrast_ratio(halo_trace.marker.color, basemap_bg) >= 3.0
+
+        assert data_trace.type == "scattermap"
+        assert data_trace.marker.opacity == 0.85
+
+        # Verify halo markers are 3 px larger than rendered data marker diameters
+        sizeref = data_trace.marker.sizeref
+        raw_sizes = list(data_trace.marker.size)
+        halo_sizes = list(halo_trace.marker.size)
+        assert len(halo_sizes) == len(raw_sizes)
+        for raw_s, halo_s in zip(raw_sizes, halo_sizes, strict=True):
+            expected_diam = (float(raw_s) / sizeref) ** 0.5
+            assert abs(float(halo_s) - (expected_diam + 3.0)) < 1e-6
+
+        # Verify continuous colorscale matches expected dark-stop scale and passes 3.0:1 at opacity 0.85
+        scale_colors = [color for _pos, color in fig_map.layout.coloraxis.colorscale]
+        assert scale_colors == expected_stops
+        for stop_hex in scale_colors:
+            blended = _blend_alpha(stop_hex, basemap_bg, 0.85)
+            ratio = _contrast_ratio(blended, basemap_bg)
+            assert ratio >= 3.0, (
+                f"{metric} stop {stop_hex} at opacity 0.85 on {basemap_bg} "
+                f"has contrast {ratio:.2f}:1 (< 3.0:1)"
+            )
