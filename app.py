@@ -15,11 +15,22 @@ from dash import ALL, Input, Output, State, ctx, dash_table, dcc, html
 
 from a11y_helpers import (
     accessible_graph_region,
+    acronym_badge,
     decorative_icon,
     live_region,
     render_accessible_table,
     render_summary_text,
     semantic_heading,
+)
+from theme_tokens import (
+    ACCESSIBLE_CHART_PALETTE,
+    ACCESSIBLE_PLASMA_SCALE,
+    ACCESSIBLE_REDS_SCALE,
+    ACCESSIBLE_VIRIDIS_SCALE,
+    MAP_HALO_COLOR,
+    MAP_HALO_OPACITY,
+    MAP_HALO_SIZE_DELTA,
+    MAP_MARKER_OPACITY,
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -146,7 +157,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
             ],
             id="freshness-badge",
             color="success" if stale_count == 0 else "warning",
-            text_color="white" if stale_count == 0 else "dark",
+            text_color="white",
             className="me-2 px-3 py-2 fs-6",
         )
     ]
@@ -210,17 +221,6 @@ TABLE_COLUMNS = [
 
 df_table = df[TABLE_COLUMNS].copy()
 
-ACCESSIBLE_CHART_PALETTE = [
-    "#005a9c",
-    "#c43e00",
-    "#007256",
-    "#6b3fa0",
-    "#8a5a00",
-    "#a61c5c",
-    "#2c3e50",
-    "#4f6d1a",
-]
-
 PARTNER_LAYER_CONFIG = {
     "Intake_Partner": {
         "title": "Verified Market Share: Guaranteed Income Intake Providers",
@@ -261,6 +261,9 @@ ALLOWED_METRICS = frozenset(METRIC_LEGEND_LABELS.keys())
 ALLOWED_STATUSES = frozenset(str(v) for v in ALL_STATUSES if pd.notna(v) and str(v).strip() != "")
 ALLOWED_DEMOS = frozenset(str(v) for v in ALL_DEMOS if pd.notna(v) and str(v).strip() != "")
 ALLOWED_FUNDING = frozenset(str(v) for v in ALL_FUNDING if pd.notna(v) and str(v).strip() != "")
+ALLOWED_JURISDICTIONS = frozenset(
+    str(v) for v in df["Jurisdiction"].dropna().unique() if str(v).strip() != ""
+)
 
 
 def normalize_filter_values(values, allowlist) -> list[str]:
@@ -279,6 +282,26 @@ def normalize_filter_values(values, allowlist) -> list[str]:
             normalized.append(item)
             seen.add(item)
     return normalized
+
+
+def sanitize_pinned_pilots(pinned_pilots, max_pins: int = MAX_PINNED_PILOTS) -> list[str]:
+    """Sanitize ``pinned-pilots-store`` inputs against ``ALLOWED_JURISDICTIONS``.
+
+    Rejects non-list/tuple inputs, retains only unique strings present in
+    ``ALLOWED_JURISDICTIONS`` while preserving order, and caps the result to
+    ``max_pins`` entries.
+    """
+    if not isinstance(pinned_pilots, (list, tuple)) or max_pins <= 0:
+        return []
+    sanitized = []
+    seen = set()
+    for item in pinned_pilots:
+        if isinstance(item, str) and item in ALLOWED_JURISDICTIONS and item not in seen:
+            sanitized.append(item)
+            seen.add(item)
+            if len(sanitized) >= max_pins:
+                break
+    return sanitized
 
 
 def validate_metric(selected_metric, default: str = DEFAULT_METRIC) -> str:
@@ -470,12 +493,16 @@ def update_pinned_pilots_list(
     jurisdiction: str | None = None,
 ) -> tuple[list[str], str | None]:
     """Pure state transition helper for pinning/unpinning/clearing pilots (max 4)."""
-    current = list(pinned_pilots or [])
+    current = sanitize_pinned_pilots(pinned_pilots)
     if action == "clear":
         return [], None
-    if action == "remove" and jurisdiction:
+    if action == "remove" and isinstance(jurisdiction, str) and jurisdiction:
         return [j for j in current if j != jurisdiction], None
-    if action == "toggle" and jurisdiction:
+    if (
+        action == "toggle"
+        and isinstance(jurisdiction, str)
+        and jurisdiction in ALLOWED_JURISDICTIONS
+    ):
         if jurisdiction in current:
             return [j for j in current if j != jurisdiction], None
         if len(current) >= MAX_PINNED_PILOTS:
@@ -490,7 +517,7 @@ def update_pinned_pilots_list(
 
 def build_comparison_tray_chips(pinned_pilots: list[str] | None):
     """Render removable pill chips for pinned pilots in the Tab 1 comparison tray."""
-    pinned = list(pinned_pilots or [])
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     if not pinned:
         return html.Span(
             "Open any pilot and click Pin to compare 2 to 4 pilots side by side.",
@@ -520,7 +547,7 @@ def build_comparison_tray_chips(pinned_pilots: list[str] | None):
 
 def build_comparison_modal_body(pinned_pilots: list[str] | None):
     """Render the side-by-side comparison table for 2 to 4 pinned pilots."""
-    pinned = list(pinned_pilots or [])
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     matched_rows = []
     for name in pinned:
         matches = df[df["Jurisdiction"] == name]
@@ -669,20 +696,7 @@ def _resolve_multi_filter(selected_values, all_values, allowlist=None):
     return normalize_filter_values(selected_values, target_allowlist)
 
 
-def _acronym_badge(acronym, tooltip_id, definition):
-    """Render an inline acronym span with dotted underline and attached dbc.Tooltip."""
-    return html.Span(
-        [
-            html.Abbr(
-                acronym,
-                id=tooltip_id,
-                title=definition,
-                className="text-decoration-underline",
-                style={"textDecorationStyle": "dotted", "cursor": "help"},
-            ),
-            dbc.Tooltip(definition, target=tooltip_id, placement="top"),
-        ]
-    )
+_acronym_badge = acronym_badge
 
 
 def build_glossary_list():
@@ -1432,7 +1446,7 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
 # ---------------------------------------------------------
 # 2. Multi-Dashboard UI Layout
 # ---------------------------------------------------------
-app = dash.Dash(__name__, external_stylesheets=[dbc.themes.FLATLY, dbc.icons.BOOTSTRAP])
+app = dash.Dash(__name__, external_stylesheets=[dbc.icons.BOOTSTRAP])
 app.title = "Guaranteed Basic Income (GBI) Strategic Evaluation Engine"
 app.index_string = """<!DOCTYPE html>
 <html lang="en">
@@ -1522,6 +1536,7 @@ app.layout = dbc.Container(
         live_region("dashboard-alert-live", politeness="assertive"),
         live_region("vendor-status-live", politeness="polite"),
         live_region("vendor-alert-live", politeness="assertive"),
+        live_region("comparison-status-live", politeness="polite"),
         # GLOBAL DYNAMIC KPI SUMMARY STRIP
         dbc.Row(
             id="kpi-summary-strip",
@@ -1552,6 +1567,7 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 html.Div(
                     id="tab-1-panel",
+                    role="tabpanel",
                     style={"display": "block"},
                     children=[
                         dbc.Row(
@@ -1696,6 +1712,27 @@ app.layout = dbc.Container(
                                                             ),
                                                             html.Hr(className="my-2"),
                                                             dbc.Button(
+                                                            html.Label(
+                                                                "5. Inspect Program (Keyboard):",
+                                                                id="program-selector-label",
+                                                                htmlFor="program-selector",
+                                                                className="fw-bold mb-2 text-dark small",
+                                                            ),
+                                                            dcc.Dropdown(
+                                                                id="program-selector",
+                                                                options=ALL_JURISDICTION_OPTIONS,
+                                                                placeholder="Select a jurisdiction...",
+                                                                className="mb-2",
+                                                            ),
+                                                            dbc.Button(
+                                                                "Open Program Details",
+                                                                id="open-details-btn",
+                                                                color="secondary",
+                                                                size="sm",
+                                                                className="w-100 mb-3",
+                                                            ),
+                                                            html.Hr(className="my-2"),
+                                                            html.Button(
                                                                 [
                                                                     decorative_icon(
                                                                         "bi bi-book me-2"
@@ -1703,9 +1740,12 @@ app.layout = dbc.Container(
                                                                     "Policy Terms & Acronym Glossary",
                                                                 ],
                                                                 id="policy-glossary-toggle",
-                                                                color="link",
-                                                                size="sm",
-                                                                className="w-100 text-start px-0 fw-semibold text-decoration-none",
+                                                                type="button",
+                                                                className="btn btn-link btn-sm w-100 text-start px-0 fw-semibold text-decoration-none",
+                                                                **{
+                                                                    "aria-expanded": "false",
+                                                                    "aria-controls": "policy-glossary-collapse",
+                                                                },
                                                             ),
                                                             dbc.Collapse(
                                                                 dbc.Card(
@@ -1921,6 +1961,7 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 html.Div(
                     id="tab-market-panel",
+                    role="tabpanel",
                     style={"display": "none"},
                     children=[
                         # Read-only Active Filter Banner inheriting Tab 1 filters
@@ -1969,21 +2010,31 @@ app.layout = dbc.Container(
                                                                 visual_level=6,
                                                                 class_name="fw-bold text-white mb-0",
                                                             ),
-                                                            dbc.RadioItems(
-                                                                id="partner-layer-selector",
-                                                                options=[
-                                                                    {
-                                                                        "label": "Intake Software",
-                                                                        "value": "Intake_Partner",
-                                                                    },
-                                                                    {
-                                                                        "label": "Disbursement Fintech",
-                                                                        "value": "Disbursement_Partner",
-                                                                    },
+                                                            html.Fieldset(
+                                                                [
+                                                                    html.Legend(
+                                                                        "Partner layer",
+                                                                        id="partner-layer-legend",
+                                                                        className="visually-hidden",
+                                                                    ),
+                                                                    dbc.RadioItems(
+                                                                        id="partner-layer-selector",
+                                                                        options=[
+                                                                            {
+                                                                                "label": "Intake Software",
+                                                                                "value": "Intake_Partner",
+                                                                            },
+                                                                            {
+                                                                                "label": "Disbursement Fintech",
+                                                                                "value": "Disbursement_Partner",
+                                                                            },
+                                                                        ],
+                                                                        value="Intake_Partner",
+                                                                        inline=True,
+                                                                        className="small text-white mb-0",
+                                                                    ),
                                                                 ],
-                                                                value="Intake_Partner",
-                                                                inline=True,
-                                                                className="small text-white mb-0",
+                                                                className="border-0 p-0 m-0",
                                                             ),
                                                         ],
                                                         className="d-flex flex-wrap justify-content-between align-items-center gap-2",
@@ -2188,6 +2239,7 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 html.Div(
                     id="tab-2-panel",
+                    role="tabpanel",
                     style={"display": "none"},
                     children=[
                         dbc.Row(
@@ -2385,7 +2437,8 @@ app.layout = dbc.Container(
                         [
                             decorative_icon("bi bi-layout-split me-2 text-primary"),
                             "Side-by-Side Pilot Comparison",
-                        ]
+                        ],
+                        id="comparison-modal-title",
                     )
                 ),
                 dbc.ModalBody(id="comparison-modal-body"),
@@ -2408,6 +2461,7 @@ app.layout = dbc.Container(
                 ),
             ],
             id="comparison-modal",
+            labelledby="comparison-modal-title",
             size="xl",
             scrollable=True,
             centered=True,
@@ -2441,15 +2495,19 @@ def toggle_tab_panels(active_tab):
 
 
 @app.callback(
-    Output("policy-glossary-collapse", "is_open"),
+    [
+        Output("policy-glossary-collapse", "is_open"),
+        Output("policy-glossary-toggle", "aria-expanded"),
+    ],
     [Input("policy-glossary-toggle", "n_clicks")],
     [State("policy-glossary-collapse", "is_open")],
     prevent_initial_call=True,
 )
 def toggle_policy_glossary(n_clicks, is_open):
     if not n_clicks:
-        return is_open
-    return not is_open
+        return is_open, "true" if is_open else "false"
+    next_open = not is_open
+    return next_open, "true" if next_open else "false"
 
 
 @app.callback(
@@ -2841,36 +2899,49 @@ def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
     metric = validate_metric(selected_metric)
     metric_label = METRIC_LEGEND_LABELS.get(metric, metric)
     count = len(filtered_df)
+    table_max_rows = max(count, 50)
     map_summary = html.P(
         f"Map showing {count} guaranteed income programs colored by {metric_label}."
     )
-    map_table = dbc.Table.from_dataframe(
-        filtered_df[["Jurisdiction", "Status", metric]].head(10),
-        striped=True,
-        bordered=True,
-        hover=True,
-        size="sm",
+    map_table = render_accessible_table(
+        filtered_df,
+        caption=f"Guaranteed Income Programs by {metric_label}",
+        columns=[
+            ("Jurisdiction", "Jurisdiction"),
+            ("Status", "Status"),
+            (metric, metric_label),
+        ],
+        max_rows=table_max_rows,
     )
 
     funding_counts = filtered_df.groupby("Funding_Category").size().reset_index(name="Programs")
     donut_summary = html.P(
         f"Funding distribution across {len(funding_counts)} funding categories covering {count} programs."
     )
-    donut_table = dbc.Table.from_dataframe(
-        funding_counts, striped=True, bordered=True, hover=True, size="sm"
+    donut_table = render_accessible_table(
+        funding_counts,
+        caption="Funding Mechanism Distribution",
+        columns=[
+            ("Funding_Category", "Funding Category"),
+            ("Programs", "Programs"),
+        ],
+        max_rows=table_max_rows,
     )
 
     matrix_summary = html.P(
         f"Strategic evaluation scatter plot comparing Structural Need and Launch Viability for {count} programs."
     )
-    matrix_table = dbc.Table.from_dataframe(
-        filtered_df[
-            ["Jurisdiction", "Status", "Need_Index", "Viability_Score", "Cohort_Size"]
-        ].head(10),
-        striped=True,
-        bordered=True,
-        hover=True,
-        size="sm",
+    matrix_table = render_accessible_table(
+        filtered_df,
+        caption="Strategic Evaluation Matrix Data",
+        columns=[
+            ("Jurisdiction", "Jurisdiction"),
+            ("Status", "Status"),
+            ("Need_Index", "Structural Need Index"),
+            ("Viability_Score", "Launch Viability Score"),
+            ("Cohort_Size", "Cohort Size"),
+        ],
+        max_rows=table_max_rows,
     )
     return map_summary, map_table, donut_summary, donut_table, matrix_summary, matrix_table
 
@@ -2887,7 +2958,15 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
     summary = html.P(
         f"{cfg['partner_label']} share across {len(valid_df)} verified pilots and {len(counts)} providers."
     )
-    table = dbc.Table.from_dataframe(counts, striped=True, bordered=True, hover=True, size="sm")
+    table = render_accessible_table(
+        counts,
+        caption=f"{cfg['partner_label']} Market Share",
+        columns=[
+            (layer, cfg["partner_label"]),
+            ("Programs", "Programs"),
+        ],
+        max_rows=max(len(filtered_df), 50),
+    )
     return summary, table
 
 
@@ -3033,7 +3112,7 @@ def update_dashboards(
         filtered_df["Visual_Size"] = np.sqrt(filtered_df["Cohort_Size"].replace(0, 10)) + 4
         size_col = "Visual_Size"
         color_col = "Cohort_Size"
-        color_scale = "Viridis"
+        color_scale = ACCESSIBLE_VIRIDIS_SCALE
         max_map_size = 35
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3044,7 +3123,7 @@ def update_dashboards(
     elif selected_metric == "Need_Index":
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Reds"
+        color_scale = ACCESSIBLE_REDS_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3056,7 +3135,7 @@ def update_dashboards(
     elif selected_metric == "Viability_Score":
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Viridis"
+        color_scale = ACCESSIBLE_VIRIDIS_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3068,7 +3147,7 @@ def update_dashboards(
     else:
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Plasma"
+        color_scale = ACCESSIBLE_PLASMA_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3094,9 +3173,34 @@ def update_dashboards(
         labels={color_col: current_label},
     )
     fig_map.update_traces(
-        marker={"opacity": 0.85},
+        marker={"opacity": MAP_MARKER_OPACITY},
         hovertemplate=map_hovertemplate,
     )
+    primary_trace = fig_map.data[0]
+    raw_sizes = np.asarray(primary_trace.marker.size, dtype=float)
+    sizeref = primary_trace.marker.sizeref
+    if sizeref and sizeref > 0:
+        if primary_trace.marker.sizemode == "area":
+            base_diameters = np.sqrt(np.maximum(raw_sizes, 0.0) / float(sizeref))
+        else:
+            base_diameters = np.maximum(raw_sizes, 0.0) / float(sizeref)
+    else:
+        base_diameters = np.maximum(raw_sizes, 0.0)
+    halo_trace = go.Scattermap(
+        lat=filtered_df["Lat"],
+        lon=filtered_df["Lon"],
+        mode="markers",
+        marker={
+            "size": (base_diameters + MAP_HALO_SIZE_DELTA).tolist(),
+            "sizemode": "diameter",
+            "color": MAP_HALO_COLOR,
+            "opacity": MAP_HALO_OPACITY,
+        },
+        hoverinfo="skip",
+        showlegend=False,
+    )
+    fig_map.add_trace(halo_trace)
+    fig_map.data = (fig_map.data[-1], *fig_map.data[:-1])
     fig_map.update_layout(
         autosize=True,
         margin={"r": 0, "t": 0, "l": 0, "b": 0},
@@ -3300,7 +3404,11 @@ def display_click_data(
         Output("offcanvas-details", "is_open", allow_duplicate=True),
         Output("offcanvas-content", "children", allow_duplicate=True),
     ],
-    [Input("open-details-btn", "n_clicks"), Input("datatable-interactivity", "selected_rows")],
+    [
+        Input("open-details-btn", "n_clicks"),
+        Input("datatable-interactivity", "selected_rows"),
+        Input("open-table-details-btn", "n_clicks"),
+    ],
     [
         State("offcanvas-details", "is_open"),
         State("jurisdiction-search", "value"),
@@ -3312,6 +3420,7 @@ def display_click_data(
 def _keyboard_program_details_callback(
     open_btn_clicks,
     selected_rows,
+    open_table_btn_clicks,
     is_open,
     selected_program,
     derived_virtual_data,
@@ -3321,7 +3430,7 @@ def _keyboard_program_details_callback(
     return display_keyboard_program_details(
         open_btn_clicks=open_btn_clicks,
         selected_rows=selected_rows,
-        open_table_btn_clicks=None,
+        open_table_btn_clicks=open_table_btn_clicks,
         is_open=is_open,
         selected_program=selected_program,
         table_data=rows,
@@ -3349,7 +3458,10 @@ def display_keyboard_program_details(
     ):
         loc_name = selected_program.strip()
     elif (
-        trigger_id in ("datatable-interactivity", "open-table-details-btn")
+        (
+            trigger_id == "datatable-interactivity"
+            or (trigger_id == "open-table-details-btn" and open_table_btn_clicks)
+        )
         and isinstance(selected_rows, list)
         and selected_rows
     ):
@@ -3474,6 +3586,7 @@ def sync_active_jurisdiction(
     [
         Output("pinned-pilots-store", "data"),
         Output("pin-limit-message-store", "data"),
+        Output("comparison-status-live", "children"),
     ],
     [
         Input("offcanvas-pin-btn", "n_clicks"),
@@ -3499,33 +3612,52 @@ def manage_pinned_pilots(
 ):
     cb_ctx = dash.callback_context
     if not getattr(cb_ctx, "triggered", None):
-        return dash.no_update, dash.no_update
+        return dash.no_update, dash.no_update, dash.no_update
 
     triggered_item = cb_ctx.triggered[0]
     if not isinstance(triggered_item, dict) or not triggered_item.get("value"):
-        return dash.no_update, dash.no_update
+        return dash.no_update, dash.no_update, dash.no_update
 
     raw_id = str(triggered_item.get("prop_id", "")).rsplit(".", 1)[0]
     if raw_id in ("clear-pins-btn", "modal-clear-pins-btn"):
-        return update_pinned_pilots_list(pinned_pilots, "clear")
+        updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "clear")
+        return updated, limit_msg, "Cleared all pinned pilots from comparison."
 
     if raw_id == "offcanvas-pin-btn":
         if not isinstance(active_jurisdiction, str) or not active_jurisdiction.strip():
-            return dash.no_update, dash.no_update
-        return update_pinned_pilots_list(pinned_pilots, "toggle", active_jurisdiction)
+            return dash.no_update, dash.no_update, dash.no_update
+        target = active_jurisdiction.strip()
+        prior = list(pinned_pilots or [])
+        updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "toggle", target)
+        if limit_msg:
+            status_msg = limit_msg
+        elif target in prior and target not in updated:
+            status_msg = (
+                f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+            )
+        else:
+            status_msg = (
+                f"Pinned {target} for comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+            )
+        return updated, limit_msg, status_msg
 
     if raw_id.startswith("{"):
         try:
             parsed = json.loads(raw_id)
         except ValueError:
-            return dash.no_update, dash.no_update
+            return dash.no_update, dash.no_update, dash.no_update
         if isinstance(parsed, dict) and parsed.get("type") in (
             "unpin-chip-btn",
             "modal-unpin-btn",
         ):
-            return update_pinned_pilots_list(pinned_pilots, "remove", parsed.get("index"))
+            target = parsed.get("index")
+            updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "remove", target)
+            status_msg = (
+                f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+            )
+            return updated, limit_msg, status_msg
 
-    return dash.no_update, dash.no_update
+    return dash.no_update, dash.no_update, dash.no_update
 
 
 @app.callback(
@@ -3551,9 +3683,7 @@ def manage_pinned_pilots(
     ],
 )
 def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message):
-    pinned = (
-        [p for p in pinned_pilots if isinstance(p, str)] if isinstance(pinned_pilots, list) else []
-    )
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     count = len(pinned)
     is_pinned = bool(isinstance(active_jurisdiction, str) and active_jurisdiction in pinned)
 
@@ -3627,9 +3757,7 @@ def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
     if not trigger_id:
         return is_open
 
-    pinned = (
-        [p for p in pinned_pilots if isinstance(p, str)] if isinstance(pinned_pilots, list) else []
-    )
+    pinned = sanitize_pinned_pilots(pinned_pilots)
     if trigger_id == "open-compare-modal-btn" and open_clicks:
         return len(pinned) >= 2
     if trigger_id == "close-compare-modal-btn" and close_clicks:

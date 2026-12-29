@@ -199,7 +199,7 @@ def test_pin_unpin_max_4_limit_and_clear_workflow():
 
     # Pin first 4 pilots
     for idx in range(4):
-        pinned, msg = _run_with_triggered(
+        pinned, msg, status_msg = _run_with_triggered(
             "offcanvas-pin-btn.n_clicks",
             idx + 1,
             gbi_app.manage_pinned_pilots,
@@ -213,9 +213,10 @@ def test_pin_unpin_max_4_limit_and_clear_workflow():
         )
         assert len(pinned) == idx + 1
         assert msg is None
+        assert pilots[idx] in status_msg
 
     # Attempt to pin a 5th pilot -> blocked with inline limit message, existing pins preserved
-    pinned_after_fifth, limit_msg = _run_with_triggered(
+    pinned_after_fifth, limit_msg, limit_status = _run_with_triggered(
         "offcanvas-pin-btn.n_clicks",
         5,
         gbi_app.manage_pinned_pilots,
@@ -231,6 +232,7 @@ def test_pin_unpin_max_4_limit_and_clear_workflow():
     assert limit_msg is not None
     assert "limit" in limit_msg.lower()
     assert "4" in limit_msg
+    assert limit_status == limit_msg
 
     # Verify UI sync displays inline limit feedback and enables Compare button
     ui_outputs = gbi_app.sync_pinned_comparison_ui(pinned_after_fifth, pilots[4], limit_msg)
@@ -248,7 +250,7 @@ def test_pin_unpin_max_4_limit_and_clear_workflow():
         json.dumps({"index": pilots[1], "type": "unpin-chip-btn"}, separators=(",", ":"))
         + ".n_clicks"
     )
-    pinned_after_remove, msg_after_remove = _run_with_triggered(
+    pinned_after_remove, msg_after_remove, remove_status = _run_with_triggered(
         chip_prop,
         1,
         gbi_app.manage_pinned_pilots,
@@ -263,9 +265,10 @@ def test_pin_unpin_max_4_limit_and_clear_workflow():
     assert pilots[1] not in pinned_after_remove
     assert len(pinned_after_remove) == 3
     assert msg_after_remove is None
+    assert pilots[1] in remove_status
 
     # Clear all pins
-    pinned_cleared, msg_cleared = _run_with_triggered(
+    pinned_cleared, msg_cleared, clear_status = _run_with_triggered(
         "clear-pins-btn.n_clicks",
         1,
         gbi_app.manage_pinned_pilots,
@@ -279,6 +282,7 @@ def test_pin_unpin_max_4_limit_and_clear_workflow():
     )
     assert pinned_cleared == []
     assert msg_cleared is None
+    assert "cleared" in clear_status.lower()
 
 
 def test_comparison_modal_renders_all_required_fields_and_fallbacks():

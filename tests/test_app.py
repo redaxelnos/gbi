@@ -276,14 +276,15 @@ def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
         fig_map, _fig_donut, fig_matrix = gbi_app.update_dashboards(
             metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
         )
-        map_hover = fig_map.data[0].hovertemplate
+        primary_map_trace = fig_map.data[-1]
+        map_hover = primary_map_trace.hovertemplate
         assert expected_label in map_hover
         assert expected_custom_idx in map_hover
         assert "Status: %{customdata[0]}" in map_hover
         assert "%{customdata[1]:,}" in map_hover
         assert "Opportunity Score:" in map_hover
         # All 5 fields passed in map customdata: Status, Cohort_Size, Opportunity_Score, Need_Index, Viability_Score
-        assert len(fig_map.data[0].customdata[0]) == 5
+        assert len(primary_map_trace.customdata[0]) == 5
 
         # Risk matrix must use true Cohort_Size, Status, and Opportunity_Score in customdata and never %{marker.size}
         for trace in fig_matrix.data:
@@ -365,8 +366,8 @@ def test_plain_language_acronyms_tooltips_and_glossary():
     for acronym in ("GBI", "UBI", "ARPA", "ALICE", "CGIR", "TANF", "RFP", "RCT"):
         assert acronym in glossary_text, f"Missing glossary entry for {acronym}"
 
-    assert gbi_app.toggle_policy_glossary(1, False) is True
-    assert gbi_app.toggle_policy_glossary(2, True) is False
+    assert gbi_app.toggle_policy_glossary(1, False) == (True, "true")
+    assert gbi_app.toggle_policy_glossary(2, True) == (False, "false")
 
 
 def test_empty_states_on_all_charts_and_kpis():
