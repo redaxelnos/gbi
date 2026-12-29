@@ -5,7 +5,7 @@ import io
 import os
 import re
 from collections.abc import Sequence
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import dash
 import dash_bootstrap_components as dbc
@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from dash import ALL, Input, Output, State, ctx, dash_table, dcc, html
+from dash import ALL, ClientsideFunction, Input, Output, State, ctx, dash_table, dcc, html
 
 from a11y_helpers import (
     accessible_graph_region,
@@ -538,6 +538,154 @@ def validate_metric(selected_metric, default: str = DEFAULT_METRIC) -> str:
     if isinstance(selected_metric, str) and selected_metric in ALLOWED_METRICS:
         return selected_metric
     return default
+
+
+DEFAULT_TAB = "tab-1"
+ALLOWED_TABS = frozenset({"tab-1", "tab-market", "tab-2"})
+URL_PARAM_ORDER = ("tab", "metric", "status", "demo", "funding", "donut", "pilot", "compare")
+
+
+def _order_by_reference(values: list[str], reference: list[str]) -> list[str]:
+    """Return ``values`` ordered according to ``reference`` for canonical serialization."""
+    value_set = set(values)
+    return [item for item in reference if item in value_set]
+
+
+def parse_url_state(search: str | None) -> dict:
+    """Parse and validate dashboard state from a ``dcc.Location.search`` query string.
+
+    Unknown keys and non-allowlisted values are ignored safely, falling back to
+    validated defaults without raising exceptions.
+    """
+    defaults = {
+        "tab": DEFAULT_TAB,
+        "metric": DEFAULT_METRIC,
+        "statuses": list(ALL_STATUSES),
+        "demos": [],
+        "funding": [],
+        "donut": None,
+        "pilot": None,
+        "compare": [],
+    }
+    if not isinstance(search, str) or not search.strip():
+        return defaults
+
+    raw_query = search.lstrip("?")
+    if not raw_query:
+        return defaults
+
+    params = parse_qs(raw_query, keep_blank_values=True)
+
+    raw_tab = params.get("tab", [None])[0]
+    tab = raw_tab if isinstance(raw_tab, str) and raw_tab in ALLOWED_TABS else DEFAULT_TAB
+
+    raw_metric = params.get("metric", [None])[0]
+    metric = validate_metric(raw_metric, default=DEFAULT_METRIC)
+
+    if "status" in params:
+        raw_statuses = params["status"]
+        if raw_statuses == [""]:
+            statuses = []
+        else:
+            valid_statuses = normalize_filter_values(raw_statuses, ALLOWED_STATUSES)
+            statuses = (
+                _order_by_reference(valid_statuses, ALL_STATUSES)
+                if valid_statuses
+                else list(ALL_STATUSES)
+            )
+    else:
+        statuses = list(ALL_STATUSES)
+
+    demos = _order_by_reference(
+        normalize_filter_values(params.get("demo", []), ALLOWED_DEMOS),
+        ALL_DEMOS,
+    )
+    funding = _order_by_reference(
+        normalize_filter_values(params.get("funding", []), ALLOWED_FUNDING),
+        ALL_FUNDING,
+    )
+
+    raw_donut = params.get("donut", [None])[0]
+    donut = raw_donut if isinstance(raw_donut, str) and raw_donut in ALLOWED_FUNDING else None
+
+    raw_pilot = params.get("pilot", [None])[0]
+    pilot = raw_pilot if isinstance(raw_pilot, str) and raw_pilot in ALLOWED_JURISDICTIONS else None
+
+    compare = sanitize_pinned_pilots(params.get("compare", []), max_pins=MAX_PINNED_PILOTS)
+
+    return {
+        "tab": tab,
+        "metric": metric,
+        "statuses": statuses,
+        "demos": demos,
+        "funding": funding,
+        "donut": donut,
+        "pilot": pilot,
+        "compare": compare,
+    }
+
+
+def serialize_url_state(
+    tab: str | None = DEFAULT_TAB,
+    metric: str | None = DEFAULT_METRIC,
+    statuses=None,
+    demos=None,
+    funding=None,
+    donut: str | None = None,
+    pilot: str | None = None,
+    compare=None,
+) -> str:
+    """Serialize non-default dashboard state into a canonical ``?key=value`` query string.
+
+    Omits values that match defaults (``tab-1``, ``DEFAULT_METRIC``, all statuses selected,
+    empty demographic/funding filters, no donut slice, no open pilot, and no pinned pilots).
+    """
+    valid_tab = tab if isinstance(tab, str) and tab in ALLOWED_TABS else DEFAULT_TAB
+    valid_metric = validate_metric(metric, default=DEFAULT_METRIC)
+
+    if statuses is None:
+        valid_statuses = list(ALL_STATUSES)
+    else:
+        valid_statuses = _order_by_reference(
+            normalize_filter_values(statuses, ALLOWED_STATUSES),
+            ALL_STATUSES,
+        )
+
+    valid_demos = _order_by_reference(
+        normalize_filter_values(demos, ALLOWED_DEMOS),
+        ALL_DEMOS,
+    )
+    valid_funding = _order_by_reference(
+        normalize_filter_values(funding, ALLOWED_FUNDING),
+        ALL_FUNDING,
+    )
+    valid_donut = donut if isinstance(donut, str) and donut in ALLOWED_FUNDING else None
+    valid_pilot = pilot if isinstance(pilot, str) and pilot in ALLOWED_JURISDICTIONS else None
+    valid_compare = sanitize_pinned_pilots(compare, max_pins=MAX_PINNED_PILOTS)
+
+    pairs: list[tuple[str, str | list[str]]] = []
+    if valid_tab != DEFAULT_TAB:
+        pairs.append(("tab", valid_tab))
+    if valid_metric != DEFAULT_METRIC:
+        pairs.append(("metric", valid_metric))
+    if len(valid_statuses) == 0:
+        pairs.append(("status", ""))
+    elif set(valid_statuses) != ALLOWED_STATUSES:
+        pairs.append(("status", valid_statuses))
+    if valid_demos:
+        pairs.append(("demo", valid_demos))
+    if valid_funding:
+        pairs.append(("funding", valid_funding))
+    if valid_donut:
+        pairs.append(("donut", valid_donut))
+    if valid_pilot:
+        pairs.append(("pilot", valid_pilot))
+    if valid_compare:
+        pairs.append(("compare", valid_compare))
+
+    if not pairs:
+        return ""
+    return f"?{urlencode(pairs, doseq=True)}"
 
 
 def extract_click_value(
@@ -1227,7 +1375,7 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
         if filtered_df.empty:
             empty_msg = (
                 f"No verified {partner_label.lower()} data matches the current filters.<br>"
-                "Adjust filters or click 'Reset Chart Filter'."
+                "Adjust filters or click 'Reset All Filters'."
             )
         else:
             count = len(filtered_df)
@@ -1235,7 +1383,7 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
             empty_msg = (
                 f"No verified {partner_label.lower()} data matches the current filters.<br>"
                 f"All {count} matching {noun} currently have 'Unknown' or 'Pending RFP' {partner_label.lower()}s.<br>"
-                "Adjust filters or click 'Reset Chart Filter'."
+                "Adjust filters or click 'Reset All Filters'."
             )
         return build_empty_figure(title, empty_msg)
 
@@ -2148,6 +2296,7 @@ app.layout = dbc.Container(
             href="#main-content",
             className="visually-hidden-focusable position-absolute top-0 start-0 p-2 bg-primary text-white rounded",
         ),
+        dcc.Location(id="url", refresh=False),
         dcc.Store(id="donut-funding-store", data=None),
         dcc.Store(
             id="shared-filter-store",
@@ -2198,7 +2347,23 @@ app.layout = dbc.Container(
                     ),
                     dbc.Col(
                         [
-                            build_freshness_badges(freshness_summary),
+                            html.Div(
+                                [
+                                    build_freshness_badges(freshness_summary),
+                                    dbc.Button(
+                                        [
+                                            decorative_icon("bi bi-link-45deg me-1"),
+                                            "Copy View Link",
+                                        ],
+                                        id="copy-view-link-btn",
+                                        color="outline-primary",
+                                        size="sm",
+                                        className="d-inline-flex align-items-center text-nowrap mb-2",
+                                        title="Copy shareable link to the current dashboard view",
+                                    ),
+                                ],
+                                className="d-flex flex-column align-items-md-end gap-1",
+                            ),
                         ],
                         md=4,
                         className="d-flex justify-content-md-end align-items-start",
@@ -2904,50 +3069,6 @@ app.layout = dbc.Container(
                                             ],
                                             className="shadow-sm border-0 rounded mt-3 mb-4",
                                         ),
-                                        dbc.Card(
-                                            [
-                                                dbc.CardHeader(
-                                                    semantic_heading(
-                                                        [
-                                                            decorative_icon(
-                                                                "bi bi-credit-card-2-front me-2"
-                                                            ),
-                                                            "Verified Disbursement Partner Share",
-                                                        ],
-                                                        level=2,
-                                                        visual_level=6,
-                                                        class_name="fw-bold text-white mb-0",
-                                                    ),
-                                                    className="bg-dark text-white",
-                                                ),
-                                                dbc.CardBody(
-                                                    [
-                                                        html.P(
-                                                            "Comparing verified fintech and disbursement partners executing direct cash transfers.",
-                                                            className="text-muted small mb-2",
-                                                        ),
-                                                        accessible_graph_region(
-                                                            dcc.Loading(
-                                                                id="loading-disbursement-bar-chart",
-                                                                type="circle",
-                                                                color="#0f6b58",
-                                                                children=dcc.Graph(
-                                                                    id="disbursement-bar-chart",
-                                                                    style={
-                                                                        "height": "44vh",
-                                                                        "minHeight": "360px",
-                                                                    },
-                                                                ),
-                                                            ),
-                                                            region_label="Verified Disbursement Partner Market Share Chart",
-                                                            summary_id="disbursement-summary",
-                                                            table_id="disbursement-table",
-                                                        ),
-                                                    ]
-                                                ),
-                                            ],
-                                            className="shadow-sm border-0 rounded mb-4",
-                                        ),
                                     ],
                                     md=8,
                                 ),
@@ -3251,12 +3372,31 @@ app.layout = dbc.Container(
                     [
                         html.Div(
                             [
-                                dbc.Button(
-                                    [decorative_icon("bi bi-pin-angle me-1"), "Pin for Comparison"],
-                                    id="offcanvas-pin-btn",
-                                    color="outline-primary",
-                                    size="sm",
-                                    disabled=True,
+                                html.Div(
+                                    [
+                                        dbc.Button(
+                                            [
+                                                decorative_icon("bi bi-pin-angle me-1"),
+                                                "Pin for Comparison",
+                                            ],
+                                            id="offcanvas-pin-btn",
+                                            color="outline-primary",
+                                            size="sm",
+                                            disabled=True,
+                                        ),
+                                        dbc.Button(
+                                            [
+                                                decorative_icon("bi bi-link-45deg me-1"),
+                                                "Copy Pilot Link",
+                                            ],
+                                            id="copy-pilot-link-btn",
+                                            color="outline-success",
+                                            size="sm",
+                                            disabled=True,
+                                            title="Copy shareable link to this pilot and current filters",
+                                        ),
+                                    ],
+                                    className="d-flex flex-wrap align-items-center gap-2",
                                 ),
                                 dbc.Badge(
                                     "0 / 4 pinned",
@@ -3265,8 +3405,9 @@ app.layout = dbc.Container(
                                     className="ms-2",
                                 ),
                             ],
-                            className="d-flex align-items-center justify-content-between",
+                            className="d-flex flex-wrap align-items-center justify-content-between gap-2",
                         ),
+                        html.Div(id="copy-pilot-link-feedback", className="mt-2"),
                         html.Div(id="offcanvas-pin-feedback", className="mt-2"),
                     ],
                     id="offcanvas-pin-controls",
@@ -3297,6 +3438,20 @@ app.layout = dbc.Container(
                             size="sm",
                             className="me-auto",
                         ),
+                        html.Span(
+                            id="copy-comparison-link-feedback",
+                            className="d-inline-flex align-items-center",
+                        ),
+                        dbc.Button(
+                            [
+                                decorative_icon("bi bi-link-45deg me-1"),
+                                "Copy Comparison Link",
+                            ],
+                            id="copy-comparison-link-btn",
+                            color="outline-success",
+                            size="sm",
+                            title="Copy shareable link to this side-by-side pilot comparison",
+                        ),
                         dbc.Button(
                             [
                                 decorative_icon("bi bi-file-earmark-text me-1"),
@@ -3323,7 +3478,8 @@ app.layout = dbc.Container(
                             color="secondary",
                             size="sm",
                         ),
-                    ]
+                    ],
+                    className="flex-wrap gap-2",
                 ),
             ],
             id="comparison-modal",
@@ -3502,12 +3658,20 @@ def sync_donut_selection(
     reset_clicks,
     directory_reset_clicks=None,
     tab2_reset_clicks=None,
+    current_donut=None,
 ):
     triggered_prop = _get_triggered_id()
     if triggered_prop == "funding-donut":
         clicked_category = extract_click_value(donut_click, field="label")
         if clicked_category and clicked_category in ALLOWED_FUNDING:
             return clicked_category
+    if (
+        triggered_prop == "funding-filter"
+        and isinstance(current_donut, str)
+        and current_donut in ALLOWED_FUNDING
+        and normalize_filter_values(selected_funding, ALLOWED_FUNDING) == [current_donut]
+    ):
+        return current_donut
     return None
 
 
@@ -3668,6 +3832,10 @@ def render_vendor_chart(
     selected_funding,
     donut_funding=None,
     partner_column="Intake_Partner",
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     if active_tab != "tab-market":
         return dash.no_update, dash.no_update, dash.no_update
@@ -3676,7 +3844,14 @@ def render_vendor_chart(
     cfg = PARTNER_LAYER_CONFIG[layer]
 
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     valid_df = filtered_df[
         filtered_df[layer].notna()
@@ -3709,7 +3884,29 @@ def render_vendor_chart(
     return fig, status_msg, ""
 
 
+@app.callback(
+    [
+        Output("vendor-bar-chart", "figure"),
+        Output("vendor-chart-header", "children"),
+        Output("vendor-chart-subtitle", "children"),
+        Output("vendor-status-live", "children"),
+        Output("vendor-alert-live", "children"),
+    ],
+    [
+        Input("tabs", "active_tab"),
+        Input("partner-layer-selector", "value"),
+        Input("shared-filter-store", "data"),
+    ],
+)
 def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
+    if active_tab != "tab-market":
+        return (
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
     layer = partner_layer if partner_layer in PARTNER_LAYER_CONFIG else "Intake_Partner"
     cfg = PARTNER_LAYER_CONFIG[layer]
     header = [html.I(className=cfg["icon"], **{"aria-hidden": "true"}), cfg["header"]]
@@ -3720,6 +3917,10 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
     demos = state.get("demos", ALL_DEMOS)
     funding = state.get("funding", ALL_FUNDING)
     donut_funding = state.get("donut_funding")
+    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
+    include_unspecified = state.get("include_unspecified", True)
+    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
+    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
 
     fig, status_msg, alert_msg = render_vendor_chart(
         active_tab,
@@ -3728,6 +3929,10 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
         funding,
         donut_funding=donut_funding,
         partner_column=layer,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     return fig, header, subtitle, status_msg, alert_msg
 
@@ -3736,21 +3941,39 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
     [
         Output("vendor-summary", "children"),
         Output("vendor-table", "children"),
-        Output("disbursement-summary", "children"),
-        Output("disbursement-table", "children"),
     ],
     [
         Input("tabs", "active_tab"),
-        Input("status-filter", "value"),
-        Input("demo-filter", "value"),
-        Input("funding-filter", "value"),
-        Input("donut-funding-store", "data"),
-        Input("monthly-payment-filter", "value"),
-        Input("include-unspecified-amounts", "value"),
-        Input("cohort-size-filter", "value"),
-        Input("launch-year-filter", "value"),
+        Input("partner-layer-selector", "value"),
+        Input("shared-filter-store", "data"),
     ],
 )
+def _update_vendor_a11y_summary_callback(active_tab, partner_layer, filter_state):
+    if active_tab != "tab-market":
+        return dash.no_update, dash.no_update
+    layer = partner_layer if partner_layer in PARTNER_LAYER_CONFIG else "Intake_Partner"
+    state = filter_state if isinstance(filter_state, dict) else {}
+    statuses = state.get("statuses", ALL_STATUSES)
+    demos = state.get("demos", ALL_DEMOS)
+    funding = state.get("funding", ALL_FUNDING)
+    donut_funding = state.get("donut_funding")
+    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
+    include_unspecified = state.get("include_unspecified", True)
+    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
+    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
+    filtered_df = filter_dataframe(
+        statuses,
+        demos,
+        funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+    )
+    return build_vendor_a11y_summary(filtered_df, layer)
+
+
 def update_vendor_a11y_summary(
     active_tab,
     selected_statuses,
@@ -3875,25 +4098,6 @@ def render_vendor_charts(
     return _build_vendor_charts_from_df(filtered_df)
 
 
-@app.callback(
-    [
-        Output("vendor-bar-chart", "figure"),
-        Output("disbursement-bar-chart", "figure"),
-        Output("vendor-status-live", "children"),
-        Output("vendor-alert-live", "children"),
-    ],
-    [
-        Input("tabs", "active_tab"),
-        Input("status-filter", "value"),
-        Input("demo-filter", "value"),
-        Input("funding-filter", "value"),
-        Input("donut-funding-store", "data"),
-        Input("monthly-payment-filter", "value"),
-        Input("include-unspecified-amounts", "value"),
-        Input("cohort-size-filter", "value"),
-        Input("launch-year-filter", "value"),
-    ],
-)
 def _render_vendor_charts_callback(
     active_tab,
     selected_statuses,
@@ -4079,6 +4283,8 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
         & (~filtered_df[layer].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
     ]
     counts = valid_df.groupby(layer).size().reset_index(name="Programs")
+    if not counts.empty:
+        counts = counts.sort_values(by=["Programs", layer], ascending=[False, True])
     summary = html.P(
         f"{cfg['partner_label']} share across {len(valid_df)} verified pilots and {len(counts)} providers."
     )
@@ -5090,6 +5296,224 @@ def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
     if trigger_id == "pinned-pilots-store" and len(pinned) < 2:
         return False
     return is_open
+
+
+@app.callback(
+    Output("copy-pilot-link-btn", "disabled"),
+    [Input("active-jurisdiction-store", "data")],
+)
+def sync_copy_pilot_button_disabled(active_jurisdiction):
+    return not bool(
+        isinstance(active_jurisdiction, str)
+        and active_jurisdiction.strip() in ALLOWED_JURISDICTIONS
+    )
+
+
+@app.callback(
+    [
+        Output("tabs", "active_tab"),
+        Output("metric-toggle", "value", allow_duplicate=True),
+        Output("status-filter", "value", allow_duplicate=True),
+        Output("demo-filter", "value", allow_duplicate=True),
+        Output("funding-filter", "value", allow_duplicate=True),
+        Output("active-jurisdiction-store", "data", allow_duplicate=True),
+        Output("offcanvas-details", "is_open", allow_duplicate=True),
+        Output("offcanvas-content", "children", allow_duplicate=True),
+        Output("pinned-pilots-store", "data", allow_duplicate=True),
+        Output("comparison-modal", "is_open", allow_duplicate=True),
+    ],
+    [Input("url", "search")],
+    [
+        State("tabs", "active_tab"),
+        State("metric-toggle", "value"),
+        State("status-filter", "value"),
+        State("demo-filter", "value"),
+        State("funding-filter", "value"),
+        State("active-jurisdiction-store", "data"),
+        State("offcanvas-details", "is_open"),
+        State("pinned-pilots-store", "data"),
+        State("comparison-modal", "is_open"),
+    ],
+    prevent_initial_call="initial_duplicate",
+)
+def hydrate_state_from_url(
+    search,
+    current_tab=DEFAULT_TAB,
+    current_metric=DEFAULT_METRIC,
+    current_statuses=None,
+    current_demos=None,
+    current_funding=None,
+    current_pilot=None,
+    current_offcanvas_open=False,
+    current_pinned=None,
+    current_modal_open=False,
+):
+    """Hydrate dashboard controls, drawer, and comparison modal from ``url.search``."""
+    parsed = parse_url_state(search)
+
+    cur_statuses = (
+        list(ALL_STATUSES)
+        if current_statuses is None
+        else _order_by_reference(
+            normalize_filter_values(current_statuses, ALLOWED_STATUSES), ALL_STATUSES
+        )
+    )
+    cur_demos = _order_by_reference(
+        normalize_filter_values(current_demos, ALLOWED_DEMOS), ALL_DEMOS
+    )
+    cur_funding = _order_by_reference(
+        normalize_filter_values(current_funding, ALLOWED_FUNDING), ALL_FUNDING
+    )
+    cur_pilot = (
+        current_pilot
+        if isinstance(current_pilot, str) and current_pilot in ALLOWED_JURISDICTIONS
+        else None
+    )
+    cur_pinned = sanitize_pinned_pilots(current_pinned, max_pins=MAX_PINNED_PILOTS)
+
+    target_funding = list(parsed["funding"])
+    if parsed["donut"] and parsed["donut"] not in target_funding:
+        target_funding = _order_by_reference([*target_funding, parsed["donut"]], ALL_FUNDING)
+
+    next_tab = parsed["tab"] if parsed["tab"] != current_tab else dash.no_update
+    next_metric = parsed["metric"] if parsed["metric"] != current_metric else dash.no_update
+    next_statuses = parsed["statuses"] if parsed["statuses"] != cur_statuses else dash.no_update
+    next_demos = parsed["demos"] if parsed["demos"] != cur_demos else dash.no_update
+    next_funding = target_funding if target_funding != cur_funding else dash.no_update
+
+    target_pilot = parsed["pilot"]
+    if target_pilot:
+        matching_rows = df[df["Jurisdiction"] == target_pilot]
+        if not matching_rows.empty:
+            next_pilot = target_pilot if target_pilot != cur_pilot else dash.no_update
+            next_offcanvas_open = True if not current_offcanvas_open else dash.no_update
+            next_offcanvas_content = (
+                build_offcanvas_content(matching_rows.iloc[0])
+                if (target_pilot != cur_pilot or not current_offcanvas_open)
+                else dash.no_update
+            )
+        else:
+            next_pilot = None if cur_pilot is not None else dash.no_update
+            next_offcanvas_open = False if current_offcanvas_open else dash.no_update
+            next_offcanvas_content = dash.no_update
+    else:
+        next_pilot = None if cur_pilot is not None else dash.no_update
+        next_offcanvas_open = False if current_offcanvas_open else dash.no_update
+        next_offcanvas_content = dash.no_update
+
+    target_compare = parsed["compare"]
+    next_pinned = target_compare if target_compare != cur_pinned else dash.no_update
+    if len(target_compare) >= 2 and target_compare != cur_pinned:
+        next_modal_open = True if not current_modal_open else dash.no_update
+    elif len(target_compare) < 2 and current_modal_open:
+        next_modal_open = False
+    else:
+        next_modal_open = dash.no_update
+
+    return (
+        next_tab,
+        next_metric,
+        next_statuses,
+        next_demos,
+        next_funding,
+        next_pilot,
+        next_offcanvas_open,
+        next_offcanvas_content,
+        next_pinned,
+        next_modal_open,
+    )
+
+
+@app.callback(
+    Output("url", "search"),
+    [
+        Input("tabs", "active_tab"),
+        Input("metric-toggle", "value"),
+        Input("status-filter", "value"),
+        Input("demo-filter", "value"),
+        Input("funding-filter", "value"),
+        Input("donut-funding-store", "data"),
+        Input("active-jurisdiction-store", "data"),
+        Input("offcanvas-details", "is_open"),
+        Input("pinned-pilots-store", "data"),
+    ],
+    [State("url", "search")],
+    prevent_initial_call=True,
+)
+def sync_state_to_url(
+    active_tab,
+    selected_metric,
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding,
+    active_jurisdiction,
+    offcanvas_is_open,
+    pinned_pilots,
+    current_search,
+):
+    """Serialize non-default dashboard state to ``url.search`` without callback loops."""
+    next_search = serialize_url_state(
+        tab=active_tab,
+        metric=selected_metric,
+        statuses=selected_statuses,
+        demos=selected_demos,
+        funding=selected_funding,
+        donut=donut_funding,
+        pilot=active_jurisdiction if offcanvas_is_open else None,
+        compare=pinned_pilots,
+    )
+    if (current_search or "") == next_search:
+        return dash.no_update
+    return next_search
+
+
+app.clientside_callback(
+    ClientsideFunction(namespace="gbiUrl", function_name="copyViewLink"),
+    [
+        Output("copy-view-link-btn", "children"),
+        Output("dashboard-status-live", "children", allow_duplicate=True),
+    ],
+    [
+        Input("copy-view-link-btn", "n_clicks"),
+        Input("url", "search"),
+    ],
+    prevent_initial_call=True,
+)
+
+
+app.clientside_callback(
+    ClientsideFunction(namespace="gbiUrl", function_name="copyPilotLink"),
+    [
+        Output("copy-pilot-link-btn", "children"),
+        Output("copy-pilot-link-feedback", "children"),
+        Output("dashboard-status-live", "children", allow_duplicate=True),
+    ],
+    [
+        Input("copy-pilot-link-btn", "n_clicks"),
+        Input("active-jurisdiction-store", "data"),
+        Input("offcanvas-details", "is_open"),
+    ],
+    [State("url", "search")],
+    prevent_initial_call=True,
+)
+
+
+app.clientside_callback(
+    ClientsideFunction(namespace="gbiUrl", function_name="copyComparisonLink"),
+    [
+        Output("copy-comparison-link-btn", "children"),
+        Output("copy-comparison-link-feedback", "children"),
+        Output("comparison-status-live", "children", allow_duplicate=True),
+    ],
+    [
+        Input("copy-comparison-link-btn", "n_clicks"),
+        Input("pinned-pilots-store", "data"),
+        Input("comparison-modal", "is_open"),
+    ],
+    [State("url", "search")],
+    prevent_initial_call=True,
+)
 
 
 @app.callback(
