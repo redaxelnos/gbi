@@ -145,9 +145,11 @@ def test_heading_hierarchy_across_all_tabs_and_offcanvas():
 def test_sidebar_labels_and_status_fieldset():
     layout = gbi_app.app.layout
     expected_labels = {
+        "jurisdiction-search-label": "jurisdiction-search",
         "metric-toggle-label": "metric-toggle",
         "demo-filter-label": "demo-filter",
         "funding-filter-label": "funding-filter",
+        "program-selector-label": "program-selector",
     }
     for label_id, target_id in expected_labels.items():
         label = _find_by_id(layout, label_id)
@@ -156,11 +158,46 @@ def test_sidebar_labels_and_status_fieldset():
         assert _find_by_id(layout, target_id) is not None
 
     fieldsets = [c for c in _walk_components(layout) if isinstance(c, html.Fieldset)]
-    assert len(fieldsets) == 1
-    legends = [c for c in _walk_components(fieldsets[0]) if isinstance(c, html.Legend)]
-    assert len(legends) == 1
-    assert legends[0].children == "2. Project Status:"
-    assert _find_by_id(fieldsets[0], "status-filter") is not None
+    assert len(fieldsets) == 2
+
+    status_fieldset = next(fs for fs in fieldsets if _find_by_id(fs, "status-filter") is not None)
+    status_legends = [c for c in _walk_components(status_fieldset) if isinstance(c, html.Legend)]
+    assert len(status_legends) == 1
+    assert status_legends[0].children == "2. Project Status:"
+
+    partner_fieldset = next(
+        fs for fs in fieldsets if _find_by_id(fs, "partner-layer-selector") is not None
+    )
+    partner_legends = [c for c in _walk_components(partner_fieldset) if isinstance(c, html.Legend)]
+    assert len(partner_legends) == 1
+    assert partner_legends[0].children == "Partner layer"
+    assert "visually-hidden" in str(getattr(partner_legends[0], "className", ""))
+
+
+def test_modal_glossary_and_tabpanel_aria_semantics():
+    layout = gbi_app.app.layout
+
+    # Comparison modal labelledby -> comparison-modal-title
+    modal = _find_by_id(layout, "comparison-modal")
+    modal_title = _find_by_id(layout, "comparison-modal-title")
+    assert modal is not None
+    assert modal_title is not None
+    assert modal.to_plotly_json()["props"].get("labelledby") == "comparison-modal-title"
+
+    # Policy glossary toggle has aria-expanded and aria-controls
+    glossary_btn = _find_by_id(layout, "policy-glossary-toggle")
+    assert glossary_btn is not None
+    btn_props = glossary_btn.to_plotly_json()["props"]
+    assert btn_props.get("aria-expanded") == "false"
+    assert btn_props.get("aria-controls") == "policy-glossary-collapse"
+    assert gbi_app.toggle_policy_glossary(1, False) == (True, "true")
+    assert gbi_app.toggle_policy_glossary(2, True) == (False, "false")
+
+    # All three tab panels expose role="tabpanel"
+    for panel_id in ("tab-1-panel", "tab-market-panel", "tab-2-panel"):
+        panel = _find_by_id(layout, panel_id)
+        assert panel is not None
+        assert panel.to_plotly_json()["props"].get("role") == "tabpanel"
 
 
 def test_toggle_tab_panels_callback_switches_visibility():
@@ -188,5 +225,13 @@ def test_a11y_js_asset_exists_with_mutation_observer():
     assert "MutationObserver" in content
     assert "directory-table-heading" in content
     assert "Filter by " in content
-    for dropdown_id in ("metric-toggle", "demo-filter", "funding-filter"):
+    assert "aria-labelledby" in content
+    assert "Escape" in content
+    for dropdown_id in (
+        "jurisdiction-search",
+        "metric-toggle",
+        "demo-filter",
+        "funding-filter",
+        "program-selector",
+    ):
         assert dropdown_id in content

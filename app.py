@@ -15,6 +15,7 @@ from dash import ALL, Input, Output, State, ctx, dash_table, dcc, html
 
 from a11y_helpers import (
     accessible_graph_region,
+    acronym_badge,
     decorative_icon,
     live_region,
     render_accessible_table,
@@ -752,20 +753,7 @@ def _resolve_multi_filter(selected_values, all_values, allowlist=None):
     return normalize_filter_values(selected_values, target_allowlist)
 
 
-def _acronym_badge(acronym, tooltip_id, definition):
-    """Render an inline acronym span with dotted underline and attached dbc.Tooltip."""
-    return html.Span(
-        [
-            html.Abbr(
-                acronym,
-                id=tooltip_id,
-                title=definition,
-                className="text-decoration-underline",
-                style={"textDecorationStyle": "dotted", "cursor": "help"},
-            ),
-            dbc.Tooltip(definition, target=tooltip_id, placement="top"),
-        ]
-    )
+_acronym_badge = acronym_badge
 
 
 def build_glossary_list():
@@ -1972,6 +1960,7 @@ app.layout = dbc.Container(
         live_region("dashboard-alert-live", politeness="assertive"),
         live_region("vendor-status-live", politeness="polite"),
         live_region("vendor-alert-live", politeness="assertive"),
+        live_region("comparison-status-live", politeness="polite"),
         # GLOBAL DYNAMIC KPI SUMMARY STRIP
         dbc.Row(id="kpi-summary-strip", children=build_kpi_cards(df), className="mb-3"),
         # DASHBOARD SECTION NAVIGATION
@@ -1998,6 +1987,7 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 html.Div(
                     id="tab-1-panel",
+                    role="tabpanel",
                     style={"display": "block"},
                     children=[
                         dbc.Row(
@@ -2165,7 +2155,7 @@ app.layout = dbc.Container(
                                                                 className="w-100 mb-3",
                                                             ),
                                                             html.Hr(className="my-2"),
-                                                            dbc.Button(
+                                                            html.Button(
                                                                 [
                                                                     decorative_icon(
                                                                         "bi bi-book me-2"
@@ -2173,9 +2163,12 @@ app.layout = dbc.Container(
                                                                     "Policy Terms & Acronym Glossary",
                                                                 ],
                                                                 id="policy-glossary-toggle",
-                                                                color="link",
-                                                                size="sm",
-                                                                className="w-100 text-start px-0 fw-semibold text-decoration-none",
+                                                                type="button",
+                                                                className="btn btn-link btn-sm w-100 text-start px-0 fw-semibold text-decoration-none",
+                                                                **{
+                                                                    "aria-expanded": "false",
+                                                                    "aria-controls": "policy-glossary-collapse",
+                                                                },
                                                             ),
                                                             dbc.Collapse(
                                                                 dbc.Card(
@@ -2397,6 +2390,7 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 html.Div(
                     id="tab-market-panel",
+                    role="tabpanel",
                     style={"display": "none"},
                     children=[
                         # Read-only Active Filter Banner inheriting Tab 1 filters
@@ -2445,21 +2439,31 @@ app.layout = dbc.Container(
                                                                 visual_level=6,
                                                                 class_name="fw-bold text-white mb-0",
                                                             ),
-                                                            dbc.RadioItems(
-                                                                id="partner-layer-selector",
-                                                                options=[
-                                                                    {
-                                                                        "label": "Intake Software",
-                                                                        "value": "Intake_Partner",
-                                                                    },
-                                                                    {
-                                                                        "label": "Disbursement Fintech",
-                                                                        "value": "Disbursement_Partner",
-                                                                    },
+                                                            html.Fieldset(
+                                                                [
+                                                                    html.Legend(
+                                                                        "Partner layer",
+                                                                        id="partner-layer-legend",
+                                                                        className="visually-hidden",
+                                                                    ),
+                                                                    dbc.RadioItems(
+                                                                        id="partner-layer-selector",
+                                                                        options=[
+                                                                            {
+                                                                                "label": "Intake Software",
+                                                                                "value": "Intake_Partner",
+                                                                            },
+                                                                            {
+                                                                                "label": "Disbursement Fintech",
+                                                                                "value": "Disbursement_Partner",
+                                                                            },
+                                                                        ],
+                                                                        value="Intake_Partner",
+                                                                        inline=True,
+                                                                        className="small text-white mb-0",
+                                                                    ),
                                                                 ],
-                                                                value="Intake_Partner",
-                                                                inline=True,
-                                                                className="small text-white mb-0",
+                                                                className="border-0 p-0 m-0",
                                                             ),
                                                         ],
                                                         className="d-flex flex-wrap justify-content-between align-items-center gap-2",
@@ -2664,6 +2668,7 @@ app.layout = dbc.Container(
                 # ---------------------------------------------------------
                 html.Div(
                     id="tab-2-panel",
+                    role="tabpanel",
                     style={"display": "none"},
                     children=[
                         dbc.Row(
@@ -2861,7 +2866,8 @@ app.layout = dbc.Container(
                         [
                             decorative_icon("bi bi-layout-split me-2 text-primary"),
                             "Side-by-Side Pilot Comparison",
-                        ]
+                        ],
+                        id="comparison-modal-title",
                     )
                 ),
                 dbc.ModalBody(id="comparison-modal-body"),
@@ -2884,6 +2890,7 @@ app.layout = dbc.Container(
                 ),
             ],
             id="comparison-modal",
+            labelledby="comparison-modal-title",
             size="xl",
             scrollable=True,
             centered=True,
@@ -2917,15 +2924,19 @@ def toggle_tab_panels(active_tab):
 
 
 @app.callback(
-    Output("policy-glossary-collapse", "is_open"),
+    [
+        Output("policy-glossary-collapse", "is_open"),
+        Output("policy-glossary-toggle", "aria-expanded"),
+    ],
     [Input("policy-glossary-toggle", "n_clicks")],
     [State("policy-glossary-collapse", "is_open")],
     prevent_initial_call=True,
 )
 def toggle_policy_glossary(n_clicks, is_open):
     if not n_clicks:
-        return is_open
-    return not is_open
+        return is_open, "true" if is_open else "false"
+    next_open = not is_open
+    return next_open, "true" if next_open else "false"
 
 
 @app.callback(
@@ -3316,36 +3327,49 @@ def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
     metric = validate_metric(selected_metric)
     metric_label = METRIC_LEGEND_LABELS.get(metric, metric)
     count = len(filtered_df)
+    table_max_rows = max(count, 50)
     map_summary = html.P(
         f"Map showing {count} guaranteed income programs colored by {metric_label}."
     )
-    map_table = dbc.Table.from_dataframe(
-        filtered_df[["Jurisdiction", "Status", metric]].head(10),
-        striped=True,
-        bordered=True,
-        hover=True,
-        size="sm",
+    map_table = render_accessible_table(
+        filtered_df,
+        caption=f"Guaranteed Income Programs by {metric_label}",
+        columns=[
+            ("Jurisdiction", "Jurisdiction"),
+            ("Status", "Status"),
+            (metric, metric_label),
+        ],
+        max_rows=table_max_rows,
     )
 
     funding_counts = filtered_df.groupby("Funding_Category").size().reset_index(name="Programs")
     donut_summary = html.P(
         f"Funding distribution across {len(funding_counts)} funding categories covering {count} programs."
     )
-    donut_table = dbc.Table.from_dataframe(
-        funding_counts, striped=True, bordered=True, hover=True, size="sm"
+    donut_table = render_accessible_table(
+        funding_counts,
+        caption="Funding Mechanism Distribution",
+        columns=[
+            ("Funding_Category", "Funding Category"),
+            ("Programs", "Programs"),
+        ],
+        max_rows=table_max_rows,
     )
 
     matrix_summary = html.P(
         f"Strategic evaluation scatter plot comparing Structural Need and Launch Viability for {count} programs."
     )
-    matrix_table = dbc.Table.from_dataframe(
-        filtered_df[
-            ["Jurisdiction", "Status", "Need_Index", "Viability_Score", "Cohort_Size"]
-        ].head(10),
-        striped=True,
-        bordered=True,
-        hover=True,
-        size="sm",
+    matrix_table = render_accessible_table(
+        filtered_df,
+        caption="Strategic Evaluation Matrix Data",
+        columns=[
+            ("Jurisdiction", "Jurisdiction"),
+            ("Status", "Status"),
+            ("Need_Index", "Structural Need Index"),
+            ("Viability_Score", "Launch Viability Score"),
+            ("Cohort_Size", "Cohort Size"),
+        ],
+        max_rows=table_max_rows,
     )
     return map_summary, map_table, donut_summary, donut_table, matrix_summary, matrix_table
 
@@ -3362,7 +3386,15 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
     summary = html.P(
         f"{cfg['partner_label']} share across {len(valid_df)} verified pilots and {len(counts)} providers."
     )
-    table = dbc.Table.from_dataframe(counts, striped=True, bordered=True, hover=True, size="sm")
+    table = render_accessible_table(
+        counts,
+        caption=f"{cfg['partner_label']} Market Share",
+        columns=[
+            (layer, cfg["partner_label"]),
+            ("Programs", "Programs"),
+        ],
+        max_rows=max(len(filtered_df), 50),
+    )
     return summary, table
 
 
@@ -3782,7 +3814,11 @@ def display_click_data(
         Output("offcanvas-details", "is_open", allow_duplicate=True),
         Output("offcanvas-content", "children", allow_duplicate=True),
     ],
-    [Input("open-details-btn", "n_clicks"), Input("datatable-interactivity", "selected_rows")],
+    [
+        Input("open-details-btn", "n_clicks"),
+        Input("datatable-interactivity", "selected_rows"),
+        Input("open-table-details-btn", "n_clicks"),
+    ],
     [
         State("offcanvas-details", "is_open"),
         State("program-selector", "value"),
@@ -3794,6 +3830,7 @@ def display_click_data(
 def _keyboard_program_details_callback(
     open_btn_clicks,
     selected_rows,
+    open_table_btn_clicks,
     is_open,
     selected_program,
     derived_virtual_data,
@@ -3803,7 +3840,7 @@ def _keyboard_program_details_callback(
     return display_keyboard_program_details(
         open_btn_clicks=open_btn_clicks,
         selected_rows=selected_rows,
-        open_table_btn_clicks=None,
+        open_table_btn_clicks=open_table_btn_clicks,
         is_open=is_open,
         selected_program=selected_program,
         table_data=rows,
@@ -3831,7 +3868,10 @@ def display_keyboard_program_details(
     ):
         loc_name = selected_program.strip()
     elif (
-        trigger_id in ("datatable-interactivity", "open-table-details-btn")
+        (
+            trigger_id == "datatable-interactivity"
+            or (trigger_id == "open-table-details-btn" and open_table_btn_clicks)
+        )
         and isinstance(selected_rows, list)
         and selected_rows
     ):
@@ -3956,6 +3996,7 @@ def sync_active_jurisdiction(
     [
         Output("pinned-pilots-store", "data"),
         Output("pin-limit-message-store", "data"),
+        Output("comparison-status-live", "children"),
     ],
     [
         Input("offcanvas-pin-btn", "n_clicks"),
@@ -3981,33 +4022,52 @@ def manage_pinned_pilots(
 ):
     cb_ctx = dash.callback_context
     if not getattr(cb_ctx, "triggered", None):
-        return dash.no_update, dash.no_update
+        return dash.no_update, dash.no_update, dash.no_update
 
     triggered_item = cb_ctx.triggered[0]
     if not isinstance(triggered_item, dict) or not triggered_item.get("value"):
-        return dash.no_update, dash.no_update
+        return dash.no_update, dash.no_update, dash.no_update
 
     raw_id = str(triggered_item.get("prop_id", "")).rsplit(".", 1)[0]
     if raw_id in ("clear-pins-btn", "modal-clear-pins-btn"):
-        return update_pinned_pilots_list(pinned_pilots, "clear")
+        updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "clear")
+        return updated, limit_msg, "Cleared all pinned pilots from comparison."
 
     if raw_id == "offcanvas-pin-btn":
         if not isinstance(active_jurisdiction, str) or not active_jurisdiction.strip():
-            return dash.no_update, dash.no_update
-        return update_pinned_pilots_list(pinned_pilots, "toggle", active_jurisdiction)
+            return dash.no_update, dash.no_update, dash.no_update
+        target = active_jurisdiction.strip()
+        prior = list(pinned_pilots or [])
+        updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "toggle", target)
+        if limit_msg:
+            status_msg = limit_msg
+        elif target in prior and target not in updated:
+            status_msg = (
+                f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+            )
+        else:
+            status_msg = (
+                f"Pinned {target} for comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+            )
+        return updated, limit_msg, status_msg
 
     if raw_id.startswith("{"):
         try:
             parsed = json.loads(raw_id)
         except ValueError:
-            return dash.no_update, dash.no_update
+            return dash.no_update, dash.no_update, dash.no_update
         if isinstance(parsed, dict) and parsed.get("type") in (
             "unpin-chip-btn",
             "modal-unpin-btn",
         ):
-            return update_pinned_pilots_list(pinned_pilots, "remove", parsed.get("index"))
+            target = parsed.get("index")
+            updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "remove", target)
+            status_msg = (
+                f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+            )
+            return updated, limit_msg, status_msg
 
-    return dash.no_update, dash.no_update
+    return dash.no_update, dash.no_update, dash.no_update
 
 
 @app.callback(

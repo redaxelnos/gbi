@@ -114,3 +114,31 @@ def test_update_dashboards_keeps_program_selector_options_in_sync():
         gbi_app.df[gbi_app.df["Funding_Category"].isin(one_funding)]["Jurisdiction"].unique()
     )
     assert [opt["value"] for opt in program_options] == expected_jurisdictions
+
+
+def test_tab3_open_table_details_button_is_wired_and_opens_offcanvas():
+    records = gbi_app.df_table.to_dict("records")
+    fake_ctx = type("Ctx", (), {"triggered_id": "open-table-details-btn"})()
+
+    # Verify the Dash callback map registers open-table-details-btn.n_clicks as an input
+    callback_inputs = {
+        f"{inp['id']}.{inp['property']}"
+        for meta in gbi_app.app.callback_map.values()
+        for inp in meta.get("inputs", [])
+        if isinstance(inp.get("id"), str)
+    }
+    assert "open-table-details-btn.n_clicks" in callback_inputs
+
+    with patch.object(gbi_app, "ctx", fake_ctx):
+        is_open, content = gbi_app._keyboard_program_details_callback(
+            open_btn_clicks=None,
+            selected_rows=[0],
+            open_table_btn_clicks=1,
+            is_open=False,
+            selected_program=None,
+            derived_virtual_data=records,
+            table_data=records,
+        )
+
+    assert is_open is True
+    assert content is not dash.no_update

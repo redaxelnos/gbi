@@ -353,8 +353,8 @@ def test_plain_language_acronyms_tooltips_and_glossary():
     for acronym in ("GBI", "UBI", "ARPA", "ALICE", "CGIR", "TANF", "RFP", "RCT"):
         assert acronym in glossary_text, f"Missing glossary entry for {acronym}"
 
-    assert gbi_app.toggle_policy_glossary(1, False) is True
-    assert gbi_app.toggle_policy_glossary(2, True) is False
+    assert gbi_app.toggle_policy_glossary(1, False) == (True, "true")
+    assert gbi_app.toggle_policy_glossary(2, True) == (False, "false")
 
 
 def test_empty_states_on_all_charts_and_kpis():

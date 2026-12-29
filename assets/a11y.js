@@ -2,11 +2,14 @@
   "use strict";
 
   const DROPDOWN_LABEL_MAP = [
+    { containerId: "jurisdiction-search", labelId: "jurisdiction-search-label" },
     { containerId: "metric-toggle", labelId: "metric-toggle-label" },
     { containerId: "demo-filter", labelId: "demo-filter-label" },
     { containerId: "funding-filter", labelId: "funding-filter-label" },
+    { containerId: "program-selector", labelId: "program-selector-label" },
   ];
 
+  const TAB_IDS = ["tab-1-tab", "tab-market-tab", "tab-2-tab"];
   const TAB_PANEL_IDS = ["tab-1-panel", "tab-market-panel", "tab-2-panel"];
 
   const PAGINATION_LABELS = [
@@ -57,9 +60,16 @@
     const tabLinks = tabsContainer.querySelectorAll('[role="tab"]');
     tabLinks.forEach((tabEl, idx) => {
       const panelId = TAB_PANEL_IDS[idx];
-      if (panelId && document.getElementById(panelId)) {
-        setAttrIfChanged(tabEl, "aria-controls", panelId);
+      const panelEl = panelId ? document.getElementById(panelId) : null;
+      if (!panelEl) {
+        return;
       }
+      const tabId = TAB_IDS[idx];
+      if (tabId) {
+        setAttrIfChanged(tabEl, "id", tabId);
+        setAttrIfChanged(panelEl, "aria-labelledby", tabId);
+      }
+      setAttrIfChanged(tabEl, "aria-controls", panelId);
     });
   }
 
@@ -140,6 +150,39 @@
     }
   }
 
+  function dismissOpenTooltips() {
+    const openTooltips = document.querySelectorAll('.tooltip.show, [role="tooltip"]');
+    if (!openTooltips.length) {
+      return;
+    }
+
+    const triggers = document.querySelectorAll('[data-a11y-tooltip-trigger="true"]');
+    triggers.forEach((trigger) => {
+      trigger.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+      trigger.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      trigger.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      trigger.dispatchEvent(new Event("blur", { bubbles: false }));
+    });
+
+    openTooltips.forEach((tooltip) => {
+      tooltip.classList.remove("show");
+    });
+  }
+
+  let escapeListenerRegistered = false;
+
+  function registerTooltipEscapeDismissal() {
+    if (escapeListenerRegistered) {
+      return;
+    }
+    escapeListenerRegistered = true;
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" || event.key === "Esc") {
+        dismissOpenTooltips();
+      }
+    });
+  }
+
   function applyA11yAttributes() {
     applyDropdownLabels();
     applyTabPanelControls();
@@ -149,6 +192,7 @@
 
   function init() {
     applyA11yAttributes();
+    registerTooltipEscapeDismissal();
 
     const observer = new MutationObserver(() => {
       applyA11yAttributes();
