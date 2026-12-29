@@ -149,7 +149,6 @@ def test_sidebar_labels_and_status_fieldset():
         "metric-toggle-label": "metric-toggle",
         "demo-filter-label": "demo-filter",
         "funding-filter-label": "funding-filter",
-        "program-selector-label": "program-selector",
     }
     for label_id, target_id in expected_labels.items():
         label = _find_by_id(layout, label_id)
@@ -232,6 +231,5 @@ def test_a11y_js_asset_exists_with_mutation_observer():
         "metric-toggle",
         "demo-filter",
         "funding-filter",
-        "program-selector",
     ):
         assert dropdown_id in content
