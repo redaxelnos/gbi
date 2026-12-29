@@ -97,6 +97,17 @@ def test_offcanvas_renders_all_seven_intelligence_fields_across_all_40_records()
         assert str(row["Disbursement_Monthly"]) in serialized
         assert str(row["Need_Math"]) in serialized
         assert str(row["Viability_Math"]) in serialized
+        assert str(row["Last_Verified_Date"]) in serialized
+        assert "Verified Provenance & Evaluation" in serialized
+
+        anchors = _find_anchors(content)
+        source_url = str(row["Source_URL"]).strip()
+        assert any(
+            a["href"] == source_url
+            and a["target"] == "_blank"
+            and a["rel"] == "noopener noreferrer"
+            for a in anchors
+        )
 
         # Conditional Deployment_Playbook (18 records)
         if pd.notna(row["Deployment_Playbook"]):
@@ -114,15 +125,16 @@ def test_offcanvas_renders_all_seven_intelligence_fields_across_all_40_records()
             assert str(row["Eval_Summary"]) in serialized
             eval_rendered += 1
 
-            anchors = _find_anchors(content)
-            assert len(anchors) == 1
-            assert anchors[0]["href"] == str(row["Eval_Link"]).strip()
-            assert anchors[0]["target"] == "_blank"
-            assert anchors[0]["rel"] == "noopener noreferrer"
+            assert len(anchors) == 2
+            eval_anchor = anchors[1]
+            assert eval_anchor["href"] == str(row["Eval_Link"]).strip()
+            assert eval_anchor["target"] == "_blank"
+            assert eval_anchor["rel"] == "noopener noreferrer"
             link_rendered += 1
         else:
             assert "Impact & Evaluation Outcomes" not in serialized
-            assert _find_anchors(content) == []
+            assert len(anchors) == 1
+            assert anchors[0]["href"] == source_url
 
     assert playbook_rendered == 18
     assert eval_rendered == 20
@@ -132,6 +144,7 @@ def test_offcanvas_renders_all_seven_intelligence_fields_across_all_40_records()
 def test_offcanvas_rejects_unsafe_eval_link():
     row = gbi_app.df[gbi_app.df["Eval_Link"].notna()].iloc[0].copy()
     row["Eval_Link"] = "javascript:alert('xss')"
+    row["Source_URL"] = "javascript:alert('xss-source')"
     content = gbi_app.build_offcanvas_content(row)
     assert _find_anchors(content) == []
 
@@ -311,16 +324,16 @@ def test_initial_sidebar_controls_clean_placeholders_and_no_leading_spaces():
 
 def test_tab1_and_tab2_active_filter_indicators():
     tab1_badge = _find_component_by_id(gbi_app.app.layout, "tab1-active-filter-badge")
+    duplicate_sidebar_badge = _find_component_by_id(gbi_app.app.layout, "active-filter-badge")
     tab2_banner = _find_component_by_id(gbi_app.app.layout, "tab2-active-filter-banner")
     tab2_reset = _find_component_by_id(gbi_app.app.layout, "tab2-reset-filters-btn")
     assert tab1_badge is not None
+    assert duplicate_sidebar_badge is None
     assert tab2_banner is not None
     assert tab2_reset is not None
 
     (
         _kpis,
-        sidebar_text,
-        sidebar_color,
         tab1_text,
         tab1_color,
         tab2_summary,
@@ -328,11 +341,10 @@ def test_tab1_and_tab2_active_filter_indicators():
     ) = gbi_app.update_kpi_and_badges_callback(
         ["Active Pilot"], ["Families / ALICE"], ["Public ARPA"]
     )
-    assert sidebar_text == tab1_text
-    assert sidebar_color == tab1_color == "primary"
-    assert "Status: Active Pilot" in sidebar_text
-    assert "Demographic: Families / ALICE" in sidebar_text
-    assert "Funding: Public ARPA" in sidebar_text
+    assert tab1_color == "primary"
+    assert "Status: Active Pilot" in tab1_text
+    assert "Demographic: Families / ALICE" in tab1_text
+    assert "Funding: Public ARPA" in tab1_text
 
     tab2_text = _extract_text(tab2_summary)
     assert "Status: Active Pilot" in tab2_text
@@ -507,8 +519,9 @@ def test_offcanvas_specific_jurisdictions_and_collapsed_methodology_accordion():
     assert str(stockton_row["Eval_Summary"]) in stockton_text
     assert "Deployment Playbook" not in stockton_text
     stockton_anchors = _find_anchors(stockton_content)
-    assert len(stockton_anchors) == 1
-    assert stockton_anchors[0]["href"] == str(stockton_row["Eval_Link"]).strip()
+    assert len(stockton_anchors) == 2
+    assert stockton_anchors[0]["href"] == str(stockton_row["Source_URL"]).strip()
+    assert stockton_anchors[1]["href"] == str(stockton_row["Eval_Link"]).strip()
 
     # Collapsed methodology accordion
     accordion = _find_component_by_id(stockton_content, "methodology-accordion")
@@ -524,7 +537,9 @@ def test_offcanvas_specific_jurisdictions_and_collapsed_methodology_accordion():
     assert "Deployment Playbook" in king_text
     assert str(king_row["Deployment_Playbook"]) in king_text
     assert "Impact & Evaluation Outcomes" not in king_text
-    assert _find_anchors(king_content) == []
+    king_anchors = _find_anchors(king_content)
+    assert len(king_anchors) == 1
+    assert king_anchors[0]["href"] == str(king_row["Source_URL"]).strip()
 
 
 def test_tab2_partner_layer_selector_switches_intake_and_disbursement():
