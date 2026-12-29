@@ -1712,6 +1712,13 @@ app.layout = dbc.Container(
                                                             ),
                                                             html.Hr(className="my-2"),
                                                             dbc.Button(
+                                                                "Reset All Filters",
+                                                                id="reset-chart-btn",
+                                                                color="outline-primary",
+                                                                size="sm",
+                                                                className="w-100 mb-3",
+                                                            ),
+                                                            html.Hr(className="my-2"),
                                                             html.Label(
                                                                 "5. Inspect Program (Keyboard):",
                                                                 id="program-selector-label",
