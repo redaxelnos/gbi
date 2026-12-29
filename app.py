@@ -1,6 +1,5 @@
 import contextlib
 import datetime
-import json
 import os
 import re
 from urllib.parse import urlparse
@@ -347,18 +346,9 @@ def extract_click_value(
 
 
 def _get_triggered_id() -> str | None:
-    """Return the triggered Dash component ID safely across ctx and callback_context."""
+    """Return the triggered Dash component ID safely from dash.ctx."""
     with contextlib.suppress(dash.exceptions.MissingCallbackContextException, AttributeError):
-        triggered_id = getattr(ctx, "triggered_id", None)
-        if triggered_id is not None:
-            return triggered_id
-    with contextlib.suppress(dash.exceptions.MissingCallbackContextException, AttributeError):
-        cb_ctx = dash.callback_context
-        triggered = getattr(cb_ctx, "triggered", None)
-        if isinstance(triggered, list) and triggered and isinstance(triggered[0], dict):
-            prop_id = triggered[0].get("prop_id")
-            if isinstance(prop_id, str) and prop_id:
-                return prop_id.rsplit(".", 1)[0]
+        return getattr(ctx, "triggered_id", None)
     return None
 
 
@@ -3617,20 +3607,27 @@ def manage_pinned_pilots(
     active_jurisdiction,
     pinned_pilots,
 ):
-    cb_ctx = dash.callback_context
-    if not getattr(cb_ctx, "triggered", None):
+    triggered = None
+    triggered_id = None
+    with contextlib.suppress(
+        dash.exceptions.MissingCallbackContextException, AttributeError, ValueError
+    ):
+        triggered = getattr(ctx, "triggered", None)
+        if triggered:
+            triggered_id = getattr(ctx, "triggered_id", None)
+
+    if not triggered or not isinstance(triggered, list):
         return dash.no_update, dash.no_update, dash.no_update
 
-    triggered_item = cb_ctx.triggered[0]
+    triggered_item = triggered[0]
     if not isinstance(triggered_item, dict) or not triggered_item.get("value"):
         return dash.no_update, dash.no_update, dash.no_update
 
-    raw_id = str(triggered_item.get("prop_id", "")).rsplit(".", 1)[0]
-    if raw_id in ("clear-pins-btn", "modal-clear-pins-btn"):
+    if triggered_id in ("clear-pins-btn", "modal-clear-pins-btn"):
         updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "clear")
         return updated, limit_msg, "Cleared all pinned pilots from comparison."
 
-    if raw_id == "offcanvas-pin-btn":
+    if triggered_id == "offcanvas-pin-btn":
         if not isinstance(active_jurisdiction, str) or not active_jurisdiction.strip():
             return dash.no_update, dash.no_update, dash.no_update
         target = active_jurisdiction.strip()
@@ -3648,21 +3645,16 @@ def manage_pinned_pilots(
             )
         return updated, limit_msg, status_msg
 
-    if raw_id.startswith("{"):
-        try:
-            parsed = json.loads(raw_id)
-        except ValueError:
-            return dash.no_update, dash.no_update, dash.no_update
-        if isinstance(parsed, dict) and parsed.get("type") in (
-            "unpin-chip-btn",
-            "modal-unpin-btn",
-        ):
-            target = parsed.get("index")
-            updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "remove", target)
-            status_msg = (
-                f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
-            )
-            return updated, limit_msg, status_msg
+    if isinstance(triggered_id, dict) and triggered_id.get("type") in (
+        "unpin-chip-btn",
+        "modal-unpin-btn",
+    ):
+        target = triggered_id.get("index")
+        updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "remove", target)
+        status_msg = (
+            f"Unpinned {target} from comparison ({len(updated)} of {MAX_PINNED_PILOTS} pinned)."
+        )
+        return updated, limit_msg, status_msg
 
     return dash.no_update, dash.no_update, dash.no_update
 
