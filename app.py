@@ -21,6 +21,16 @@ from a11y_helpers import (
     render_summary_text,
     semantic_heading,
 )
+from theme_tokens import (
+    ACCESSIBLE_CHART_PALETTE,
+    ACCESSIBLE_PLASMA_SCALE,
+    ACCESSIBLE_REDS_SCALE,
+    ACCESSIBLE_VIRIDIS_SCALE,
+    MAP_HALO_COLOR,
+    MAP_HALO_OPACITY,
+    MAP_HALO_SIZE_DELTA,
+    MAP_MARKER_OPACITY,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_FILENAME = os.path.join(BASE_DIR, "gbi_master_database.csv")
@@ -146,7 +156,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
             ],
             id="freshness-badge",
             color="success" if stale_count == 0 else "warning",
-            text_color="white" if stale_count == 0 else "dark",
+            text_color="white",
             className="me-2 px-3 py-2 fs-6",
         )
     ]
@@ -209,17 +219,6 @@ TABLE_COLUMNS = [
 ]
 
 df_table = df[TABLE_COLUMNS].copy()
-
-ACCESSIBLE_CHART_PALETTE = [
-    "#005a9c",
-    "#c43e00",
-    "#007256",
-    "#6b3fa0",
-    "#8a5a00",
-    "#a61c5c",
-    "#2c3e50",
-    "#4f6d1a",
-]
 
 PARTNER_LAYER_CONFIG = {
     "Intake_Partner": {
@@ -1882,7 +1881,7 @@ def build_offcanvas_content(loc_data):
 # ---------------------------------------------------------
 # 2. Multi-Dashboard UI Layout
 # ---------------------------------------------------------
-app = dash.Dash(__name__, external_stylesheets=[dbc.themes.FLATLY, dbc.icons.BOOTSTRAP])
+app = dash.Dash(__name__, external_stylesheets=[dbc.icons.BOOTSTRAP])
 app.title = "Guaranteed Basic Income (GBI) Strategic Evaluation Engine"
 app.index_string = """<!DOCTYPE html>
 <html lang="en">
@@ -3515,7 +3514,7 @@ def update_dashboards(
         filtered_df["Visual_Size"] = np.sqrt(filtered_df["Cohort_Size"].replace(0, 10)) + 4
         size_col = "Visual_Size"
         color_col = "Cohort_Size"
-        color_scale = "Viridis"
+        color_scale = ACCESSIBLE_VIRIDIS_SCALE
         max_map_size = 35
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3526,7 +3525,7 @@ def update_dashboards(
     elif selected_metric == "Need_Index":
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Reds"
+        color_scale = ACCESSIBLE_REDS_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3538,7 +3537,7 @@ def update_dashboards(
     elif selected_metric == "Viability_Score":
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Viridis"
+        color_scale = ACCESSIBLE_VIRIDIS_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3550,7 +3549,7 @@ def update_dashboards(
     else:
         size_col = selected_metric
         color_col = selected_metric
-        color_scale = "Plasma"
+        color_scale = ACCESSIBLE_PLASMA_SCALE
         max_map_size = 20
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
@@ -3576,9 +3575,34 @@ def update_dashboards(
         labels={color_col: current_label},
     )
     fig_map.update_traces(
-        marker={"opacity": 0.85},
+        marker={"opacity": MAP_MARKER_OPACITY},
         hovertemplate=map_hovertemplate,
     )
+    primary_trace = fig_map.data[0]
+    raw_sizes = np.asarray(primary_trace.marker.size, dtype=float)
+    sizeref = primary_trace.marker.sizeref
+    if sizeref and sizeref > 0:
+        if primary_trace.marker.sizemode == "area":
+            base_diameters = np.sqrt(np.maximum(raw_sizes, 0.0) / float(sizeref))
+        else:
+            base_diameters = np.maximum(raw_sizes, 0.0) / float(sizeref)
+    else:
+        base_diameters = np.maximum(raw_sizes, 0.0)
+    halo_trace = go.Scattermap(
+        lat=filtered_df["Lat"],
+        lon=filtered_df["Lon"],
+        mode="markers",
+        marker={
+            "size": (base_diameters + MAP_HALO_SIZE_DELTA).tolist(),
+            "sizemode": "diameter",
+            "color": MAP_HALO_COLOR,
+            "opacity": MAP_HALO_OPACITY,
+        },
+        hoverinfo="skip",
+        showlegend=False,
+    )
+    fig_map.add_trace(halo_trace)
+    fig_map.data = (fig_map.data[-1], *fig_map.data[:-1])
     fig_map.update_layout(
         autosize=True,
         margin={"r": 0, "t": 0, "l": 0, "b": 0},

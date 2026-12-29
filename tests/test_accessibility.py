@@ -7,6 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import numpy as np
 import requests
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -14,23 +15,32 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
-def _import_gbi_app():
+def _import_gbi_modules():
     orig_cwd = os.getcwd()
     with tempfile.TemporaryDirectory() as tmp_dir:
         os.chdir(tmp_dir)
         try:
             import app as gbi_app_module
+            import theme_tokens as theme_tokens_module
         finally:
             os.chdir(orig_cwd)
-    return gbi_app_module
+    return gbi_app_module, theme_tokens_module
 
 
-gbi_app = _import_gbi_app()
+gbi_app, theme_tokens = _import_gbi_modules()
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     h = hex_color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
     return tuple(int(h[i : i + 2], 16) for i in (0, 2, 4))
+
+
+def _blend_over(fg_hex: str, bg_hex: str, opacity: float) -> tuple[int, int, int]:
+    fg = _hex_to_rgb(fg_hex)
+    bg = _hex_to_rgb(bg_hex)
+    return tuple(round(fg[i] * opacity + bg[i] * (1.0 - opacity)) for i in range(3))
 
 
 def _relative_luminance(rgb: tuple[int, int, int]) -> float:
@@ -42,11 +52,19 @@ def _relative_luminance(rgb: tuple[int, int, int]) -> float:
     return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 
 
-def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
-    l1 = _relative_luminance(_hex_to_rgb(fg_hex))
+def _contrast_ratio(fg_hex: str, bg_hex: str, opacity: float = 1.0) -> float:
+    fg_rgb = _blend_over(fg_hex, bg_hex, opacity) if opacity < 1.0 else _hex_to_rgb(fg_hex)
+    l1 = _relative_luminance(fg_rgb)
     l2 = _relative_luminance(_hex_to_rgb(bg_hex))
     lighter, darker = max(l1, l2), min(l1, l2)
     return (lighter + 0.05) / (darker + 0.05)
+
+
+def _extract_css_block(css: str, selector: str) -> str:
+    pattern = rf"{re.escape(selector)}\s*\{{([^}}]+)\}}"
+    matches = re.findall(pattern, css)
+    assert matches, f"Selector {selector!r} not found in compiled stylesheet"
+    return "\n".join(matches)
 
 
 def _get_free_port() -> int:
@@ -81,73 +99,182 @@ EXPECTED_PALETTE = [
 
 
 def test_accessible_chart_palette_values_and_contrast():
+    assert theme_tokens.ACCESSIBLE_CHART_PALETTE == EXPECTED_PALETTE
     assert gbi_app.ACCESSIBLE_CHART_PALETTE == EXPECTED_PALETTE
-    for color in gbi_app.ACCESSIBLE_CHART_PALETTE:
-        ratio = _contrast_ratio(color, "#ffffff")
+    for color in theme_tokens.ACCESSIBLE_CHART_PALETTE:
+        ratio = _contrast_ratio(color, theme_tokens.SURFACE_COLORS["white"])
         assert ratio >= 5.20, f"Palette color {color} has contrast {ratio:.2f}:1 (< 5.20:1)"
 
 
-def test_accessible_theme_css_tokens_and_forced_colors_safety():
-    css_path = REPO_ROOT / "assets" / "accessible_theme.css"
-    assert css_path.is_file(), "assets/accessible_theme.css must exist"
-    css = css_path.read_text(encoding="utf-8")
+def test_theme_tokens_ui_and_map_contrast():
+    white = theme_tokens.SURFACE_COLORS["white"]
+    light = theme_tokens.SURFACE_COLORS["light"]
+    flatly_light = theme_tokens.SURFACE_COLORS["flatly_light"]
+    basemap = theme_tokens.MAP_BASEMAP_BG
 
-    # No !important color locks so Windows Forced Colors Mode is respected
-    assert "!important" not in css.lower()
-
-    required_tokens = {
-        "--bs-dark": "#2c3e50",
-        "--bs-dark-rgb": "44, 62, 80",
-        "--bs-secondary": "#495057",
-        "--bs-secondary-rgb": "73, 80, 87",
-        "--bs-secondary-color": "#495057",
-        "--bs-success": "#0f6b58",
-        "--bs-success-rgb": "15, 107, 88",
-        "--bs-link-color": "#0f6b58",
-        "--bs-info": "#155a8a",
-        "--bs-info-rgb": "21, 90, 138",
-        "--bs-warning": "#8a5300",
-        "--bs-warning-rgb": "138, 83, 0",
-        "--bs-danger": "#b02a20",
-        "--bs-danger-rgb": "176, 42, 32",
-        "--bs-border-color": "#767676",
-    }
-    for token, expected_value in required_tokens.items():
-        pattern = rf"{re.escape(token)}\s*:\s*{re.escape(expected_value)}\s*;"
-        assert re.search(pattern, css), f"Missing or mismatched CSS token {token}: {expected_value}"
-
-    assert "--bs-nav-tabs-link-active-color" in css
-
-    # Verify WCAG 2.2 AA contrast ratios for all token pairs
-    surfaces = ("#ffffff", "#f8f9fa", "#ecf0f1")
-    for token in ("--bs-dark", "--bs-secondary", "--bs-success", "--bs-info"):
-        color = required_tokens[token]
-        for surface in surfaces:
-            ratio = _contrast_ratio(color, surface)
-            assert ratio >= 4.5, f"{token} ({color}) on {surface} is {ratio:.2f}:1 (< 4.5:1)"
-
-    for surface in ("#ffffff", "#f8f9fa"):
-        ratio = _contrast_ratio(required_tokens["--bs-danger"], surface)
-        assert ratio >= 4.5, f"--bs-danger on {surface} is {ratio:.2f}:1 (< 4.5:1)"
-
-    # Badge white text on semantic backgrounds
-    for token in (
-        "--bs-dark",
-        "--bs-secondary",
-        "--bs-success",
-        "--bs-info",
-        "--bs-warning",
-        "--bs-danger",
+    # Semantic UI text/button/badge contrast (WCAG 2.2 SC 1.4.3 >= 4.5:1)
+    for name in (
+        "primary",
+        "secondary",
+        "secondary_hover",
+        "success",
+        "link",
+        "link_hover",
+        "info",
+        "warning",
+        "danger",
+        "dark",
     ):
-        ratio = _contrast_ratio("#ffffff", required_tokens[token])
-        assert ratio >= 4.5, (
-            f"#ffffff on {token} ({required_tokens[token]}) is {ratio:.2f}:1 (< 4.5:1)"
-        )
+        color = theme_tokens.UI_COLORS[name]
+        ratio = _contrast_ratio(white, color)
+        assert ratio >= 4.5, f"#ffffff on {name} ({color}) is {ratio:.2f}:1 (< 4.5:1)"
 
-    # Border contrast >= 3.0:1 (WCAG 2.2 SC 1.4.11)
-    for surface in surfaces:
-        ratio = _contrast_ratio(required_tokens["--bs-border-color"], surface)
-        assert ratio >= 3.0, f"--bs-border-color on {surface} is {ratio:.2f}:1 (< 3.0:1)"
+    for name in ("primary", "secondary", "success", "info", "danger", "dark"):
+        color = theme_tokens.UI_COLORS[name]
+        for surface_name, surface_hex in (
+            ("white", white),
+            ("light", light),
+            ("flatly_light", flatly_light),
+        ):
+            ratio = _contrast_ratio(color, surface_hex)
+            assert ratio >= 4.5, (
+                f"{name} ({color}) on {surface_name} ({surface_hex}) is {ratio:.2f}:1 (< 4.5:1)"
+            )
+
+    # Border contrast (WCAG 2.2 SC 1.4.11 >= 3.0:1)
+    border = theme_tokens.UI_COLORS["border"]
+    for surface_name, surface_hex in (
+        ("white", white),
+        ("light", light),
+        ("flatly_light", flatly_light),
+    ):
+        ratio = _contrast_ratio(border, surface_hex)
+        assert ratio >= 3.0, f"border ({border}) on {surface_name} is {ratio:.2f}:1 (< 3.0:1)"
+
+    # Map halo contrast against carto-positron (#f2f3f0) at opacity=1.0
+    halo_ratio = _contrast_ratio(
+        theme_tokens.MAP_HALO_COLOR, basemap, opacity=theme_tokens.MAP_HALO_OPACITY
+    )
+    assert halo_ratio >= 3.0, f"Map halo contrast is {halo_ratio:.2f}:1 (< 3.0:1)"
+
+    # All dark-stop map scale colors at opacity=0.85 against carto-positron (#f2f3f0)
+    for scale_name, stops in theme_tokens.MAP_COLOR_SCALES.items():
+        assert len(stops) >= 3, f"Map scale {scale_name} must define at least 3 stops"
+        for stop in stops:
+            ratio = _contrast_ratio(stop, basemap, opacity=theme_tokens.MAP_MARKER_OPACITY)
+            assert ratio >= 3.0, (
+                f"{scale_name} stop {stop} at opacity={theme_tokens.MAP_MARKER_OPACITY} "
+                f"on {basemap} is {ratio:.2f}:1 (< 3.0:1)"
+            )
+
+
+def test_compiled_bootstrap_aa_stylesheet_and_forced_colors_safety():
+    scss_path = REPO_ROOT / "scripts" / "theme" / "gbi_theme.scss"
+    compiled_css_path = REPO_ROOT / "assets" / "gbi_bootstrap_aa.css"
+    polish_css_path = REPO_ROOT / "assets" / "accessible_theme.css"
+
+    assert scss_path.is_file(), "scripts/theme/gbi_theme.scss must exist"
+    assert compiled_css_path.is_file(), "assets/gbi_bootstrap_aa.css must exist"
+    assert polish_css_path.is_file(), "assets/accessible_theme.css must exist"
+
+    scss = scss_path.read_text(encoding="utf-8")
+    compiled_css = compiled_css_path.read_text(encoding="utf-8")
+    polish_css = polish_css_path.read_text(encoding="utf-8")
+
+    # Custom SCSS and custom polish CSS must not contain !important locks
+    assert "!important" not in scss.lower()
+    assert "!important" not in polish_css.lower()
+    assert "$min-contrast-ratio: 4.5;" in scss
+    assert "--bs-nav-tabs-link-active-color" in polish_css
+
+    # Focus indicator preservation (WCAG 2.2 SC 1.4.11 / Technique G195)
+    assert "--bs-focus-ring-color:" in compiled_css
+
+    # Verify compiled Bootstrap 5.3 semantic component rules use AA tokens without !important
+    expected_button_bgs = {
+        ".btn-primary": theme_tokens.UI_COLORS["primary"],
+        ".btn-secondary": theme_tokens.UI_COLORS["secondary"],
+        ".btn-success": theme_tokens.UI_COLORS["success"],
+        ".btn-info": theme_tokens.UI_COLORS["info"],
+        ".btn-warning": theme_tokens.UI_COLORS["warning"],
+        ".btn-danger": theme_tokens.UI_COLORS["danger"],
+    }
+    for selector, expected_bg in expected_button_bgs.items():
+        block = _extract_css_block(compiled_css, selector)
+        assert "!important" not in block.lower(), f"{selector} must not use !important"
+        assert f"--bs-btn-bg: {expected_bg};" in block
+        assert "--bs-btn-color: #fff;" in block
+
+    secondary_block = _extract_css_block(compiled_css, ".btn-secondary")
+    assert f"--bs-btn-hover-bg: {theme_tokens.UI_COLORS['secondary_hover']};" in secondary_block
+
+    for selector, expected_color in (
+        (".btn-outline-secondary", theme_tokens.UI_COLORS["secondary"]),
+        (".btn-outline-danger", theme_tokens.UI_COLORS["danger"]),
+    ):
+        block = _extract_css_block(compiled_css, selector)
+        assert "!important" not in block.lower(), f"{selector} must not use !important"
+        assert f"--bs-btn-color: {expected_color};" in block
+        assert f"--bs-btn-border-color: {expected_color};" in block
+
+    for selector in (".alert-warning", ".alert-info"):
+        block = _extract_css_block(compiled_css, selector)
+        assert "!important" not in block.lower(), f"{selector} must not use !important"
+
+    # Verify alert text-emphasis on bg-subtle meets WCAG 2.2 SC 1.4.3 (>= 4.5:1)
+    for variant in ("warning", "info", "danger", "success"):
+        fg_match = re.search(
+            rf"--bs-{variant}-text-emphasis:\s*(#[0-9a-fA-F]{{3,6}});", compiled_css
+        )
+        bg_match = re.search(rf"--bs-{variant}-bg-subtle:\s*(#[0-9a-fA-F]{{3,6}});", compiled_css)
+        assert fg_match and bg_match, f"Missing {variant} alert tokens in compiled CSS"
+        ratio = _contrast_ratio(fg_match.group(1), bg_match.group(1))
+        assert ratio >= 4.5, f".alert-{variant} contrast is {ratio:.2f}:1 (< 4.5:1)"
+
+
+def test_freshness_badge_stale_state_uses_white_text():
+    stale_summary = {
+        "stale_count": 3,
+        "stale_threshold_days": 180,
+        "latest_date": "2025-01-01",
+        "total_count": 40,
+    }
+    container = gbi_app.build_freshness_badges(stale_summary)
+    freshness_badge = container.children[0]
+    assert freshness_badge.id == "freshness-badge"
+    assert freshness_badge.color == "warning"
+    assert freshness_badge.text_color == "white"
+
+
+def test_gbi_map_uses_accessible_scales_and_dark_halo_underlay():
+    expected_scales = {
+        "Cohort_Size": theme_tokens.ACCESSIBLE_VIRIDIS_SCALE,
+        "Need_Index": theme_tokens.ACCESSIBLE_REDS_SCALE,
+        "Viability_Score": theme_tokens.ACCESSIBLE_VIRIDIS_SCALE,
+        "Opportunity_Score": theme_tokens.ACCESSIBLE_PLASMA_SCALE,
+    }
+    for metric, expected_scale in expected_scales.items():
+        fig_map, _, _ = gbi_app.update_dashboards(
+            metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+        )
+        assert len(fig_map.data) == 2, f"{metric} map must include halo underlay + primary trace"
+        halo_trace, primary_trace = fig_map.data[0], fig_map.data[1]
+
+        assert halo_trace.hoverinfo == "skip"
+        assert halo_trace.showlegend is False
+        assert halo_trace.marker.color == theme_tokens.MAP_HALO_COLOR
+        assert halo_trace.marker.opacity == theme_tokens.MAP_HALO_OPACITY
+        assert halo_trace.marker.sizemode == "diameter"
+
+        raw_sizes = np.asarray(primary_trace.marker.size, dtype=float)
+        expected_halo_sizes = (
+            np.sqrt(np.maximum(raw_sizes, 0.0) / float(primary_trace.marker.sizeref))
+            + theme_tokens.MAP_HALO_SIZE_DELTA
+        )
+        assert np.allclose(halo_trace.marker.size, expected_halo_sizes)
+
+        scale_colors = [color for _pos, color in fig_map.layout.coloraxis.colorscale]
+        assert scale_colors == expected_scale
 
 
 def test_charts_use_accessible_palette_and_donut_white_borders():
@@ -183,7 +310,12 @@ def test_charts_use_accessible_palette_and_donut_white_borders():
     assert all(c in EXPECTED_PALETTE for c in disbursement_colors)
 
 
-def test_dash_serves_accessible_theme_css_after_flatly(tmp_path):
+def test_dash_serves_compiled_aa_theme_without_flatly(tmp_path):
+    external = getattr(gbi_app.app.config, "external_stylesheets", []) or []
+    assert not any(
+        "bootswatch" in str(url).lower() or "flatly" in str(url).lower() for url in external
+    )
+
     port = _get_free_port()
     base_url = f"http://127.0.0.1:{port}"
 
@@ -204,15 +336,15 @@ def test_dash_serves_accessible_theme_css_after_flatly(tmp_path):
         _wait_for_server(base_url)
 
         index_html = requests.get(f"{base_url}/", timeout=5.0).text
-        flatly_pos = index_html.find("bootswatch")
-        theme_pos = index_html.find("accessible_theme.css")
-        assert flatly_pos != -1, "Flatly stylesheet link not found in index HTML"
-        assert theme_pos != -1, "accessible_theme.css link not found in index HTML"
-        assert theme_pos > flatly_pos, "accessible_theme.css must load after Flatly stylesheet"
+        assert "bootswatch" not in index_html.lower(), "Flatly CDN stylesheet must not be loaded"
+        assert "gbi_bootstrap_aa.css" in index_html, (
+            "gbi_bootstrap_aa.css link not found in index HTML"
+        )
 
-        css_resp = requests.get(f"{base_url}/assets/accessible_theme.css", timeout=5.0)
+        css_resp = requests.get(f"{base_url}/assets/gbi_bootstrap_aa.css", timeout=5.0)
         assert css_resp.status_code == 200
-        assert "--bs-dark: #2c3e50;" in css_resp.text
+        assert "--bs-primary: #2c3e50;" in css_resp.text
+        assert "--bs-warning: #8a5300;" in css_resp.text
     finally:
         proc.terminate()
         try:
