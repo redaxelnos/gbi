@@ -1,6 +1,7 @@
 import json
 from contextvars import copy_context
 
+import dash
 import pytest
 from dash._callback_context import context_value
 from dash._utils import AttributeDict
@@ -361,3 +362,85 @@ def test_comparison_modal_renders_all_required_fields_and_fallbacks():
         )
         is False
     )
+
+
+def test_manage_pinned_pilots_handles_missing_empty_and_falsy_ctx():
+    pilots = gbi_app.df["Jurisdiction"].head(2).tolist()
+    no_op = (dash.no_update, dash.no_update, dash.no_update)
+
+    # Direct call outside a Dash callback context returns no_update without raising
+    assert gbi_app.manage_pinned_pilots(1, [], [], None, None, pilots[0], []) == no_op
+
+    # Empty triggered_inputs list returns no_update
+    def _run_empty():
+        context_value.set(AttributeDict(triggered_inputs=[]))
+        return gbi_app.manage_pinned_pilots(1, [], [], None, None, pilots[0], [])
+
+    assert copy_context().run(_run_empty) == no_op
+
+    # Falsy click values (None and 0) on static and pattern-matching ALL buttons return no_update
+    chip_prop = (
+        json.dumps({"index": pilots[0], "type": "unpin-chip-btn"}, separators=(",", ":"))
+        + ".n_clicks"
+    )
+    for prop_id in ("offcanvas-pin-btn.n_clicks", chip_prop):
+        for falsy_val in (None, 0):
+            res = _run_with_triggered(
+                prop_id,
+                falsy_val,
+                gbi_app.manage_pinned_pilots,
+                falsy_val,
+                [falsy_val],
+                [],
+                None,
+                None,
+                pilots[0],
+                [pilots[0]],
+            )
+            assert res == no_op
+
+
+def test_manage_pinned_pilots_handles_pattern_matching_dict_ids():
+    pilots = gbi_app.df["Jurisdiction"].head(3).tolist()
+    # Include a jurisdiction containing a period if present in the dataset
+    dotted = [j for j in gbi_app.df["Jurisdiction"].tolist() if "." in j]
+    target = dotted[0] if dotted else pilots[0]
+    other = next(j for j in pilots if j != target)
+    initial_pins = [target, other]
+
+    modal_unpin_prop = (
+        json.dumps({"index": target, "type": "modal-unpin-btn"}, separators=(",", ":"))
+        + ".n_clicks"
+    )
+    updated, limit_msg, status_msg = _run_with_triggered(
+        modal_unpin_prop,
+        1,
+        gbi_app.manage_pinned_pilots,
+        None,
+        [],
+        [1, 0],
+        None,
+        None,
+        target,
+        initial_pins,
+    )
+    assert updated == [other]
+    assert limit_msg is None
+    assert target in status_msg
+
+    # Non-matching pattern-matching dict type returns no_update
+    unknown_prop = (
+        json.dumps({"index": target, "type": "other-btn"}, separators=(",", ":")) + ".n_clicks"
+    )
+    assert _run_with_triggered(
+        unknown_prop,
+        1,
+        gbi_app.manage_pinned_pilots,
+        None,
+        [],
+        [],
+        None,
+        None,
+        target,
+        initial_pins,
+    ) == (dash.no_update, dash.no_update, dash.no_update)
