@@ -65,8 +65,8 @@ def test_dashboard_figures_use_autosize_and_trimmed_margins():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-        "Opportunity_Score", statuses, demos, funding, None
+    fig_map, fig_donut, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+        "Opportunity_Score", statuses, demos, funding, 0, "tab-1"
     )
 
     assert fig_map.layout.autosize is True
@@ -86,8 +86,12 @@ def test_vendor_bar_chart_uses_autosize_and_automargin():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
-    fig_intake, fig_disbursement = gbi_app.render_vendor_charts(
-        "tab-market", statuses, demos, funding, None
+    filter_state = gbi_app.sync_shared_filter_state(statuses, demos, funding, None)
+    fig_intake, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Intake_Partner", filter_state
+    )
+    fig_disbursement, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Disbursement_Partner", filter_state
     )
 
     for fig in (fig_intake, fig_disbursement):

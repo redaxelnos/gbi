@@ -86,7 +86,7 @@ def test_tab1_kpi_banner_default_40_records():
         float(gbi_app.df["Opportunity_Score"].mean())
     )
 
-    banner = gbi_app.build_tab1_kpi_banner(gbi_app.df)
+    banner = gbi_app.build_kpi_cards(gbi_app.df)
     text = _extract_text(banner)
     assert "40" in text
     assert "22,876" in text

@@ -68,33 +68,23 @@ def test_sync_funding_filter_from_donut_click_and_reset():
     target_category = all_categories[0]
 
     # Clicking a donut slice updates funding-filter to [target_category]
-    click_ctx = type("Ctx", (), {"triggered_id": "funding-donut"})()
-    with patch.object(gbi_app, "ctx", click_ctx):
-        updated = gbi_app.sync_funding_filter(
-            donut_click={"points": [{"label": target_category}]},
-            reset_clicks=None,
-            current_funding=all_categories,
-        )
+    updated = gbi_app.sync_funding_from_donut(
+        donut_click={"points": [{"label": target_category}]},
+        current_funding=all_categories,
+    )
     assert updated == [target_category]
 
     # Clicking the same slice again returns dash.no_update (prevents redundant loops)
-    with patch.object(gbi_app, "ctx", click_ctx):
-        duplicate = gbi_app.sync_funding_filter(
-            donut_click={"points": [{"label": target_category}]},
-            reset_clicks=None,
-            current_funding=[target_category],
-        )
+    duplicate = gbi_app.sync_funding_from_donut(
+        donut_click={"points": [{"label": target_category}]},
+        current_funding=[target_category],
+    )
     assert duplicate is dash.no_update
 
-    # Clicking Reset All Filters clears funding-filter to [] (empty-as-all)
-    reset_ctx = type("Ctx", (), {"triggered_id": "reset-chart-btn"})()
-    with patch.object(gbi_app, "ctx", reset_ctx):
-        reset_val = gbi_app.sync_funding_filter(
-            donut_click=None,
-            reset_clicks=1,
-            current_funding=[target_category],
-        )
-    assert reset_val == []
+    # Clicking Reset All Filters clears funding-filter to [] (empty-as-all) and clickData to None
+    _, _, _, reset_funding, reset_click = gbi_app.reset_all_filters(reset_clicks=1)
+    assert reset_funding == []
+    assert reset_click is None
 
 
 def test_update_dashboards_keeps_program_selector_options_in_sync():
@@ -102,10 +92,12 @@ def test_update_dashboards_keeps_program_selector_options_in_sync():
     demos = gbi_app.df["Demographic"].unique().tolist()
     one_funding = [gbi_app.df["Funding_Category"].unique()[0]]
 
-    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-        "Opportunity_Score", statuses, demos, one_funding
+    fig_map, fig_donut, fig_matrix, program_options, _, _ = gbi_app._update_dashboards_callback(
+        "Opportunity_Score", statuses, demos, one_funding, 0, "tab-1"
     )
-    program_options = gbi_app.build_program_selector_options(statuses, demos, one_funding)
+    direct_options = gbi_app.build_jurisdiction_options(
+        gbi_app.filter_dataframe(statuses, demos, one_funding)
+    )
     assert fig_map is not None
     assert fig_donut is not None
     assert fig_matrix is not None
@@ -114,6 +106,7 @@ def test_update_dashboards_keeps_program_selector_options_in_sync():
         gbi_app.df[gbi_app.df["Funding_Category"].isin(one_funding)]["Jurisdiction"].unique()
     )
     assert [opt["value"] for opt in program_options] == expected_jurisdictions
+    assert direct_options == program_options
 
 
 def test_tab3_open_table_details_button_is_wired_and_opens_offcanvas():

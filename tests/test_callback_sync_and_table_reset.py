@@ -160,12 +160,13 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
     assert funding_after_donut == [donut_slice]
 
     # Verify Tab 2 vendor charts reflect the active donut cross-filter
-    fig_intake_donut, _, _, _ = gbi_app._render_vendor_charts_callback(
+    donut_filter_state = gbi_app.sync_shared_filter_state(
+        gbi_app.ALL_STATUSES, [], funding_after_donut, None
+    )
+    fig_intake_donut, _, _, _, _ = gbi_app._render_vendor_chart_callback(
         "tab-market",
-        gbi_app.ALL_STATUSES,
-        [],
-        funding_after_donut,
-        None,
+        "Intake_Partner",
+        donut_filter_state,
     )
     expected_donut_df = gbi_app.filter_dataframe(
         gbi_app.ALL_STATUSES, [], funding_after_donut, None
@@ -183,16 +184,8 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
         assert int(sum(fig_intake_donut.data[0].x)) == len(expected_donut_intake)
 
     # Step 2: User switches funding-filter dropdown to a different funding category
-    stored_after_dropdown = _run_with_triggered(
-        "funding-filter.value",
-        [next_funding],
-        gbi_app.sync_donut_selection,
-        {"points": [{"label": donut_slice}]},  # stale clickData still on graph
-        [next_funding],
-        0,
-        0,
-        0,
-    )
+    shared_state = gbi_app.sync_shared_filter_state(gbi_app.ALL_STATUSES, [], [next_funding], None)
+    stored_after_dropdown = shared_state["donut_funding"]
     assert stored_after_dropdown is None
 
     expected_df = gbi_app.filter_dataframe(
@@ -229,12 +222,10 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
     assert f"{len(expected_df)} / {gbi_app.TOTAL_PROGRAMS}" in str(tab2_summary)
 
     # Tab 2 vendor bar chart
-    fig_intake, _, _, _ = gbi_app._render_vendor_charts_callback(
+    fig_intake, _, _, _, _ = gbi_app._render_vendor_chart_callback(
         "tab-market",
-        gbi_app.ALL_STATUSES,
-        [],
-        [next_funding],
-        stored_after_dropdown,
+        "Intake_Partner",
+        shared_state,
     )
     expected_intake = expected_df[
         expected_df["Intake_Partner"].notna()
@@ -249,9 +240,6 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
         assert int(sum(fig_intake.data[0].x)) == len(expected_intake)
 
     # Tab 3 directory table via shared-filter-store
-    shared_state = gbi_app.sync_shared_filter_state(
-        gbi_app.ALL_STATUSES, [], [next_funding], stored_after_dropdown
-    )
     dir_records, _, dir_badge, _ = gbi_app.sync_directory_from_filter_store(
         shared_state, active_tab="tab-2"
     )
@@ -260,17 +248,14 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
 
 
 def test_tab2_reset_button_clears_donut_funding_store_and_table_state():
-    cleared = _run_with_triggered(
-        "tab2-reset-filters-btn.n_clicks",
-        1,
-        gbi_app.sync_donut_selection,
-        {"points": [{"label": "Public ARPA"}]},
-        ["Public ARPA"],
-        0,
-        0,
-        1,
+    reset_metric, reset_statuses, reset_demos, reset_funding, reset_click = (
+        gbi_app.reset_all_filters(None, 1, None)
     )
-    assert cleared is None
+    assert reset_metric == gbi_app.DEFAULT_METRIC
+    assert reset_statuses == gbi_app.ALL_STATUSES
+    assert reset_demos == []
+    assert reset_funding == []
+    assert reset_click is None
 
     # Table reset callback clears filter_query, sort_by, and selected_rows for all 3 reset buttons
     assert gbi_app.reset_directory_table_state(1, None, None) == ("", [], [])

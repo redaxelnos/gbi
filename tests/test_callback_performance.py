@@ -26,23 +26,26 @@ gbi_app = importlib.import_module("app")
 
 @pytest.mark.parametrize("inactive_tab", ["tab-1", "tab-2", None])
 def test_tab2_callbacks_gate_when_inactive(inactive_tab):
+    filter_state = gbi_app.sync_shared_filter_state(
+        gbi_app.ALL_STATUSES,
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
+        None,
+    )
     with patch.object(gbi_app, "filter_dataframe", wraps=gbi_app.filter_dataframe) as spy:
-        vendor_out = gbi_app._render_vendor_charts_callback(
+        vendor_out = gbi_app._render_vendor_chart_callback(
             inactive_tab,
-            gbi_app.ALL_STATUSES,
-            gbi_app.ALL_DEMOS,
-            gbi_app.ALL_FUNDING,
+            "Intake_Partner",
+            filter_state,
         )
-        a11y_out = gbi_app.update_vendor_a11y_summary(
+        a11y_out = gbi_app._update_vendor_a11y_summary_callback(
             inactive_tab,
-            gbi_app.ALL_STATUSES,
-            gbi_app.ALL_DEMOS,
-            gbi_app.ALL_FUNDING,
-            None,
+            "Intake_Partner",
+            filter_state,
         )
 
-    assert vendor_out == (dash.no_update,) * 4
-    assert a11y_out == (dash.no_update,) * 4
+    assert vendor_out == (dash.no_update,) * 5
+    assert a11y_out == (dash.no_update,) * 2
     assert spy.call_count == 0
 
 
@@ -108,11 +111,18 @@ def test_switching_active_tab_renders_fresh_outputs_for_each_tab():
     assert isinstance(a11y_tab1[1], dbc.Table)
 
     # Switch to Tab 2
-    fig_intake, fig_disb, vendor_status, vendor_alert = gbi_app._render_vendor_charts_callback(
-        "tab-market", statuses, demos, funding
+    filter_state = gbi_app.sync_shared_filter_state(statuses, demos, funding, None)
+    fig_intake, _, _, vendor_status, vendor_alert = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Intake_Partner", filter_state
     )
-    intake_sum, intake_tbl, disb_sum, disb_tbl = gbi_app.update_vendor_a11y_summary(
-        "tab-market", statuses, demos, funding, None
+    fig_disb, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Disbursement_Partner", filter_state
+    )
+    intake_sum, intake_tbl = gbi_app._update_vendor_a11y_summary_callback(
+        "tab-market", "Intake_Partner", filter_state
+    )
+    disb_sum, disb_tbl = gbi_app._update_vendor_a11y_summary_callback(
+        "tab-market", "Disbursement_Partner", filter_state
     )
     assert fig_intake is not dash.no_update
     assert fig_disb is not dash.no_update
@@ -123,7 +133,6 @@ def test_switching_active_tab_renders_fresh_outputs_for_each_tab():
     assert isinstance(disb_tbl, dbc.Table)
 
     # Switch to Tab 3
-    filter_state = gbi_app.sync_shared_filter_state(statuses, demos, funding, None)
     records, page, badge_text, badge_color = gbi_app.sync_directory_from_filter_store(
         filter_state, active_tab="tab-2"
     )
@@ -140,12 +149,17 @@ def test_switching_active_tab_renders_fresh_outputs_for_each_tab():
 
 
 def test_vendor_and_dashboard_callbacks_filter_dataframe_once_each():
+    all_state = gbi_app.sync_shared_filter_state(
+        gbi_app.ALL_STATUSES,
+        gbi_app.ALL_DEMOS,
+        gbi_app.ALL_FUNDING,
+        None,
+    )
     with patch.object(gbi_app, "filter_dataframe", wraps=gbi_app.filter_dataframe) as spy:
-        gbi_app._render_vendor_charts_callback(
+        gbi_app._render_vendor_chart_callback(
             "tab-market",
-            gbi_app.ALL_STATUSES,
-            gbi_app.ALL_DEMOS,
-            gbi_app.ALL_FUNDING,
+            "Intake_Partner",
+            all_state,
         )
     assert spy.call_count == 1
 
@@ -175,12 +189,14 @@ def test_status_filter_toggle_on_tab1_calls_filter_dataframe_at_most_three_times
         gbi_app.update_dashboard_a11y_summaries(
             gbi_app.DEFAULT_METRIC, statuses, demos, funding, None, "tab-1"
         )
-        vendor_out = gbi_app._render_vendor_charts_callback("tab-1", statuses, demos, funding)
-        vendor_a11y = gbi_app.update_vendor_a11y_summary("tab-1", statuses, demos, funding, None)
+        vendor_out = gbi_app._render_vendor_chart_callback("tab-1", "Intake_Partner", shared_state)
+        vendor_a11y = gbi_app._update_vendor_a11y_summary_callback(
+            "tab-1", "Intake_Partner", shared_state
+        )
         dir_out = gbi_app.sync_directory_from_filter_store(shared_state, active_tab="tab-1")
 
-    assert vendor_out == (dash.no_update,) * 4
-    assert vendor_a11y == (dash.no_update,) * 4
+    assert vendor_out == (dash.no_update,) * 5
+    assert vendor_a11y == (dash.no_update,) * 2
     assert dir_out == (dash.no_update,) * 4
     assert spy.call_count <= 3
 

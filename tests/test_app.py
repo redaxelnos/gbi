@@ -274,8 +274,8 @@ def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
         ("Opportunity_Score", "Opportunity Score", "customdata[2]"),
         ("Cohort_Size", "Program Scale (Cohort Size)", "customdata[1]"),
     ]:
-        fig_map, _fig_donut, fig_matrix = gbi_app.update_dashboards(
-            metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+        fig_map, _fig_donut, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+            metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, 0, "tab-1"
         )
         primary_map_trace = fig_map.data[-1]
         map_hover = primary_map_trace.hovertemplate
@@ -372,21 +372,25 @@ def test_plain_language_acronyms_tooltips_and_glossary():
 
 
 def test_empty_states_on_all_charts_and_kpis():
-    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-        "Opportunity_Score", [], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+    fig_map, fig_donut, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+        "Opportunity_Score", [], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, 0, "tab-1"
     )
     for fig in (fig_map, fig_donut, fig_matrix):
         assert len(fig.layout.annotations) == 1
         assert "No programs match" in fig.layout.annotations[0].text
 
-    fig_intake, fig_disb = gbi_app.render_vendor_charts(
-        "tab-market", [], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+    empty_state = gbi_app.sync_shared_filter_state([], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None)
+    fig_intake, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Intake_Partner", empty_state
+    )
+    fig_disb, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Disbursement_Partner", empty_state
     )
     for fig in (fig_intake, fig_disb):
         assert len(fig.layout.annotations) == 1
         assert "No verified" in fig.layout.annotations[0].text
 
-    kpi_cards, badge_text, badge_color = gbi_app.update_kpi_and_badge(
+    kpi_cards, badge_text, badge_color, _, _ = gbi_app.update_kpi_and_badges_callback(
         [], gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
     )
     kpi_text = _extract_text(kpi_cards)
@@ -397,8 +401,14 @@ def test_empty_states_on_all_charts_and_kpis():
 
 
 def test_vendor_charts_exclude_unknown_and_pending_rfp():
-    fig_intake, fig_disb = gbi_app.render_vendor_charts(
-        "tab-market", gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+    all_state = gbi_app.sync_shared_filter_state(
+        gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+    )
+    fig_intake, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Intake_Partner", all_state
+    )
+    fig_disb, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Disbursement_Partner", all_state
     )
     intake_partners = {y for trace in fig_intake.data for y in trace.y}
     disb_partners = {y for trace in fig_disb.data for y in trace.y}
@@ -414,7 +424,7 @@ def test_vendor_charts_exclude_unknown_and_pending_rfp():
 
 
 def test_kpi_strip_and_active_filter_badge_values():
-    kpi_cards, badge_text, badge_color = gbi_app.update_kpi_and_badge(
+    kpi_cards, badge_text, badge_color, _, _ = gbi_app.update_kpi_and_badges_callback(
         gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
     )
     kpi_text = _extract_text(kpi_cards)
