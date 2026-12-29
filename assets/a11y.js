@@ -6,7 +6,6 @@
     { containerId: "metric-toggle", labelId: "metric-toggle-label" },
     { containerId: "demo-filter", labelId: "demo-filter-label" },
     { containerId: "funding-filter", labelId: "funding-filter-label" },
-    { containerId: "program-selector", labelId: "program-selector-label" },
   ];
 
   const TAB_IDS = ["tab-1-tab", "tab-market-tab", "tab-2-tab"];

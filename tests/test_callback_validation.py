@@ -167,6 +167,23 @@ def test_update_dashboards_rejects_non_allowlisted_metric_columns():
         assert colorbar_title != "Value"
 
 
+def test_pinned_pilot_store_malformed_values_are_sanitized():
+    valid_pilots = gbi_app.df["Jurisdiction"].dropna().unique().tolist()
+    assert len(valid_pilots) >= 2
+
+    assert gbi_app.sanitize_pinned_pilots(12345) == []
+    assert gbi_app.sanitize_pinned_pilots({"pilot": valid_pilots[0]}) == []
+    assert gbi_app.sanitize_pinned_pilots(
+        [valid_pilots[0], 12345, None, "", valid_pilots[0], valid_pilots[1]]
+    ) == [valid_pilots[0], valid_pilots[1]]
+
+    pinned, message = gbi_app.update_pinned_pilots_list(
+        12345, "toggle", valid_pilots[0]
+    )
+    assert pinned == [valid_pilots[0]]
+    assert message is None
+
+
 def test_display_click_data_ignores_malformed_and_unknown_markers():
     for trigger_id, map_click, matrix_click in [
         ("gbi-map", {"points": []}, None),

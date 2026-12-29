@@ -3634,7 +3634,7 @@ def manage_pinned_pilots(
         if not isinstance(active_jurisdiction, str) or not active_jurisdiction.strip():
             return dash.no_update, dash.no_update, dash.no_update
         target = active_jurisdiction.strip()
-        prior = list(pinned_pilots or [])
+        prior = sanitize_pinned_pilots(pinned_pilots)
         updated, limit_msg = update_pinned_pilots_list(pinned_pilots, "toggle", target)
         if limit_msg:
             status_msg = limit_msg
