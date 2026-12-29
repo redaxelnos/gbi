@@ -1,10 +1,8 @@
 import json
-from contextvars import copy_context
+from unittest.mock import patch
 
 import dash
 import pytest
-from dash._callback_context import context_value
-from dash._utils import AttributeDict
 
 import app as gbi_app
 
@@ -45,12 +43,23 @@ def _find_component_by_id(component, target_id):
 
 
 def _run_with_triggered(prop_id, value, func, *args):
-    def _runner():
-        context_value.set(AttributeDict(triggered_inputs=[{"prop_id": prop_id, "value": value}]))
+    raw_id = prop_id.rsplit(".", 1)[0]
+    try:
+        parsed = json.loads(raw_id)
+    except json.JSONDecodeError:
+        triggered_id = raw_id
+    else:
+        triggered_id = parsed if isinstance(parsed, dict) else raw_id
+    fake_ctx = type(
+        "Ctx",
+        (),
+        {
+            "triggered_id": triggered_id,
+            "triggered": [{"prop_id": prop_id, "value": value}],
+        },
+    )()
+    with patch.object(gbi_app, "ctx", fake_ctx):
         return func(*args)
-
-    ctx = copy_context()
-    return ctx.run(_runner)
 
 
 @pytest.mark.parametrize(
@@ -403,12 +412,10 @@ def test_manage_pinned_pilots_handles_missing_empty_and_falsy_ctx():
     # Direct call outside a Dash callback context returns no_update without raising
     assert gbi_app.manage_pinned_pilots(1, [], [], None, None, pilots[0], []) == no_op
 
-    # Empty triggered_inputs list returns no_update
-    def _run_empty():
-        context_value.set(AttributeDict(triggered_inputs=[]))
-        return gbi_app.manage_pinned_pilots(1, [], [], None, None, pilots[0], [])
-
-    assert copy_context().run(_run_empty) == no_op
+    # Empty triggered list returns no_update
+    empty_ctx = type("Ctx", (), {"triggered_id": None, "triggered": []})()
+    with patch.object(gbi_app, "ctx", empty_ctx):
+        assert gbi_app.manage_pinned_pilots(1, [], [], None, None, pilots[0], []) == no_op
 
     # Falsy click values (None and 0) on static and pattern-matching ALL buttons return no_update
     chip_prop = (
