@@ -1215,7 +1215,7 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
         if filtered_df.empty:
             empty_msg = (
                 f"No verified {partner_label.lower()} data matches the current filters.<br>"
-                "Adjust filters or click 'Reset Chart Filter'."
+                "Adjust filters or click 'Reset All Filters'."
             )
         else:
             count = len(filtered_df)
@@ -1223,7 +1223,7 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
             empty_msg = (
                 f"No verified {partner_label.lower()} data matches the current filters.<br>"
                 f"All {count} matching {noun} currently have 'Unknown' or 'Pending RFP' {partner_label.lower()}s.<br>"
-                "Adjust filters or click 'Reset Chart Filter'."
+                "Adjust filters or click 'Reset All Filters'."
             )
         return build_empty_figure(title, empty_msg)
 
@@ -2892,50 +2892,6 @@ app.layout = dbc.Container(
                                             ],
                                             className="shadow-sm border-0 rounded mt-3 mb-4",
                                         ),
-                                        dbc.Card(
-                                            [
-                                                dbc.CardHeader(
-                                                    semantic_heading(
-                                                        [
-                                                            decorative_icon(
-                                                                "bi bi-credit-card-2-front me-2"
-                                                            ),
-                                                            "Verified Disbursement Partner Share",
-                                                        ],
-                                                        level=2,
-                                                        visual_level=6,
-                                                        class_name="fw-bold text-white mb-0",
-                                                    ),
-                                                    className="bg-dark text-white",
-                                                ),
-                                                dbc.CardBody(
-                                                    [
-                                                        html.P(
-                                                            "Comparing verified fintech and disbursement partners executing direct cash transfers.",
-                                                            className="text-muted small mb-2",
-                                                        ),
-                                                        accessible_graph_region(
-                                                            dcc.Loading(
-                                                                id="loading-disbursement-bar-chart",
-                                                                type="circle",
-                                                                color="#0f6b58",
-                                                                children=dcc.Graph(
-                                                                    id="disbursement-bar-chart",
-                                                                    style={
-                                                                        "height": "44vh",
-                                                                        "minHeight": "360px",
-                                                                    },
-                                                                ),
-                                                            ),
-                                                            region_label="Verified Disbursement Partner Market Share Chart",
-                                                            summary_id="disbursement-summary",
-                                                            table_id="disbursement-table",
-                                                        ),
-                                                    ]
-                                                ),
-                                            ],
-                                            className="shadow-sm border-0 rounded mb-4",
-                                        ),
                                     ],
                                     md=8,
                                 ),
@@ -3631,6 +3587,10 @@ def render_vendor_chart(
     selected_funding,
     donut_funding=None,
     partner_column="Intake_Partner",
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
 ):
     if active_tab != "tab-market":
         return dash.no_update, dash.no_update, dash.no_update
@@ -3639,7 +3599,14 @@ def render_vendor_chart(
     cfg = PARTNER_LAYER_CONFIG[layer]
 
     filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     valid_df = filtered_df[
         filtered_df[layer].notna()
@@ -3672,7 +3639,29 @@ def render_vendor_chart(
     return fig, status_msg, ""
 
 
+@app.callback(
+    [
+        Output("vendor-bar-chart", "figure"),
+        Output("vendor-chart-header", "children"),
+        Output("vendor-chart-subtitle", "children"),
+        Output("vendor-status-live", "children"),
+        Output("vendor-alert-live", "children"),
+    ],
+    [
+        Input("tabs", "active_tab"),
+        Input("partner-layer-selector", "value"),
+        Input("shared-filter-store", "data"),
+    ],
+)
 def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
+    if active_tab != "tab-market":
+        return (
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
     layer = partner_layer if partner_layer in PARTNER_LAYER_CONFIG else "Intake_Partner"
     cfg = PARTNER_LAYER_CONFIG[layer]
     header = [html.I(className=cfg["icon"], **{"aria-hidden": "true"}), cfg["header"]]
@@ -3683,6 +3672,10 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
     demos = state.get("demos", ALL_DEMOS)
     funding = state.get("funding", ALL_FUNDING)
     donut_funding = state.get("donut_funding")
+    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
+    include_unspecified = state.get("include_unspecified", True)
+    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
+    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
 
     fig, status_msg, alert_msg = render_vendor_chart(
         active_tab,
@@ -3691,6 +3684,10 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
         funding,
         donut_funding=donut_funding,
         partner_column=layer,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
     )
     return fig, header, subtitle, status_msg, alert_msg
 
@@ -3699,21 +3696,39 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
     [
         Output("vendor-summary", "children"),
         Output("vendor-table", "children"),
-        Output("disbursement-summary", "children"),
-        Output("disbursement-table", "children"),
     ],
     [
         Input("tabs", "active_tab"),
-        Input("status-filter", "value"),
-        Input("demo-filter", "value"),
-        Input("funding-filter", "value"),
-        Input("donut-funding-store", "data"),
-        Input("monthly-payment-filter", "value"),
-        Input("include-unspecified-amounts", "value"),
-        Input("cohort-size-filter", "value"),
-        Input("launch-year-filter", "value"),
+        Input("partner-layer-selector", "value"),
+        Input("shared-filter-store", "data"),
     ],
 )
+def _update_vendor_a11y_summary_callback(active_tab, partner_layer, filter_state):
+    if active_tab != "tab-market":
+        return dash.no_update, dash.no_update
+    layer = partner_layer if partner_layer in PARTNER_LAYER_CONFIG else "Intake_Partner"
+    state = filter_state if isinstance(filter_state, dict) else {}
+    statuses = state.get("statuses", ALL_STATUSES)
+    demos = state.get("demos", ALL_DEMOS)
+    funding = state.get("funding", ALL_FUNDING)
+    donut_funding = state.get("donut_funding")
+    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
+    include_unspecified = state.get("include_unspecified", True)
+    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
+    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
+    filtered_df = filter_dataframe(
+        statuses,
+        demos,
+        funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+    )
+    return build_vendor_a11y_summary(filtered_df, layer)
+
+
 def update_vendor_a11y_summary(
     active_tab,
     selected_statuses,
@@ -3838,25 +3853,6 @@ def render_vendor_charts(
     return _build_vendor_charts_from_df(filtered_df)
 
 
-@app.callback(
-    [
-        Output("vendor-bar-chart", "figure"),
-        Output("disbursement-bar-chart", "figure"),
-        Output("vendor-status-live", "children"),
-        Output("vendor-alert-live", "children"),
-    ],
-    [
-        Input("tabs", "active_tab"),
-        Input("status-filter", "value"),
-        Input("demo-filter", "value"),
-        Input("funding-filter", "value"),
-        Input("donut-funding-store", "data"),
-        Input("monthly-payment-filter", "value"),
-        Input("include-unspecified-amounts", "value"),
-        Input("cohort-size-filter", "value"),
-        Input("launch-year-filter", "value"),
-    ],
-)
 def _render_vendor_charts_callback(
     active_tab,
     selected_statuses,
@@ -4042,6 +4038,8 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
         & (~filtered_df[layer].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
     ]
     counts = valid_df.groupby(layer).size().reset_index(name="Programs")
+    if not counts.empty:
+        counts = counts.sort_values(by=["Programs", layer], ascending=[False, True])
     summary = html.P(
         f"{cfg['partner_label']} share across {len(valid_df)} verified pilots and {len(counts)} providers."
     )
