@@ -1,6 +1,7 @@
 import json
 from contextvars import copy_context
 
+import dash
 import pytest
 from dash._callback_context import context_value
 from dash._utils import AttributeDict
@@ -171,9 +172,41 @@ def test_quick_jurisdiction_search_layout_and_opens_offcanvas_with_disbursement(
     assert dropdown is not None
     assert dropdown["props"]["searchable"] is True
     assert len(dropdown["props"]["options"]) == 40
+    assert _find_component_by_id(gbi_app.app.layout, "open-details-btn") is not None
+    assert not hasattr(gbi_app, "open_offcanvas_from_search")
+
+    # Changing jurisdiction-search must not automatically open offcanvas-details (WCAG 3.2.2)
+    for meta in gbi_app.app.callback_map.values():
+        input_ids = {
+            f"{inp['id']}.{inp['property']}"
+            for inp in meta.get("inputs", [])
+            if isinstance(inp.get("id"), str)
+        }
+        output_ids = {
+            f"{out['id']}.{out['property']}"
+            for out in (
+                meta.get("output", [])
+                if isinstance(meta.get("output"), list)
+                else [meta.get("output")]
+            )
+            if isinstance(out, dict) and isinstance(out.get("id"), str)
+        }
+        if "jurisdiction-search.value" in input_ids:
+            assert "offcanvas-details.is_open" not in output_ids
 
     target = "Flint, MI (Rx Kids)"
-    is_open, content = gbi_app.open_offcanvas_from_search(target)
+    is_open, content = _run_with_triggered(
+        "open-details-btn.n_clicks",
+        1,
+        gbi_app._keyboard_program_details_callback,
+        1,
+        [],
+        None,
+        False,
+        target,
+        None,
+        None,
+    )
     active_jurisdiction = _run_with_triggered(
         "jurisdiction-search.value",
         target,
@@ -361,3 +394,85 @@ def test_comparison_modal_renders_all_required_fields_and_fallbacks():
         )
         is False
     )
+
+
+def test_manage_pinned_pilots_handles_missing_empty_and_falsy_ctx():
+    pilots = gbi_app.df["Jurisdiction"].head(2).tolist()
+    no_op = (dash.no_update, dash.no_update, dash.no_update)
+
+    # Direct call outside a Dash callback context returns no_update without raising
+    assert gbi_app.manage_pinned_pilots(1, [], [], None, None, pilots[0], []) == no_op
+
+    # Empty triggered_inputs list returns no_update
+    def _run_empty():
+        context_value.set(AttributeDict(triggered_inputs=[]))
+        return gbi_app.manage_pinned_pilots(1, [], [], None, None, pilots[0], [])
+
+    assert copy_context().run(_run_empty) == no_op
+
+    # Falsy click values (None and 0) on static and pattern-matching ALL buttons return no_update
+    chip_prop = (
+        json.dumps({"index": pilots[0], "type": "unpin-chip-btn"}, separators=(",", ":"))
+        + ".n_clicks"
+    )
+    for prop_id in ("offcanvas-pin-btn.n_clicks", chip_prop):
+        for falsy_val in (None, 0):
+            res = _run_with_triggered(
+                prop_id,
+                falsy_val,
+                gbi_app.manage_pinned_pilots,
+                falsy_val,
+                [falsy_val],
+                [],
+                None,
+                None,
+                pilots[0],
+                [pilots[0]],
+            )
+            assert res == no_op
+
+
+def test_manage_pinned_pilots_handles_pattern_matching_dict_ids():
+    pilots = gbi_app.df["Jurisdiction"].head(3).tolist()
+    # Include a jurisdiction containing a period if present in the dataset
+    dotted = [j for j in gbi_app.df["Jurisdiction"].tolist() if "." in j]
+    target = dotted[0] if dotted else pilots[0]
+    other = next(j for j in pilots if j != target)
+    initial_pins = [target, other]
+
+    modal_unpin_prop = (
+        json.dumps({"index": target, "type": "modal-unpin-btn"}, separators=(",", ":"))
+        + ".n_clicks"
+    )
+    updated, limit_msg, status_msg = _run_with_triggered(
+        modal_unpin_prop,
+        1,
+        gbi_app.manage_pinned_pilots,
+        None,
+        [],
+        [1, 0],
+        None,
+        None,
+        target,
+        initial_pins,
+    )
+    assert updated == [other]
+    assert limit_msg is None
+    assert target in status_msg
+
+    # Non-matching pattern-matching dict type returns no_update
+    unknown_prop = (
+        json.dumps({"index": target, "type": "other-btn"}, separators=(",", ":")) + ".n_clicks"
+    )
+    assert _run_with_triggered(
+        unknown_prop,
+        1,
+        gbi_app.manage_pinned_pilots,
+        None,
+        [],
+        [],
+        None,
+        None,
+        target,
+        initial_pins,
+    ) == (dash.no_update, dash.no_update, dash.no_update)

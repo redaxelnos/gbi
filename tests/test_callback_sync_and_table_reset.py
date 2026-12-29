@@ -94,7 +94,7 @@ def test_callback_map_wiring_aligns_stores_and_states():
     dash_inputs = {
         (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[dash_key]["inputs"]
     }
-    assert ("donut-funding-store", "data") in dash_inputs
+    assert ("funding-filter", "value") in dash_inputs
     assert ("funding-donut", "clickData") not in dash_inputs
 
     vendor_key = _find_callback_output_key(
@@ -103,15 +103,17 @@ def test_callback_map_wiring_aligns_stores_and_states():
     vendor_inputs = {
         (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[vendor_key]["inputs"]
     }
+    assert ("funding-filter", "value") in vendor_inputs
     assert ("donut-funding-store", "data") in vendor_inputs
 
-    donut_store_key = _find_callback_output_key(("donut-funding-store.data",))
-    donut_store_inputs = {
-        (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[donut_store_key]["inputs"]
+    reset_filters_key = _find_callback_output_key(("funding-filter.value", "status-filter.value"))
+    reset_filters_inputs = {
+        (inp["id"], inp["property"])
+        for inp in gbi_app.app.callback_map[reset_filters_key]["inputs"]
     }
-    assert ("tab2-reset-filters-btn", "n_clicks") in donut_store_inputs
-    assert ("directory-reset-btn", "n_clicks") in donut_store_inputs
-    assert ("reset-chart-btn", "n_clicks") in donut_store_inputs
+    assert ("tab2-reset-filters-btn", "n_clicks") in reset_filters_inputs
+    assert ("directory-reset-btn", "n_clicks") in reset_filters_inputs
+    assert ("reset-chart-btn", "n_clicks") in reset_filters_inputs
 
     active_jur_key = _find_callback_output_key(
         ("active-jurisdiction-store.data",),
@@ -145,28 +147,21 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
     assert donut_slice in gbi_app.ALLOWED_FUNDING
     assert next_funding in gbi_app.ALLOWED_FUNDING
 
-    # Step 1: User clicks a slice in funding-donut
-    stored_after_donut = _run_with_triggered(
-        "funding-donut.clickData",
-        {"points": [{"label": donut_slice}]},
-        gbi_app.sync_donut_selection,
-        {"points": [{"label": donut_slice}]},
-        [],
-        0,
-        0,
-        0,
-    )
-    assert stored_after_donut == donut_slice
+    # Step 1: User clicks a slice in funding-donut (routed via sync_funding_from_donut)
+    funding_after_donut = gbi_app.sync_funding_from_donut({"points": [{"label": donut_slice}]}, [])
+    assert funding_after_donut == [donut_slice]
 
     # Verify Tab 2 vendor charts reflect the active donut cross-filter
     fig_intake_donut, _, _, _ = gbi_app._render_vendor_charts_callback(
         "tab-market",
         gbi_app.ALL_STATUSES,
         [],
-        [],
-        stored_after_donut,
+        funding_after_donut,
+        None,
     )
-    expected_donut_df = gbi_app.filter_dataframe(gbi_app.ALL_STATUSES, [], [], stored_after_donut)
+    expected_donut_df = gbi_app.filter_dataframe(
+        gbi_app.ALL_STATUSES, [], funding_after_donut, None
+    )
     expected_donut_intake = expected_donut_df[
         expected_donut_df["Intake_Partner"].notna()
         & (
@@ -204,8 +199,8 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
         gbi_app.ALL_STATUSES,
         [],
         [next_funding],
-        stored_after_dropdown,
         0,
+        "tab-1",
     )
     assert len(search_opts) == len(expected_df)
     assert sum(
@@ -249,7 +244,9 @@ def test_tab1_donut_click_then_funding_dropdown_edit_keeps_all_views_in_sync():
     shared_state = gbi_app.sync_shared_filter_state(
         gbi_app.ALL_STATUSES, [], [next_funding], stored_after_dropdown
     )
-    dir_records, _, dir_badge, _ = gbi_app.sync_directory_from_filter_store(shared_state)
+    dir_records, _, dir_badge, _ = gbi_app.sync_directory_from_filter_store(
+        shared_state, active_tab="tab-2"
+    )
     assert len(dir_records) == len(expected_df)
     assert f"{len(expected_df)} / {gbi_app.TOTAL_PROGRAMS}" in dir_badge
 
