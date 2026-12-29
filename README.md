@@ -18,17 +18,22 @@ An interactive **Plotly Dash + Bootstrap** intelligence dashboard tracking Guara
 
 ## Live Demo
 
-> A verified public deployment URL has not yet been linked. Deploy to any WSGI-compatible Python host (such as Render, Railway, or Heroku) using `gunicorn app:server`. Once a production deployment URL is verified, add it to both this section and the GitHub repository's `Website` (`homepageUrl`) field.
+> **Status:** `pending_deployment` (see [`portfolio-metadata.json`](portfolio-metadata.json)). A verified public deployment URL has not yet been linked. Deploy to any WSGI-compatible Python host (such as Render, Railway, or Heroku) using `gunicorn app:server`. Once a public deployment URL is confirmed live, update `homepage_url` and `live_demo_status` in `portfolio-metadata.json`, link it here, and run `python scripts/sync_github_metadata.py`.
 
 ## Repository Contents
 
 | Path | Description |
 | --- | --- |
-| `app.py` | Main Plotly Dash application (`server = app.server`), curated jurisdiction dataset (`full_data`), scoring engine, and interactive multi-tab UI. |
-| `gbi_master_database.csv` | Tabular export of the verified GBI pilot directory generated from `app.py` with computed `Opportunity_Score`. |
+| `app.py` | Main Plotly Dash application (`server = app.server`) that loads `gbi_master_database.csv` read-only via `load_dataset()`, computes `Opportunity_Score` in memory, and renders the interactive multi-tab UI. |
+| `gbi_master_database.csv` | Curated tabular GBI pilot directory loaded read-only at runtime by `app.py`. |
+| `data/gbi_programs.json` | Versioned JSON source of truth for GBI pilot records used to build `gbi_master_database.csv`. |
+| `scripts/build_csv.py` | Deterministic build and schema validation script generating `gbi_master_database.csv` from `data/gbi_programs.json`. |
 | `scripts/refresh_data.py` | Dataset validation script checking schema, `Opportunity_Score` calculations, and row counts, updating `data_manifest.json`. |
 | `data_manifest.json` | Machine-readable freshness and validation manifest for `gbi_master_database.csv`. |
-| `tests/` | Automated unit and security tests for the Dash application. |
+| `portfolio-metadata.json` | Standardized GitHub repository metadata manifest (`description`, `topics`, `homepage_url`, `entrypoint`, `live_demo_status`). |
+| `scripts/validate_readme_and_metadata.py` | Zero-dependency CI validator checking README structure and `portfolio-metadata.json`. |
+| `scripts/sync_github_metadata.py` | Manual-dispatch script syncing `portfolio-metadata.json` to GitHub repository settings. |
+| `tests/` | Automated unit, accessibility, data validation, and security tests for the Dash application. |
 | `requirements.txt` | Pinned Python 3.11 dependencies. |
 | `LICENSE` | MIT License. |
 
@@ -71,10 +76,10 @@ No API keys, database credentials, or environment variables are required to run 
 Automated schema, scoring, and row-count validation runs weekly (and manually via `workflow_dispatch`) in `.github/workflows/data-refresh.yml`, recording dataset metadata in [`data_manifest.json`](data_manifest.json).
 
 ### Manual Refresh Steps
-1. Add or update pilot entries in the `full_data` list in `app.py` (including `Need_Index`, `Viability_Score`, `Status`, `Funding_Category`, `Intake_Partner`, `Disbursement_Partner`, and evaluation citations).
-2. Run `python app.py` once locally — startup automatically recalculates `Opportunity_Score` and rewrites `gbi_master_database.csv`.
-3. Run `python scripts/refresh_data.py` to validate the dataset and update `data_manifest.json`.
-4. Verify the updated CSV diff and dashboard rendering, then commit `app.py`, `gbi_master_database.csv`, and `data_manifest.json`.
+1. Add or update pilot entries in `data/gbi_programs.json` (including `Need_Index`, `Viability_Score`, `Status`, `Funding_Category`, `Intake_Partner`, `Disbursement_Partner`, and evaluation citations).
+2. Run `python scripts/build_csv.py` to validate the JSON schema and deterministically regenerate `gbi_master_database.csv`.
+3. Run `python scripts/refresh_data.py` to validate the CSV dataset and update `data_manifest.json`.
+4. Verify locally with `python app.py` (which loads `gbi_master_database.csv` read-only and computes `Opportunity_Score` in memory) and `pytest`, then commit `data/gbi_programs.json`, `gbi_master_database.csv`, and `data_manifest.json`.
 
 ## License
 
