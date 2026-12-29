@@ -8,7 +8,7 @@ import csv
 import json
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +84,7 @@ def build_manifest(
     timestamp: str | None = None,
 ) -> dict[str, Any]:
     """Assemble the full data_manifest.json payload."""
-    now_iso = timestamp or datetime.now(timezone.utc).isoformat()
+    now_iso = timestamp or datetime.now(UTC).isoformat()
     dataset_entry = {
         "source": dataset_meta["source"],
         "file": dataset_meta["file"],

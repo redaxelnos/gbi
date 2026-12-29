@@ -68,14 +68,25 @@ print('All gbi dependencies and app module imported successfully')
 "
 ```
 
+### 5. Dataset Validation & Unit Test Suite
+
+Install the exact-pinned `pytest` version used in `.github/workflows/validate-data.yml` and run the dataset checks and full test suite:
+
+```bash
+python scripts/build_csv.py --check
+python scripts/validate_data.py
+python scripts/refresh_data.py --check
+pip install pytest==9.2.0
+pytest -v
+```
+
 ## Additional Local Code Quality Checks
 
-Run pre-commit hooks, auto-format with Ruff, or run the test suite locally:
+Run pre-commit hooks or auto-format with Ruff locally:
 
 ```bash
 pre-commit run --all-files
 ruff format .
-pytest
 ```
 
 ## Standards
