@@ -252,9 +252,6 @@ def parse_timeline_entry(
     }
 
 
-_UNSET = object()
-
-
 def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
     """Load the GBI dataset read-only from CSV and compute derived fields in memory."""
     if not os.path.exists(csv_path):
@@ -854,11 +851,6 @@ def compute_tab1_kpis(filtered_df: pd.DataFrame) -> dict:
     }
 
 
-def build_tab1_kpi_banner(filtered_df: pd.DataFrame):
-    """Delegate to the unified filter-reactive KPI strip builder."""
-    return build_kpi_cards(filtered_df)
-
-
 def build_jurisdiction_options(filtered_df: pd.DataFrame) -> list[dict]:
     """Return alphabetically sorted dropdown options for the active filtered jurisdictions."""
     if filtered_df is None or filtered_df.empty:
@@ -1421,17 +1413,6 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
     return fig
 
 
-def build_program_selector_options(
-    selected_statuses, selected_demos, selected_funding, donut_funding=None
-):
-    """Build sorted dropdown options for the keyboard-accessible program detail selector."""
-    filtered_df = filter_dataframe(
-        selected_statuses, selected_demos, selected_funding, donut_funding
-    )
-    jurisdictions = sorted(filtered_df["Jurisdiction"].dropna().unique().tolist())
-    return [{"label": j, "value": j} for j in jurisdictions]
-
-
 def build_kpi_cards(filtered_df):
     """Build the unified 5-card filter-reactive KPI summary strip."""
     kpis = compute_tab1_kpis(filtered_df)
@@ -1879,11 +1860,6 @@ def build_timeline_a11y_summary(filtered_df: pd.DataFrame):
         max_rows=max(count, 50),
     )
     return summary, table
-
-
-def build_detail_content(loc_data: pd.Series, today: datetime.date | None = None) -> html.Div:
-    """Delegate to build_offcanvas_content for backwards compatibility."""
-    return build_offcanvas_content(loc_data, today=today)
 
 
 def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> html.Div:
@@ -3640,41 +3616,6 @@ def sync_funding_from_donut(donut_click, current_funding):
     return [clicked_category]
 
 
-def sync_funding_filter(donut_click, reset_clicks, current_funding):
-    """Helper syncing funding-filter from donut click or reset trigger."""
-    trigger_id = _get_triggered_id()
-    if not trigger_id:
-        return dash.no_update
-    if trigger_id == "reset-chart-btn" and reset_clicks:
-        return []
-    if trigger_id == "funding-donut":
-        return sync_funding_from_donut(donut_click, current_funding)
-    return dash.no_update
-
-
-def sync_donut_selection(
-    donut_click,
-    selected_funding,
-    reset_clicks,
-    directory_reset_clicks=None,
-    tab2_reset_clicks=None,
-    current_donut=None,
-):
-    triggered_prop = _get_triggered_id()
-    if triggered_prop == "funding-donut":
-        clicked_category = extract_click_value(donut_click, field="label")
-        if clicked_category and clicked_category in ALLOWED_FUNDING:
-            return clicked_category
-    if (
-        triggered_prop == "funding-filter"
-        and isinstance(current_donut, str)
-        and current_donut in ALLOWED_FUNDING
-        and normalize_filter_values(selected_funding, ALLOWED_FUNDING) == [current_donut]
-    ):
-        return current_donut
-    return None
-
-
 @app.callback(
     Output("shared-filter-store", "data"),
     [
@@ -3788,41 +3729,6 @@ def update_kpi_and_badges_callback(
         tab2_summary,
         tab2_color,
     )
-
-
-def update_kpi_and_badge(
-    selected_statuses,
-    selected_demos,
-    selected_funding,
-    donut_funding=None,
-    payment_range=None,
-    include_unspecified=True,
-    cohort_range=None,
-    launch_year_range=None,
-):
-    filtered_df = filter_dataframe(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-    kpi_children = build_kpi_cards(filtered_df)
-    badge_text, badge_color = build_active_filter_badge(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        len(filtered_df),
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-    return kpi_children, badge_text, badge_color
 
 
 def render_vendor_chart(
@@ -3972,175 +3878,6 @@ def _update_vendor_a11y_summary_callback(active_tab, partner_layer, filter_state
         launch_year_range=launch_year_range,
     )
     return build_vendor_a11y_summary(filtered_df, layer)
-
-
-def update_vendor_a11y_summary(
-    active_tab,
-    selected_statuses,
-    selected_demos,
-    selected_funding,
-    donut_funding=None,
-    payment_range=None,
-    include_unspecified=True,
-    cohort_range=None,
-    launch_year_range=None,
-):
-    if active_tab != "tab-market":
-        return dash.no_update, dash.no_update, dash.no_update, dash.no_update
-
-    filtered_df = filter_dataframe(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-
-    valid_intake = filtered_df[
-        filtered_df["Intake_Partner"].notna()
-        & (~filtered_df["Intake_Partner"].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
-    ]
-    intake_counts = (
-        valid_intake.groupby("Intake_Partner")
-        .size()
-        .reset_index(name="Program Count")
-        .sort_values(by=["Program Count", "Intake_Partner"], ascending=[False, True])
-        if not valid_intake.empty
-        else pd.DataFrame(columns=["Intake_Partner", "Program Count"])
-    )
-    intake_summary = render_summary_text(
-        f"Showing {len(valid_intake)} verified pilots across {len(intake_counts)} intake providers."
-        if not valid_intake.empty
-        else "No verified intake providers match the current filters."
-    )
-    intake_table = render_accessible_table(
-        intake_counts,
-        caption="Verified Intake Providers",
-        columns=[("Intake_Partner", "Intake Partner"), ("Program Count", "Verified Pilots")],
-    )
-
-    valid_disb = filtered_df[
-        filtered_df["Disbursement_Partner"].notna()
-        & (
-            ~filtered_df["Disbursement_Partner"]
-            .astype(str)
-            .str.strip()
-            .isin(EXCLUDED_PARTNERS | {""})
-        )
-    ]
-    disb_counts = (
-        valid_disb.groupby("Disbursement_Partner")
-        .size()
-        .reset_index(name="Program Count")
-        .sort_values(by=["Program Count", "Disbursement_Partner"], ascending=[False, True])
-        if not valid_disb.empty
-        else pd.DataFrame(columns=["Disbursement_Partner", "Program Count"])
-    )
-    disb_summary = render_summary_text(
-        f"Showing {len(valid_disb)} verified pilots across {len(disb_counts)} disbursement partners."
-        if not valid_disb.empty
-        else "No verified disbursement partners match the current filters."
-    )
-    disb_table = render_accessible_table(
-        disb_counts,
-        caption="Verified Disbursement Partners",
-        columns=[
-            ("Disbursement_Partner", "Disbursement Partner"),
-            ("Program Count", "Verified Pilots"),
-        ],
-    )
-
-    return intake_summary, intake_table, disb_summary, disb_table
-
-
-def _build_vendor_charts_from_df(filtered_df):
-    fig_intake = build_partner_bar_chart(
-        filtered_df,
-        column="Intake_Partner",
-        title=PARTNER_LAYER_CONFIG["Intake_Partner"]["title"],
-        partner_label=PARTNER_LAYER_CONFIG["Intake_Partner"]["partner_label"],
-        color_sequence=[INTAKE_BAR_COLOR],
-    )
-    fig_disbursement = build_partner_bar_chart(
-        filtered_df,
-        column="Disbursement_Partner",
-        title=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["title"],
-        partner_label=PARTNER_LAYER_CONFIG["Disbursement_Partner"]["partner_label"],
-        color_sequence=[DISBURSEMENT_BAR_COLOR],
-    )
-    return fig_intake, fig_disbursement
-
-
-def render_vendor_charts(
-    active_tab,
-    selected_statuses,
-    selected_demos,
-    selected_funding,
-    donut_funding=None,
-    payment_range=None,
-    include_unspecified=True,
-    cohort_range=None,
-    launch_year_range=None,
-):
-    filtered_df = filter_dataframe(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-    return _build_vendor_charts_from_df(filtered_df)
-
-
-def _render_vendor_charts_callback(
-    active_tab,
-    selected_statuses,
-    selected_demos,
-    selected_funding,
-    donut_funding=None,
-    payment_range=None,
-    include_unspecified=True,
-    cohort_range=None,
-    launch_year_range=None,
-):
-    if active_tab != "tab-market":
-        return dash.no_update, dash.no_update, dash.no_update, dash.no_update
-    filtered_df = filter_dataframe(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-    fig_intake, fig_disbursement = _build_vendor_charts_from_df(filtered_df)
-    valid_intake = filtered_df[
-        filtered_df["Intake_Partner"].notna()
-        & (~filtered_df["Intake_Partner"].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
-    ]
-    if valid_intake.empty:
-        status_msg = ""
-        alert_msg = (
-            "No verified intake providers match the current filters "
-            "(all matching programs have Unknown or Pending RFP intake partners)."
-            if not filtered_df.empty
-            else "No verified intake providers match the current filters."
-        )
-    else:
-        status_msg = (
-            f"Vendor market share chart updated: showing {len(valid_intake)} verified pilots "
-            f"across {valid_intake['Intake_Partner'].nunique()} intake providers."
-        )
-        alert_msg = ""
-    return fig_intake, fig_disbursement, status_msg, alert_msg
 
 
 def update_directory_table(
@@ -4749,56 +4486,6 @@ def _update_dashboards_callback(
         status_msg,
         alert_msg,
     )
-
-
-def update_dashboards(
-    selected_metric,
-    selected_statuses,
-    selected_demos,
-    selected_funding,
-    donut_funding=_UNSET,
-    reset_clicks=_UNSET,
-    payment_range=None,
-    include_unspecified=True,
-    cohort_range=None,
-    launch_year_range=None,
-):
-    include_live_status = reset_clicks is not _UNSET
-    selected_metric = validate_metric(selected_metric)
-
-    raw_donut = None if donut_funding is _UNSET else donut_funding
-    effective_donut = _normalize_donut_funding(raw_donut)
-
-    filtered_df = filter_dataframe(
-        selected_statuses,
-        selected_demos,
-        selected_funding,
-        effective_donut,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-    )
-
-    fig_map = _build_map_figure(filtered_df, selected_metric)
-    fig_donut = _build_donut_figure(filtered_df)
-    fig_matrix = _build_risk_matrix_figure(filtered_df)
-
-    if include_live_status:
-        status_msg, alert_msg = _build_dashboard_live_messages(filtered_df, selected_metric)
-        return fig_map, fig_donut, fig_matrix, status_msg, alert_msg
-
-    return fig_map, fig_donut, fig_matrix
-
-
-def display_selected_jurisdiction(selected_jurisdiction, is_open=False):
-    """Open the offcanvas detail drawer for a keyboard-selected jurisdiction."""
-    if not isinstance(selected_jurisdiction, str) or not selected_jurisdiction.strip():
-        return is_open, dash.no_update
-    matching_rows = df[df["Jurisdiction"] == selected_jurisdiction.strip()]
-    if matching_rows.empty:
-        return is_open, dash.no_update
-    return True, build_offcanvas_content(matching_rows.iloc[0])
 
 
 def _resolve_triggered_jurisdiction(

@@ -384,8 +384,8 @@ def test_gbi_map_uses_accessible_scales_and_dark_halo_underlay():
         "Opportunity_Score": theme_tokens.ACCESSIBLE_PLASMA_SCALE,
     }
     for metric, expected_scale in expected_scales.items():
-        fig_map, _, _ = gbi_app.update_dashboards(
-            metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None
+        fig_map, _, _, _, _, _ = gbi_app._update_dashboards_callback(
+            metric, gbi_app.ALL_STATUSES, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, 0, "tab-1"
         )
         assert len(fig_map.data) == 2, f"{metric} map must include halo underlay + primary trace"
         halo_trace, primary_trace = fig_map.data[0], fig_map.data[1]
@@ -413,8 +413,8 @@ def test_charts_use_accessible_palette_and_donut_white_borders():
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     # Tab 1: funding-donut and risk-matrix
-    _fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-        "Opportunity_Score", statuses, demos, funding, None
+    _fig_map, fig_donut, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+        "Opportunity_Score", statuses, demos, funding, 0, "tab-1"
     )
 
     assert len(fig_donut.data) == 1
@@ -428,8 +428,12 @@ def test_charts_use_accessible_palette_and_donut_white_borders():
     assert all(c in EXPECTED_PALETTE for c in matrix_colors)
 
     # Tab 2: vendor-bar-chart and disbursement-bar-chart
-    fig_vendor, fig_disbursement = gbi_app.render_vendor_charts(
-        "tab-market", statuses, demos, funding, None
+    filter_state = gbi_app.sync_shared_filter_state(statuses, demos, funding, None)
+    fig_vendor, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Intake_Partner", filter_state
+    )
+    fig_disbursement, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Disbursement_Partner", filter_state
     )
     assert len(fig_vendor.data) > 0
     vendor_colors = [trace.marker.color for trace in fig_vendor.data]
@@ -605,8 +609,8 @@ def test_gbi_map_uses_accessible_scales_and_dark_halo_trace():
     }
 
     for metric, expected_stops in expected_scales.items():
-        fig_map, _fig_donut, _fig_matrix = gbi_app.update_dashboards(
-            metric, statuses, demos, funding, None
+        fig_map, _fig_donut, _fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+            metric, statuses, demos, funding, 0, "tab-1"
         )
         assert len(fig_map.data) == 2, f"{metric}: expected halo + primary data trace"
 

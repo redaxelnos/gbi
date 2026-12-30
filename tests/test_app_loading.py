@@ -80,7 +80,7 @@ def test_freshness_summary_detects_stale_and_current():
 
 def test_detail_panel_renders_disbursement_and_provenance():
     denver = gbi_app.df[gbi_app.df["Jurisdiction"] == "Denver, CO (Basic Income Project)"].iloc[0]
-    panel = gbi_app.build_detail_content(denver, today=datetime.date(2026, 12, 28))
+    panel = gbi_app.build_offcanvas_content(denver, today=datetime.date(2026, 12, 28))
     rendered = str(panel)
     assert "$500 - $1,000 tiered" in rendered
     assert "Verified Provenance & Evaluation" in rendered

@@ -37,8 +37,8 @@ def test_main_charts_are_wrapped_in_dcc_loading() -> None:
 
 
 def test_empty_filter_selection_renders_empty_state_with_reset_guidance() -> None:
-    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-        "Opportunity_Score", [], [], [], None
+    fig_map, fig_donut, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+        "Opportunity_Score", [], [], [], 0, "tab-1"
     )
     for fig in (fig_map, fig_donut, fig_matrix):
         annotations = fig.layout.annotations

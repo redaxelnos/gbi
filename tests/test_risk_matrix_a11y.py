@@ -35,8 +35,8 @@ def test_risk_matrix_uses_redundant_symbols_high_contrast_colors_and_outlines():
     all_demos = sorted(gbi_app.df["Demographic"].dropna().unique().tolist())
     all_funding = sorted(gbi_app.df["Funding_Category"].dropna().unique().tolist())
 
-    _, _, fig_matrix = gbi_app.update_dashboards(
-        "Opportunity_Score", all_statuses, all_demos, all_funding, None
+    _, _, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+        "Opportunity_Score", all_statuses, all_demos, all_funding, 0, "tab-1"
     )
 
     assert len(fig_matrix.data) == len(all_statuses)

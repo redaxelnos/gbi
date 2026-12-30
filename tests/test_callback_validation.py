@@ -142,12 +142,18 @@ def test_callbacks_handle_none_and_scalar_filters_without_type_error():
     assert status_msg == ""
     assert alert_msg != ""
 
-    fig_intake, fig_disb = gbi_app.render_vendor_charts("tab-market", "Active Pilot", None, 99)
+    malformed_state = {"statuses": "Active Pilot", "demos": None, "funding": 99}
+    fig_intake, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Intake_Partner", malformed_state
+    )
+    fig_disb, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Disbursement_Partner", malformed_state
+    )
     assert fig_intake is not None
     assert fig_disb is not None
 
-    fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-        "Opportunity_Score", None, "scalar", 123, {"points": []}
+    fig_map, fig_donut, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+        "Opportunity_Score", None, "scalar", 123, 0, "tab-1", donut_funding={"points": []}
     )
     assert fig_map is not None
     assert fig_donut is not None
@@ -156,8 +162,8 @@ def test_callbacks_handle_none_and_scalar_filters_without_type_error():
 
 def test_update_dashboards_rejects_non_allowlisted_metric_columns():
     for bad_metric in ("INVALID_COLUMN", "Lat", "Lon", None, 999):
-        fig_map, fig_donut, fig_matrix = gbi_app.update_dashboards(
-            bad_metric, gbi_app.ALL_STATUSES, [], [], None
+        fig_map, fig_donut, fig_matrix, _, _, _ = gbi_app._update_dashboards_callback(
+            bad_metric, gbi_app.ALL_STATUSES, [], [], 0, "tab-1"
         )
         assert fig_map is not None
         assert fig_donut is not None

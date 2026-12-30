@@ -89,8 +89,10 @@ def test_update_dashboards_sets_donut_textinfo_and_returns_summaries_and_tables(
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     with patch.object(gbi_app, "ctx", fake_ctx):
-        fig_map, fig_donut, fig_matrix, status_msg, alert_msg = gbi_app.update_dashboards(
-            "Opportunity_Score", statuses, demos, funding, None, None
+        fig_map, fig_donut, fig_matrix, _, status_msg, alert_msg = (
+            gbi_app._update_dashboards_callback(
+                "Opportunity_Score", statuses, demos, funding, 0, "tab-1"
+            )
         )
         (
             map_summary,
@@ -124,12 +126,19 @@ def test_render_vendor_chart_returns_figure_and_status():
     demos = gbi_app.df["Demographic"].unique().tolist()
     funding = gbi_app.df["Funding_Category"].unique().tolist()
 
+    filter_state = gbi_app.sync_shared_filter_state(statuses, demos, funding, None)
     fig, status_msg, alert_msg = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
-    fig_intake, fig_disb = gbi_app.render_vendor_charts(
-        "tab-market", statuses, demos, funding, None
+    fig_intake, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Intake_Partner", filter_state
     )
-    summary, table, disb_summary, disb_table = gbi_app.update_vendor_a11y_summary(
-        "tab-market", statuses, demos, funding, None
+    fig_disb, _, _, _, _ = gbi_app._render_vendor_chart_callback(
+        "tab-market", "Disbursement_Partner", filter_state
+    )
+    summary, table = gbi_app._update_vendor_a11y_summary_callback(
+        "tab-market", "Intake_Partner", filter_state
+    )
+    disb_summary, disb_table = gbi_app._update_vendor_a11y_summary_callback(
+        "tab-market", "Disbursement_Partner", filter_state
     )
     fig, _, _ = gbi_app.render_vendor_chart("tab-market", statuses, demos, funding)
     summary, table = gbi_app.build_vendor_a11y_summary(gbi_app.df, "Intake_Partner")
@@ -146,7 +155,17 @@ def test_render_vendor_chart_returns_figure_and_status():
 
 def test_keyboard_selector_opens_offcanvas_with_aria_hidden_icons():
     jurisdiction = gbi_app.df["Jurisdiction"].iloc[0]
-    is_open, content = gbi_app.display_selected_jurisdiction(jurisdiction, False)
+    fake_ctx = type("Ctx", (), {"triggered_id": "open-details-btn"})()
+    with patch.object(gbi_app, "ctx", fake_ctx):
+        is_open, content = gbi_app._keyboard_program_details_callback(
+            open_btn_clicks=1,
+            selected_rows=None,
+            open_table_btn_clicks=None,
+            is_open=False,
+            selected_program=jurisdiction,
+            derived_virtual_data=None,
+            table_data=None,
+        )
     assert is_open is True
     assert content is not dash.no_update
 
@@ -243,15 +262,15 @@ def test_update_dashboards_emits_polite_status_and_empty_alert():
     all_funding = gbi_app.df["Funding_Category"].unique().tolist()
 
     with patch.object(gbi_app, "ctx", fake_ctx):
-        _, _, _, status_msg, alert_msg = gbi_app.update_dashboards(
-            "Opportunity_Score", all_statuses, all_demos, all_funding, None, None
+        _, _, _, _, status_msg, alert_msg = gbi_app._update_dashboards_callback(
+            "Opportunity_Score", all_statuses, all_demos, all_funding, 0, "tab-1"
         )
     assert "Dashboard updated" in status_msg
     assert alert_msg == ""
 
     with patch.object(gbi_app, "ctx", fake_ctx):
-        _, _, _, empty_status, empty_alert = gbi_app.update_dashboards(
-            "Opportunity_Score", [], all_demos, all_funding, None, None
+        _, _, _, _, empty_status, empty_alert = gbi_app._update_dashboards_callback(
+            "Opportunity_Score", [], all_demos, all_funding, 0, "tab-1"
         )
     assert empty_status == ""
     assert "No programs match" in empty_alert

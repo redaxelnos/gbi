@@ -7,7 +7,7 @@ for Dash visualizations using Techniques G115, G140, G141, C22, ARIA22, and ARIA
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import dash_bootstrap_components as dbc
@@ -198,24 +198,6 @@ def semantic_heading(
     if combined_class:
         return component_cls(children, className=combined_class, **kwargs)
     return component_cls(children, **kwargs)
-
-
-def semantic_list(
-    items: Iterable[Any],
-    ordered: bool = False,
-    class_name: str = "",
-    item_class_name: str = "",
-    **kwargs: Any,
-):
-    """Return a semantic Dash <ul> or <ol> wrapping each item in html.Li."""
-    list_items = [
-        html.Li(item, className=item_class_name) if item_class_name else html.Li(item)
-        for item in items
-    ]
-    list_cls = html.Ol if ordered else html.Ul
-    if class_name:
-        return list_cls(list_items, className=class_name, **kwargs)
-    return list_cls(list_items, **kwargs)
 
 
 def live_region(
