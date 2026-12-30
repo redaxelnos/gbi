@@ -1,12 +1,10 @@
 import json
 import math
 from collections import Counter
-from contextvars import copy_context
+from unittest.mock import patch
 
 import dash
 import pandas as pd
-from dash._callback_context import context_value
-from dash._utils import AttributeDict
 
 import app as gbi_app
 
@@ -66,12 +64,23 @@ def _find_component_by_id(component, target_id):
 
 
 def _run_with_triggered(prop_id, func, *args):
-    def _runner():
-        context_value.set(AttributeDict(triggered_inputs=[{"prop_id": prop_id, "value": None}]))
+    raw_id = prop_id.rsplit(".", 1)[0]
+    try:
+        parsed = json.loads(raw_id)
+    except json.JSONDecodeError:
+        triggered_id = raw_id
+    else:
+        triggered_id = parsed if isinstance(parsed, dict) else raw_id
+    fake_ctx = type(
+        "Ctx",
+        (),
+        {
+            "triggered_id": triggered_id,
+            "triggered": [{"prop_id": prop_id, "value": None}],
+        },
+    )()
+    with patch.object(gbi_app, "ctx", fake_ctx):
         return func(*args)
-
-    ctx = copy_context()
-    return ctx.run(_runner)
 
 
 def test_url_validation_and_nan_guards():

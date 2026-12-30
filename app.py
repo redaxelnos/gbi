@@ -728,14 +728,13 @@ def _get_triggered_id() -> str | None:
 
 
 def _get_triggered_prop_id() -> str | None:
-    """Return the full triggered 'component.property' string when available."""
-    for source in (ctx, dash.callback_context):
-        with contextlib.suppress(dash.exceptions.MissingCallbackContextException, AttributeError):
-            triggered = getattr(source, "triggered", None)
-            if isinstance(triggered, list) and triggered and isinstance(triggered[0], dict):
-                prop_id = triggered[0].get("prop_id")
-                if isinstance(prop_id, str) and prop_id:
-                    return prop_id
+    """Return the full triggered 'component.property' string safely from dash.ctx."""
+    with contextlib.suppress(dash.exceptions.MissingCallbackContextException, AttributeError):
+        triggered = getattr(ctx, "triggered", None)
+        if isinstance(triggered, list) and triggered and isinstance(triggered[0], dict):
+            prop_id = triggered[0].get("prop_id")
+            if isinstance(prop_id, str) and prop_id:
+                return prop_id
     return None
 
 

@@ -80,10 +80,7 @@ def _run_with_triggered(prop_id: str, value, func, *args, **kwargs):
             "triggered": [{"prop_id": prop_id, "value": value}],
         },
     )()
-    with (
-        patch.object(gbi_app, "ctx", fake_ctx),
-        patch.object(gbi_app.dash, "callback_context", fake_ctx),
-    ):
+    with patch.object(gbi_app, "ctx", fake_ctx):
         return func(*args, **kwargs)
 
 
