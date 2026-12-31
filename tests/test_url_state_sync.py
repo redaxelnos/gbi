@@ -101,6 +101,8 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         statuses=status_subset,
         demos=demo_subset,
         funding=funding_subset,
+        evaluated_only=True,
+        themes=["Housing Stability", "Food Security"],
         donut=donut_slice,
         pilot=pilot_open,
         compare=compare_pair,
@@ -121,6 +123,8 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         "statuses": status_subset,
         "demos": demo_subset,
         "funding": funding_subset,
+        "evaluated_only": True,
+        "themes": ["Housing Stability", "Food Security"],
         "donut": donut_slice,
         "pilot": pilot_open,
         "compare": compare_pair,
@@ -204,6 +208,8 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
         next_offcanvas_content,
         next_pinned,
         next_modal_open,
+        next_evaluated,
+        next_themes,
     ) = result
 
     assert next_tab == "tab-market"
@@ -216,6 +222,8 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
     assert next_offcanvas_content is not dash.no_update
     assert next_pinned == pilots[:2]
     assert next_modal_open is True
+    assert next_evaluated is dash.no_update
+    assert next_themes is dash.no_update
 
     # Legacy ?donut= parameter hydrates into funding-filter when funding is omitted
     donut_only_result = gbi_app.hydrate_state_from_url(

@@ -293,8 +293,8 @@ def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
         assert "Status: %{customdata[0]}" in map_hover
         assert "%{customdata[1]:,}" in map_hover
         assert "Opportunity Score:" in map_hover
-        # All 5 fields passed in map customdata: Status, Cohort_Size, Opportunity_Score, Need_Index, Viability_Score
-        assert len(primary_map_trace.customdata[0]) == 5
+        # All 6 fields passed in map customdata: Status, Cohort_Size, Opportunity_Score, Need_Index, Viability_Score, Effectiveness_Score
+        assert len(primary_map_trace.customdata[0]) == 6
 
         # Risk matrix must use true Cohort_Size, Status, and Opportunity_Score in customdata and never %{marker.size}
         for trace in fig_matrix.data:
@@ -463,6 +463,8 @@ def test_shared_filter_store_and_directory_filter_badge_and_reset():
         "include_unspecified": True,
         "cohort_range": gbi_app.DEFAULT_COHORT_RANGE,
         "launch_year_range": gbi_app.DEFAULT_LAUNCH_YEAR_RANGE,
+        "evaluated_only": False,
+        "outcome_themes": [],
     }
 
     records, page, badge_text, badge_color = gbi_app.sync_directory_from_filter_store(state)
