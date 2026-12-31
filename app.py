@@ -2,6 +2,7 @@ import contextlib
 import csv
 import datetime
 import io
+import json
 import os
 import re
 from collections.abc import Sequence
@@ -14,6 +15,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from dash import ALL, ClientsideFunction, Input, Output, State, ctx, dash_table, dcc, html
+from plotly.subplots import make_subplots
 
 from a11y_helpers import (
     accessible_graph_region,
@@ -37,6 +39,7 @@ from theme_tokens import (
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_FILENAME = os.path.join(BASE_DIR, "gbi_master_database.csv")
+ECONOMIC_CONTEXT_FILENAME = os.path.join(BASE_DIR, "data", "economic_context.json")
 STALE_THRESHOLD_DAYS = 180
 
 REQUIRED_COLUMNS = (
@@ -291,6 +294,87 @@ def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
     return dataframe
 
 
+def load_economic_context(json_path: str = ECONOMIC_CONTEXT_FILENAME) -> dict:
+    """Load static BLS macroeconomic context and policy markers with a safe empty fallback."""
+    empty_fallback: dict = {"metadata": {}, "series": [], "policy_markers": []}
+    if not json_path or not os.path.exists(json_path):
+        return empty_fallback
+
+    try:
+        with open(json_path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return empty_fallback
+
+    if not isinstance(payload, dict):
+        return empty_fallback
+
+    raw_metadata = payload.get("metadata")
+    metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
+
+    raw_series = payload.get("series")
+    valid_series: list[dict] = []
+    if isinstance(raw_series, list):
+        for entry in raw_series:
+            if not isinstance(entry, dict):
+                continue
+            date_val = entry.get("date")
+            unemp = entry.get("unemployment_rate")
+            cpi = entry.get("cpi_yoy_inflation")
+            if (
+                isinstance(date_val, str)
+                and date_val.strip()
+                and isinstance(unemp, (int, float))
+                and not isinstance(unemp, bool)
+                and isinstance(cpi, (int, float))
+                and not isinstance(cpi, bool)
+            ):
+                quarter_val = entry.get("quarter")
+                valid_series.append(
+                    {
+                        "date": date_val.strip(),
+                        "quarter": quarter_val.strip()
+                        if isinstance(quarter_val, str) and quarter_val.strip()
+                        else date_val.strip(),
+                        "unemployment_rate": float(unemp),
+                        "cpi_yoy_inflation": float(cpi),
+                    }
+                )
+
+    raw_markers = payload.get("policy_markers")
+    valid_markers: list[dict] = []
+    if isinstance(raw_markers, list):
+        for marker in raw_markers:
+            if not isinstance(marker, dict):
+                continue
+            date_val = marker.get("date")
+            label_val = marker.get("label")
+            if (
+                isinstance(date_val, str)
+                and date_val.strip()
+                and isinstance(label_val, str)
+                and label_val.strip()
+            ):
+                short_val = marker.get("short_label")
+                desc_val = marker.get("description")
+                valid_markers.append(
+                    {
+                        "date": date_val.strip(),
+                        "label": label_val.strip(),
+                        "short_label": short_val.strip()
+                        if isinstance(short_val, str) and short_val.strip()
+                        else label_val.strip(),
+                        "description": desc_val.strip() if isinstance(desc_val, str) else "",
+                    }
+                )
+
+    return {
+        "metadata": metadata,
+        "series": valid_series,
+        "policy_markers": valid_markers,
+    }
+
+
 def compute_freshness_summary(
     dataframe: pd.DataFrame,
     today: datetime.date | None = None,
@@ -392,6 +476,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
 # 1. Load Pre-Built Master Directory (Read-Only)
 # ---------------------------------------------------------
 df = load_dataset(CSV_FILENAME)
+ECONOMIC_CONTEXT = load_economic_context(ECONOMIC_CONTEXT_FILENAME)
 freshness_summary = compute_freshness_summary(df)
 
 DEFAULT_METRIC = "Opportunity_Score"
@@ -1664,7 +1749,20 @@ def build_tab2_filter_summary(
     )
 
 
-def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
+def _is_economic_overlay_enabled(toggle_value) -> bool:
+    """Return True when the timeline economic context switch is enabled."""
+    if isinstance(toggle_value, bool):
+        return toggle_value
+    if isinstance(toggle_value, (list, tuple, set)):
+        return "show" in toggle_value
+    return False
+
+
+def build_pilot_timeline_figure(
+    filtered_df: pd.DataFrame,
+    show_economic_context: bool = False,
+    economic_context: dict | None = None,
+) -> go.Figure:
     """Build an interactive WCAG 2.2 AA horizontal timeline chart for filtered pilots."""
     if filtered_df is None or filtered_df.empty:
         return build_empty_figure("Pilot Timelines (2018\u20132027)")
@@ -1675,7 +1773,92 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
         by=["_sort_start", "Jurisdiction"], ascending=[False, True], na_position="last"
     )
 
-    fig = go.Figure()
+    context_data = ECONOMIC_CONTEXT if economic_context is None else economic_context
+    econ_series = context_data.get("series", []) if isinstance(context_data, dict) else []
+    policy_markers = (
+        context_data.get("policy_markers", []) if isinstance(context_data, dict) else []
+    )
+    overlay_active = bool(show_economic_context) and bool(econ_series)
+
+    pilot_height = max(420, len(ordered_df) * 28 + 130)
+    if overlay_active:
+        econ_height = 220
+        chart_height = pilot_height + econ_height
+        econ_ratio = round(econ_height / chart_height, 3)
+        pilot_ratio = round(1.0 - econ_ratio, 3)
+        fig = make_subplots(
+            rows=2,
+            cols=1,
+            shared_xaxes=True,
+            vertical_spacing=0.04,
+            row_heights=[econ_ratio, pilot_ratio],
+        )
+        dates = [pt["date"] for pt in econ_series]
+        quarters = [pt.get("quarter", pt["date"]) for pt in econ_series]
+        unemployment_vals = [pt["unemployment_rate"] for pt in econ_series]
+        cpi_vals = [pt["cpi_yoy_inflation"] for pt in econ_series]
+
+        fig.add_trace(
+            go.Scatter(
+                name="U.S. Unemployment Rate (%)",
+                legendgroup="econ-unemployment",
+                mode="lines+markers",
+                x=dates,
+                y=unemployment_vals,
+                text=quarters,
+                line={
+                    "color": ACCESSIBLE_CHART_PALETTE[0],
+                    "width": 2.5,
+                    "dash": "solid",
+                },
+                marker={
+                    "color": ACCESSIBLE_CHART_PALETTE[0],
+                    "symbol": "circle",
+                    "size": 6,
+                },
+                hovertemplate=(
+                    "<b>U.S. Unemployment Rate</b><br>"
+                    "Quarter: %{text}<br>"
+                    "Rate: %{y:.1f}%<br>"
+                    "Source: BLS LNS14000000<extra></extra>"
+                ),
+            ),
+            row=1,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                name="CPI-U Inflation YoY (%)",
+                legendgroup="econ-cpi",
+                mode="lines+markers",
+                x=dates,
+                y=cpi_vals,
+                text=quarters,
+                line={
+                    "color": ACCESSIBLE_CHART_PALETTE[1],
+                    "width": 2.5,
+                    "dash": "dash",
+                },
+                marker={
+                    "color": ACCESSIBLE_CHART_PALETTE[1],
+                    "symbol": "square",
+                    "size": 6,
+                },
+                hovertemplate=(
+                    "<b>CPI-U Inflation (YoY)</b><br>"
+                    "Quarter: %{text}<br>"
+                    "Rate: %{y:.1f}%<br>"
+                    "Source: BLS CUSR0000SA0<extra></extra>"
+                ),
+            ),
+            row=1,
+            col=1,
+        )
+    else:
+        chart_height = pilot_height
+        fig = go.Figure()
+
+    trace_kwargs = {"row": 2, "col": 1} if overlay_active else {}
     status_order = ["Active Pilot", "Completed", "Banned / Blocked", "Target Opportunity"]
     seen_statuses = list(
         dict.fromkeys(
@@ -1737,7 +1920,8 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
                         "Cohort Size: %{customdata[3]}<br>"
                         "Timeline: %{customdata[4]}<extra></extra>"
                     ),
-                )
+                ),
+                **trace_kwargs,
             )
             legend_shown.add(status)
 
@@ -1790,11 +1974,103 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
                         "Cohort Size: %{customdata[3]}<br>"
                         "Timeline: %{customdata[4]}<extra></extra>"
                     ),
-                )
+                ),
+                **trace_kwargs,
             )
             legend_shown.add(status)
 
-    chart_height = max(420, len(ordered_df) * 28 + 130)
+    if overlay_active:
+        for idx, marker in enumerate(policy_markers):
+            marker_date = marker["date"]
+            marker_label = marker.get("short_label") or marker["label"]
+            fig.add_shape(
+                type="line",
+                x0=marker_date,
+                x1=marker_date,
+                y0=0,
+                y1=1,
+                xref="x2",
+                yref="paper",
+                line={
+                    "color": ACCESSIBLE_CHART_PALETTE[6],
+                    "width": 1.5,
+                    "dash": "dot",
+                },
+            )
+            fig.add_annotation(
+                x=marker_date,
+                y=1.0,
+                xref="x2",
+                yref="paper",
+                text=marker_label,
+                showarrow=False,
+                yanchor="bottom",
+                xanchor="right" if idx == 0 else "left",
+                xshift=-4 if idx == 0 else 4,
+                yshift=2,
+                font={"size": 10, "color": ACCESSIBLE_CHART_PALETTE[6]},
+                bgcolor="rgba(255,255,255,0.9)",
+                borderpad=2,
+            )
+
+        fig.update_layout(
+            title={
+                "text": (
+                    "Pilot Timelines & U.S. Economic Context (2018\u20132027) "
+                    "— Click any pilot bar or marker for details"
+                ),
+                "font": {"size": 14, "color": "#2c3e50"},
+                "y": 0.99,
+            },
+            barmode="overlay",
+            autosize=True,
+            height=chart_height,
+            margin={"r": 20, "t": 72, "l": 20, "b": 68},
+            xaxis={
+                "type": "date",
+                "range": ["2018-01-01", "2027-12-31"],
+                "dtick": "M12",
+                "tickformat": "%Y",
+                "gridcolor": "#dee2e6",
+                "showticklabels": False,
+            },
+            xaxis2={
+                "type": "date",
+                "range": ["2018-01-01", "2027-12-31"],
+                "dtick": "M12",
+                "tickformat": "%Y",
+                "gridcolor": "#dee2e6",
+                "automargin": True,
+                "title": "Timeline Year",
+            },
+            yaxis={
+                "title": "Rate (%)",
+                "ticksuffix": "%",
+                "rangemode": "tozero",
+                "gridcolor": "#dee2e6",
+                "automargin": True,
+                "tickfont": {"size": 11},
+            },
+            yaxis2={
+                "categoryorder": "array",
+                "categoryarray": ordered_df["Jurisdiction"].tolist(),
+                "autorange": "reversed",
+                "automargin": True,
+                "tickfont": {"size": 11},
+            },
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            legend={
+                "orientation": "h",
+                "yanchor": "top",
+                "y": -0.05,
+                "xanchor": "center",
+                "x": 0.5,
+                "font": {"size": 11},
+            },
+        )
+        return fig
+
     fig.update_layout(
         title={
             "text": "Pilot Timelines (2018\u20132027) — Click any pilot bar or marker for details",
@@ -1834,7 +2110,11 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def build_timeline_a11y_summary(filtered_df: pd.DataFrame):
+def build_timeline_a11y_summary(
+    filtered_df: pd.DataFrame,
+    show_economic_context: bool = False,
+    economic_context: dict | None = None,
+):
     """Build accessible summary text and companion table for the Pilot Timelines view."""
     count = len(filtered_df)
     if count == 0:
@@ -1842,9 +2122,34 @@ def build_timeline_a11y_summary(filtered_df: pd.DataFrame):
     else:
         counts = filtered_df["Timeline_Category"].value_counts().to_dict()
         breakdown = ", ".join(f"{cnt} {cat}" for cat, cnt in counts.items())
-        summary = render_summary_text(
-            f"Pilot timelines chart showing {count} guaranteed income programs across 2018\u20132027 ({breakdown})."
+        summary_text = (
+            f"Pilot timelines chart showing {count} guaranteed income programs "
+            f"across 2018\u20132027 ({breakdown})."
         )
+        if show_economic_context:
+            context_data = ECONOMIC_CONTEXT if economic_context is None else economic_context
+            econ_series = context_data.get("series", []) if isinstance(context_data, dict) else []
+            policy_markers = (
+                context_data.get("policy_markers", []) if isinstance(context_data, dict) else []
+            )
+            if econ_series:
+                peak_unemp = max(econ_series, key=lambda pt: pt["unemployment_rate"])
+                peak_cpi = max(econ_series, key=lambda pt: pt["cpi_yoy_inflation"])
+                marker_labels = ", ".join(m["label"] for m in policy_markers)
+                econ_clause = (
+                    " Economic context overlay enabled (BLS LNS14000000 & CUSR0000SA0, "
+                    f"2018\u20132026): U.S. unemployment peaked at "
+                    f"{peak_unemp['unemployment_rate']:.1f}% "
+                    f"({peak_unemp.get('quarter', peak_unemp['date'])}) and CPI-U YoY inflation "
+                    f"peaked at {peak_cpi['cpi_yoy_inflation']:.1f}% "
+                    f"({peak_cpi.get('quarter', peak_cpi['date'])})"
+                )
+                if marker_labels:
+                    econ_clause += f"; policy-era markers: {marker_labels}."
+                else:
+                    econ_clause += "."
+                summary_text += econ_clause
+        summary = render_summary_text(summary_text)
     table = render_accessible_table(
         filtered_df,
         caption="Pilot Timelines Data",
@@ -2830,6 +3135,27 @@ app.layout = dbc.Container(
                                                             id="timeline-view-container",
                                                             style={"display": "none"},
                                                             children=[
+                                                                html.Div(
+                                                                    [
+                                                                        dbc.Checklist(
+                                                                            id="timeline-economic-overlay-toggle",
+                                                                            options=[
+                                                                                {
+                                                                                    "label": "Show Economic Context Overlay (U.S. Unemployment & CPI-U Inflation)",
+                                                                                    "value": "show",
+                                                                                }
+                                                                            ],
+                                                                            value=[],
+                                                                            switch=True,
+                                                                            className="small fw-semibold text-dark mb-0",
+                                                                        ),
+                                                                        html.Span(
+                                                                            "BLS LNS14000000 & CUSR0000SA0 (2018\u20132026) with COVID-19 & ARPA milestones",
+                                                                            className="small text-muted",
+                                                                        ),
+                                                                    ],
+                                                                    className="d-flex flex-wrap justify-content-between align-items-center gap-2 px-2 py-2 mb-2 bg-light border rounded",
+                                                                ),
                                                                 accessible_graph_region(
                                                                     dcc.Loading(
                                                                         id="loading-pilot-timeline",
@@ -2845,7 +3171,7 @@ app.layout = dbc.Container(
                                                                     region_label="Pilot Timelines Chart",
                                                                     summary_id="timeline-summary",
                                                                     table_id="timeline-table",
-                                                                )
+                                                                ),
                                                             ],
                                                         ),
                                                     ],
@@ -4146,6 +4472,7 @@ def toggle_primary_view(selected_view):
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
         Input("launch-year-filter", "value"),
+        Input("timeline-economic-overlay-toggle", "value"),
     ],
 )
 def update_pilot_timeline_callback(
@@ -4157,6 +4484,7 @@ def update_pilot_timeline_callback(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    economic_overlay_value=None,
 ):
     filtered_df = filter_dataframe(
         selected_statuses,
@@ -4168,8 +4496,13 @@ def update_pilot_timeline_callback(
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
     )
-    fig_timeline = build_pilot_timeline_figure(filtered_df)
-    summary, table = build_timeline_a11y_summary(filtered_df)
+    show_economic_context = _is_economic_overlay_enabled(economic_overlay_value)
+    fig_timeline = build_pilot_timeline_figure(
+        filtered_df, show_economic_context=show_economic_context
+    )
+    summary, table = build_timeline_a11y_summary(
+        filtered_df, show_economic_context=show_economic_context
+    )
     return fig_timeline, summary, table
 
 
