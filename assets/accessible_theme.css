@@ -142,24 +142,92 @@
 }
 
 /* WCAG 2.2 AA styling for Dash RangeSlider controls in Evaluation Filters */
+.rc-slider {
+  height: 24px;
+  padding: 10px 0;
+}
+
+.rc-slider-rail {
+  background-color: #767676;
+}
+
 .rc-slider-track {
   background-color: #0f6b58;
 }
 
+.rc-slider-mark {
+  top: 26px;
+}
+
+.rc-slider-mark-text,
+.rc-slider-mark-text-active {
+  color: #495057;
+}
+
 .rc-slider-handle {
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
   border-color: #0f6b58;
   background-color: #ffffff;
 }
 
 .rc-slider-handle:hover,
-.rc-slider-handle:active,
-.rc-slider-handle:focus {
+.rc-slider-handle:active {
   border-color: #0b5143;
-  box-shadow: 0 0 0 3px rgba(15, 107, 88, 0.35);
+  box-shadow: none;
+}
+
+.rc-slider-handle:focus,
+.rc-slider-handle:focus-visible {
+  border-color: #0b5143;
+  outline: 2px solid #2c3e50;
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 .rc-slider-dot-active {
   border-color: #0f6b58;
+}
+
+/* Dash 4 Radix-based RangeSlider classes matching the same WCAG 2.2 AA tokens */
+.dash-slider-root.has-marks {
+  padding: 12px 0 32px;
+}
+
+.dash-slider-track {
+  background-color: #767676;
+}
+
+.dash-slider-root .dash-slider-range,
+.dash-slider-root[data-included="true"] .dash-slider-range {
+  background-color: #0f6b58;
+}
+
+.dash-slider-mark {
+  color: #495057;
+}
+
+.dash-slider-root .dash-slider-thumb {
+  width: 24px;
+  height: 24px;
+  border: 2px solid #0f6b58;
+  background-color: #ffffff;
+  box-shadow: none;
+}
+
+.dash-slider-root .dash-slider-thumb:hover,
+.dash-slider-root .dash-slider-thumb:active {
+  border-color: #0b5143;
+  box-shadow: none;
+}
+
+.dash-slider-root .dash-slider-thumb:focus,
+.dash-slider-root .dash-slider-thumb:focus-visible {
+  border-color: #0b5143;
+  outline: 2px solid #2c3e50;
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 

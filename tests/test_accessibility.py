@@ -645,3 +645,54 @@ def test_gbi_map_uses_accessible_scales_and_dark_halo_trace():
                 f"{metric} stop {stop_hex} at opacity 0.85 on {basemap_bg} "
                 f"has contrast {ratio:.2f}:1 (< 3.0:1)"
             )
+
+
+def test_range_slider_css_meets_wcag_aa_contrast_focus_and_target_size():
+    css = (REPO_ROOT / "assets" / "accessible_theme.css").read_text(encoding="utf-8")
+    assert "!important" not in css.lower()
+
+    surfaces = (
+        theme_tokens.SURFACE_COLORS["white"],
+        theme_tokens.SURFACE_COLORS["flatly_light"],
+    )
+
+    # Mark text contrast >= 4.5:1 (WCAG 2.2 SC 1.4.3)
+    for selector in (".rc-slider-mark-text,\n.rc-slider-mark-text-active", ".dash-slider-mark"):
+        props = _parse_css_rule(css, selector)
+        color = props["color"].lower()
+        assert color == theme_tokens.UI_COLORS["secondary"]
+        for surface in surfaces:
+            ratio = _contrast_ratio(color, surface)
+            assert ratio >= 4.5, f"{selector} color {color} on {surface} is {ratio:.2f}:1 (< 4.5:1)"
+
+    # Rail contrast >= 3.0:1 (WCAG 2.2 SC 1.4.11)
+    for selector in (".rc-slider-rail", ".dash-slider-track"):
+        props = _parse_css_rule(css, selector)
+        bg = props["background-color"].lower()
+        assert bg == theme_tokens.UI_COLORS["border"]
+        for surface in surfaces:
+            ratio = _contrast_ratio(bg, surface)
+            assert ratio >= 3.0, f"{selector} bg {bg} on {surface} is {ratio:.2f}:1 (< 3.0:1)"
+
+    # Handle target size >= 24x24 CSS px (WCAG 2.2 SC 2.5.8)
+    for selector in (".rc-slider-handle", ".dash-slider-root .dash-slider-thumb"):
+        props = _parse_css_rule(css, selector)
+        width_px = int(props["width"].removesuffix("px"))
+        height_px = int(props["height"].removesuffix("px"))
+        assert width_px >= 24, f"{selector} width {width_px}px < 24px"
+        assert height_px >= 24, f"{selector} height {height_px}px < 24px"
+
+    # Focus indicator uses Forced Colors Mode safe native outline >= 3.0:1 (WCAG 2.2 SC 1.4.11 & 2.4.7)
+    focus_selectors = (
+        ".rc-slider-handle:focus,\n.rc-slider-handle:focus-visible",
+        ".dash-slider-root .dash-slider-thumb:focus,\n.dash-slider-root .dash-slider-thumb:focus-visible",
+    )
+    for selector in focus_selectors:
+        props = _parse_css_rule(css, selector)
+        outline = props["outline"].lower()
+        assert outline == f"2px solid {theme_tokens.UI_COLORS['primary']}"
+        assert props["outline-offset"] == "2px"
+        assert props["box-shadow"] == "none"
+        for surface in surfaces:
+            ratio = _contrast_ratio(theme_tokens.UI_COLORS["primary"], surface)
+            assert ratio >= 3.0, f"{selector} outline on {surface} is {ratio:.2f}:1 (< 3.0:1)"
