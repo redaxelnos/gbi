@@ -2377,6 +2377,90 @@ app.layout = dbc.Container(
             id="main-content",
             tabIndex="-1",
             children=[
+                # PERSISTENT PINNED COMPARISON TRAY (SHARED ACROSS ALL TABS)
+                html.Div(
+                    id="comparison-tray-container",
+                    children=[
+                        dbc.Card(
+                            [
+                                dbc.CardBody(
+                                    [
+                                        html.Div(
+                                            [
+                                                html.Div(
+                                                    [
+                                                        decorative_icon(
+                                                            "bi bi-pin-angle-fill text-primary me-2"
+                                                        ),
+                                                        html.Span(
+                                                            "Compare Tray",
+                                                            className="fw-bold small text-dark me-2",
+                                                        ),
+                                                        dbc.Badge(
+                                                            "0 / 4",
+                                                            id="pinned-count-badge",
+                                                            color="secondary",
+                                                            className="me-2",
+                                                        ),
+                                                        html.Div(
+                                                            id="comparison-tray-chips",
+                                                            children=build_comparison_tray_chips(
+                                                                []
+                                                            ),
+                                                            className="d-inline-flex flex-wrap align-items-center",
+                                                        ),
+                                                    ],
+                                                    className="d-flex flex-wrap align-items-center gap-1",
+                                                ),
+                                                html.Div(
+                                                    [
+                                                        dbc.Button(
+                                                            [
+                                                                decorative_icon(
+                                                                    "bi bi-layout-split me-1"
+                                                                ),
+                                                                "Compare (0)",
+                                                            ],
+                                                            id="open-compare-modal-btn",
+                                                            color="primary",
+                                                            size="sm",
+                                                            disabled=True,
+                                                        ),
+                                                        dbc.Button(
+                                                            [
+                                                                decorative_icon(
+                                                                    "bi bi-file-earmark-text me-1"
+                                                                ),
+                                                                "Export Cited Brief (MD)",
+                                                            ],
+                                                            id="tray-export-brief-btn",
+                                                            color="outline-primary",
+                                                            size="sm",
+                                                            disabled=True,
+                                                        ),
+                                                        dbc.Button(
+                                                            "Clear",
+                                                            id="clear-pins-btn",
+                                                            color="outline-secondary",
+                                                            size="sm",
+                                                            disabled=True,
+                                                        ),
+                                                    ],
+                                                    className="d-flex flex-wrap align-items-center gap-2 flex-shrink-0",
+                                                ),
+                                            ],
+                                            className="d-flex flex-wrap justify-content-between align-items-center gap-2",
+                                        ),
+                                        html.Div(id="comparison-tray-feedback"),
+                                    ],
+                                    className="py-2 px-3",
+                                )
+                            ],
+                            id="comparison-tray-bar",
+                            className="shadow-sm border-0 rounded mt-3 mb-0",
+                        )
+                    ],
+                ),
                 # ---------------------------------------------------------
                 # TAB 1: GEOGRAPHIC & STRATEGIC MATRIX
                 # ---------------------------------------------------------
@@ -2680,87 +2764,6 @@ app.layout = dbc.Container(
                                                 ),
                                             ],
                                             className="d-flex align-items-center justify-content-between mt-4 mb-3",
-                                        ),
-                                        # Compact Pinned Comparison Tray
-                                        dbc.Card(
-                                            [
-                                                dbc.CardBody(
-                                                    [
-                                                        html.Div(
-                                                            [
-                                                                html.Div(
-                                                                    [
-                                                                        decorative_icon(
-                                                                            "bi bi-pin-angle-fill text-primary me-2"
-                                                                        ),
-                                                                        html.Span(
-                                                                            "Compare Tray",
-                                                                            className="fw-bold small text-dark me-2",
-                                                                        ),
-                                                                        dbc.Badge(
-                                                                            "0 / 4",
-                                                                            id="pinned-count-badge",
-                                                                            color="secondary",
-                                                                            className="me-2",
-                                                                        ),
-                                                                        html.Div(
-                                                                            id="comparison-tray-chips",
-                                                                            children=build_comparison_tray_chips(
-                                                                                []
-                                                                            ),
-                                                                            className="d-inline-flex flex-wrap align-items-center",
-                                                                        ),
-                                                                    ],
-                                                                    className="d-flex flex-wrap align-items-center gap-1",
-                                                                ),
-                                                                html.Div(
-                                                                    [
-                                                                        dbc.Button(
-                                                                            [
-                                                                                decorative_icon(
-                                                                                    "bi bi-layout-split me-1"
-                                                                                ),
-                                                                                "Compare (0)",
-                                                                            ],
-                                                                            id="open-compare-modal-btn",
-                                                                            color="primary",
-                                                                            size="sm",
-                                                                            disabled=True,
-                                                                            className="me-2",
-                                                                        ),
-                                                                        dbc.Button(
-                                                                            [
-                                                                                decorative_icon(
-                                                                                    "bi bi-file-earmark-text me-1"
-                                                                                ),
-                                                                                "Export Cited Brief (MD)",
-                                                                            ],
-                                                                            id="tray-export-brief-btn",
-                                                                            color="outline-primary",
-                                                                            size="sm",
-                                                                            disabled=True,
-                                                                            className="me-2",
-                                                                        ),
-                                                                        dbc.Button(
-                                                                            "Clear",
-                                                                            id="clear-pins-btn",
-                                                                            color="outline-secondary",
-                                                                            size="sm",
-                                                                            disabled=True,
-                                                                        ),
-                                                                    ],
-                                                                    className="d-flex align-items-center flex-shrink-0",
-                                                                ),
-                                                            ],
-                                                            className="d-flex flex-wrap justify-content-between align-items-center gap-2",
-                                                        ),
-                                                        html.Div(id="comparison-tray-feedback"),
-                                                    ],
-                                                    className="py-2 px-3",
-                                                )
-                                            ],
-                                            id="comparison-tray-bar",
-                                            className="shadow-sm border-0 rounded mb-3",
                                         ),
                                         # Primary Visualization Card (Geographic Map / Pilot Timelines)
                                         dbc.Card(
@@ -3356,6 +3359,16 @@ app.layout = dbc.Container(
                                             ],
                                             id="offcanvas-pin-btn",
                                             color="outline-primary",
+                                            size="sm",
+                                            disabled=True,
+                                        ),
+                                        dbc.Button(
+                                            [
+                                                decorative_icon("bi bi-layout-split me-1"),
+                                                "Compare (0)",
+                                            ],
+                                            id="offcanvas-compare-btn",
+                                            color="primary",
                                             size="sm",
                                             disabled=True,
                                         ),
@@ -4892,6 +4905,8 @@ def manage_pinned_pilots(
         Output("open-compare-modal-btn", "disabled"),
         Output("clear-pins-btn", "disabled"),
         Output("comparison-modal-body", "children"),
+        Output("offcanvas-compare-btn", "children"),
+        Output("offcanvas-compare-btn", "disabled"),
     ],
     [
         Input("pinned-pilots-store", "data"),
@@ -4939,6 +4954,10 @@ def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message)
     )
 
     compare_btn_children = [decorative_icon("bi bi-layout-split me-1"), f"Compare ({count})"]
+    offcanvas_compare_btn_children = [
+        decorative_icon("bi bi-layout-split me-1"),
+        f"Compare ({count})",
+    ]
     compare_disabled = count < 2
     clear_disabled = count == 0
 
@@ -4956,6 +4975,8 @@ def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message)
         compare_disabled,
         clear_disabled,
         build_comparison_modal_body(pinned),
+        offcanvas_compare_btn_children,
+        compare_disabled,
     )
 
 
@@ -4965,11 +4986,23 @@ def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message)
         Input("open-compare-modal-btn", "n_clicks"),
         Input("close-compare-modal-btn", "n_clicks"),
         Input("pinned-pilots-store", "data"),
+        Input("offcanvas-compare-btn", "n_clicks"),
     ],
     [State("comparison-modal", "is_open")],
     prevent_initial_call=True,
 )
-def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
+def toggle_comparison_modal(
+    open_clicks,
+    close_clicks,
+    pinned_pilots,
+    offcanvas_open_clicks=None,
+    is_open=None,
+):
+    if is_open is None and isinstance(offcanvas_open_clicks, bool):
+        is_open = offcanvas_open_clicks
+        offcanvas_open_clicks = None
+    is_open = bool(is_open)
+
     trigger_id = _get_triggered_id()
     if not trigger_id:
         return is_open
@@ -4977,11 +5010,27 @@ def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
     pinned = sanitize_pinned_pilots(pinned_pilots)
     if trigger_id == "open-compare-modal-btn" and open_clicks:
         return len(pinned) >= 2
+    if trigger_id == "offcanvas-compare-btn" and offcanvas_open_clicks:
+        return len(pinned) >= 2
     if trigger_id == "close-compare-modal-btn" and close_clicks:
         return False
     if trigger_id == "pinned-pilots-store" and len(pinned) < 2:
         return False
     return is_open
+
+
+@app.callback(
+    Output("offcanvas-details", "is_open", allow_duplicate=True),
+    [Input("offcanvas-compare-btn", "n_clicks")],
+    [State("pinned-pilots-store", "data")],
+    prevent_initial_call=True,
+)
+def close_offcanvas_on_compare(n_clicks, pinned_pilots):
+    if not n_clicks:
+        return dash.no_update
+    if len(sanitize_pinned_pilots(pinned_pilots)) >= 2:
+        return False
+    return dash.no_update
 
 
 @app.callback(

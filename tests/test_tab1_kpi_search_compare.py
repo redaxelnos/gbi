@@ -483,3 +483,116 @@ def test_manage_pinned_pilots_handles_pattern_matching_dict_ids():
         target,
         initial_pins,
     ) == (dash.no_update, dash.no_update, dash.no_update)
+
+
+def test_comparison_tray_hoisted_above_all_tab_panels_in_main_content():
+    main_content = _find_component_by_id(gbi_app.app.layout, "main-content")
+    assert main_content is not None
+
+    children = main_content["props"]["children"]
+    child_ids = [
+        child.get("props", {}).get("id")
+        for child in children
+        if isinstance(child, dict) and isinstance(child.get("props"), dict)
+    ]
+
+    assert "comparison-tray-container" in child_ids
+    for panel_id in ("tab-1-panel", "tab-market-panel", "tab-2-panel"):
+        assert panel_id in child_ids
+        assert child_ids.index("comparison-tray-container") < child_ids.index(panel_id)
+
+    tray_container = _find_component_by_id(main_content, "comparison-tray-container")
+    tray = _find_component_by_id(tray_container, "comparison-tray-bar")
+    assert tray is not None
+
+    # Tray must NOT be nested inside any individual tab panel
+    for panel_id in ("tab-1-panel", "tab-market-panel", "tab-2-panel"):
+        panel = _find_component_by_id(main_content, panel_id)
+        assert _find_component_by_id(panel, "comparison-tray-bar") is None
+
+    # All existing tray control IDs preserved
+    for control_id in (
+        "pinned-count-badge",
+        "comparison-tray-chips",
+        "open-compare-modal-btn",
+        "tray-export-brief-btn",
+        "clear-pins-btn",
+        "comparison-tray-feedback",
+    ):
+        assert _find_component_by_id(tray, control_id) is not None
+
+    # Switching tabs only hides inactive tab panels, not comparison-tray-bar
+    for active_tab, expected in [
+        ("tab-1", ({"display": "block"}, {"display": "none"}, {"display": "none"})),
+        ("tab-market", ({"display": "none"}, {"display": "block"}, {"display": "none"})),
+        ("tab-2", ({"display": "none"}, {"display": "none"}, {"display": "block"})),
+    ]:
+        assert gbi_app.toggle_tab_panels(active_tab) == expected
+
+
+def test_offcanvas_compare_button_layout_sync_modal_open_and_drawer_close():
+    pin_controls = _find_component_by_id(gbi_app.app.layout, "offcanvas-pin-controls")
+    assert pin_controls is not None
+
+    compare_btn = _find_component_by_id(pin_controls, "offcanvas-compare-btn")
+    assert compare_btn is not None
+    assert compare_btn["props"]["disabled"] is True
+    assert "Compare (0)" in _extract_text(compare_btn)
+
+    pilots = gbi_app.df["Jurisdiction"].head(2).tolist()
+
+    # 0 pinned -> disabled
+    ui_zero = gbi_app.sync_pinned_comparison_ui([], pilots[0], None)
+    assert "Compare (0)" in _extract_text(ui_zero[13])
+    assert ui_zero[14] is True
+    assert gbi_app.sync_export_buttons_disabled([]) == (True, True, True)
+
+    # 1 pinned -> disabled
+    ui_one = gbi_app.sync_pinned_comparison_ui([pilots[0]], pilots[0], None)
+    assert "Compare (1)" in _extract_text(ui_one[9])
+    assert ui_one[10] is True
+    assert "Compare (1)" in _extract_text(ui_one[13])
+    assert ui_one[14] is True
+    assert gbi_app.sync_export_buttons_disabled([pilots[0]]) == (True, True, True)
+
+    # 2 pinned -> enabled
+    ui_two = gbi_app.sync_pinned_comparison_ui(pilots, pilots[1], None)
+    assert "Compare (2)" in _extract_text(ui_two[9])
+    assert ui_two[10] is False
+    assert "Compare (2)" in _extract_text(ui_two[13])
+    assert ui_two[14] is False
+    assert gbi_app.sync_export_buttons_disabled(pilots) == (False, False, False)
+
+    # Clicking offcanvas-compare-btn with < 2 pinned keeps modal closed and drawer unchanged
+    assert (
+        _run_with_triggered(
+            "offcanvas-compare-btn.n_clicks",
+            1,
+            gbi_app.toggle_comparison_modal,
+            None,
+            None,
+            [pilots[0]],
+            1,
+            False,
+        )
+        is False
+    )
+    assert gbi_app.close_offcanvas_on_compare(1, [pilots[0]]) is dash.no_update
+    assert gbi_app.close_offcanvas_on_compare(0, pilots) is dash.no_update
+    assert gbi_app.close_offcanvas_on_compare(None, pilots) is dash.no_update
+
+    # Clicking offcanvas-compare-btn with >= 2 pinned opens modal and closes offcanvas drawer
+    assert (
+        _run_with_triggered(
+            "offcanvas-compare-btn.n_clicks",
+            1,
+            gbi_app.toggle_comparison_modal,
+            None,
+            None,
+            pilots,
+            1,
+            False,
+        )
+        is True
+    )
+    assert gbi_app.close_offcanvas_on_compare(1, pilots) is False
