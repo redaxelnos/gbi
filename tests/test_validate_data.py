@@ -308,3 +308,116 @@ def test_main_passes_max_workers_to_check_links():
     mock_check_links.assert_called_once()
     _, kwargs = mock_check_links.call_args
     assert kwargs == {"retries": 2, "timeout": 7, "max_workers": 4}
+
+
+def test_schema_constants_match_validation_common():
+    validation_common = importlib.import_module("scripts.validation_common")
+    assert len(validate_data.REQUIRED_COLUMNS) == 27
+    assert list(validate_data.REQUIRED_COLUMNS) == validation_common.CSV_COLUMNS
+    assert len(validate_data.REQUIRED_NON_EMPTY_FIELDS) == 13
+    assert validate_data.REQUIRED_NON_EMPTY_FIELDS == validation_common.REQUIRED_NON_EMPTY_FIELDS
+
+
+@pytest.mark.parametrize(
+    "missing_col",
+    ["Deployment_Playbook", "Effectiveness_Score", "Eval_Summary", "Opportunity_Score"],
+)
+def test_missing_previously_unchecked_required_columns_fail(tmp_path, missing_col):
+    fieldnames, rows = _load_repo_csv()
+    reduced_fields = [c for c in fieldnames if c != missing_col]
+    reduced_rows = [{k: v for k, v in r.items() if k != missing_col} for r in rows]
+    csv_path = _write_csv(tmp_path, reduced_rows, reduced_fields)
+
+    errors, _ = validate_data.validate_csv(csv_path)
+    assert len(errors) == 1
+    assert "Missing required columns" in errors[0]
+    assert missing_col in errors[0]
+
+
+@pytest.mark.parametrize(
+    "empty_field",
+    [
+        "Funding_Detail",
+        "Intake_Partner",
+        "Disbursement_Partner",
+        "Vendor_Rationale",
+        "Timeline",
+        "Rationale",
+    ],
+)
+def test_empty_required_non_empty_field_fails(tmp_path, empty_field):
+    fieldnames, rows = _load_repo_csv()
+    rows[0][empty_field] = "   "
+    csv_path = _write_csv(tmp_path, rows, fieldnames)
+
+    errors, _ = validate_data.validate_csv(csv_path)
+    assert any(f"'{empty_field}'" in e and "cannot be empty" in e for e in errors)
+
+
+def test_invalid_enum_values_fail(tmp_path):
+    fieldnames, rows = _load_repo_csv()
+    rows[0]["Status"] = "Experimental Pilot"
+    rows[1]["Funding_Category"] = "Federal Block Grant"
+    csv_path = _write_csv(tmp_path, rows, fieldnames)
+
+    errors, _ = validate_data.validate_csv(csv_path)
+    assert any("Line 2" in e and "'Status'" in e for e in errors)
+    assert any("Line 3" in e and "'Funding_Category'" in e for e in errors)
+
+
+def test_single_label_url_hosts_fail(tmp_path):
+    fieldnames, rows = _load_repo_csv()
+    rows[0]["Source_URL"] = "https://localhost/program"
+    rows[0]["Eval_Link"] = "https://intranet/evaluation"
+    csv_path = _write_csv(tmp_path, rows, fieldnames)
+
+    errors, _ = validate_data.validate_csv(csv_path)
+    assert any("Line 2" in e and "'Source_URL'" in e for e in errors)
+    assert any("Line 2" in e and "'Eval_Link'" in e for e in errors)
+    assert (
+        validate_data.validate_url("https://localhost/program", "Source_URL", 2, "Test") is not None
+    )
+
+
+def test_float_scores_fail_and_integer_strings_pass(tmp_path):
+    fieldnames, rows = _load_repo_csv()
+    rows[0]["Need_Index"] = "92.5"
+    rows[1]["Viability_Score"] = "88.5"
+    csv_path = _write_csv(tmp_path, rows, fieldnames)
+
+    errors, _ = validate_data.validate_csv(csv_path)
+    assert any("Line 2" in e and "'Need_Index'" in e and "integer" in e for e in errors)
+    assert any("Line 3" in e and "'Viability_Score'" in e and "integer" in e for e in errors)
+
+    parsed, err = validate_data.parse_int("92", "Need_Index", 2, "Test")
+    assert parsed == 92 and err is None
+
+
+@pytest.mark.parametrize(
+    ("bad_math", "expected_score"),
+    [
+        ("Base (100) + Penalty (-8) = 92", 92),
+        ("Base (100) - Bonus (+8) = 108", 108),
+        ("Start (90) + Bonus (+2) = 92", 92),
+    ],
+)
+def test_malformed_math_operators_and_missing_base_100_fail(tmp_path, bad_math, expected_score):
+    fieldnames, rows = _load_repo_csv()
+    cook = next(r for r in rows if r["Jurisdiction"] == "Cook County, IL (Promise)")
+    cook["Viability_Score"] = str(expected_score)
+    cook["Viability_Math"] = bad_math
+    csv_path = _write_csv(tmp_path, rows, fieldnames)
+
+    errors, _ = validate_data.validate_csv(csv_path)
+    assert any("Cook County" in e and "'Viability_Math'" in e for e in errors)
+    assert (
+        validate_data.validate_math_expression(
+            bad_math,
+            expected_score,
+            "Viability_Math",
+            "Viability_Score",
+            6,
+            cook["Jurisdiction"],
+        )
+        is not None
+    )

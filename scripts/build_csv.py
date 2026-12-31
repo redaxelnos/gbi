@@ -5,97 +5,49 @@ from __future__ import annotations
 
 import argparse
 import csv
-import datetime as dt
 import io
 import json
-import re
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+
+try:
+    from scripts.validation_common import (
+        ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_STATUSES,
+        CSV_COLUMNS,
+        ISO_DATE_RE,
+        REQUIRED_FIELDS,
+        REQUIRED_NON_EMPTY_FIELDS,
+        check_disbursement_bounds,
+        check_math_expression,
+        check_url,
+        compute_opportunity_score,
+        is_finite_number,
+        parse_iso_date,
+    )
+except ImportError:
+    from validation_common import (
+        ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_STATUSES,
+        CSV_COLUMNS,
+        ISO_DATE_RE,
+        REQUIRED_FIELDS,
+        REQUIRED_NON_EMPTY_FIELDS,
+        check_disbursement_bounds,
+        check_math_expression,
+        check_url,
+        compute_opportunity_score,
+        is_finite_number,
+        parse_iso_date,
+    )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT = REPO_ROOT / "data" / "gbi_programs.json"
 DEFAULT_OUTPUT = REPO_ROOT / "gbi_master_database.csv"
 
 EXPECTED_SCHEMA_VERSION = 1
-
-ALLOWED_STATUSES = {
-    "Active Pilot",
-    "Completed",
-    "Banned / Blocked",
-    "Target Opportunity",
-}
-
-ALLOWED_FUNDING_CATEGORIES = {
-    "Public / Private Mix",
-    "Public ARPA",
-    "Public Municipal",
-    "Private Philanthropy",
-    "Pending / Seeking Funds",
-}
-
-REQUIRED_FIELDS = {
-    "Jurisdiction",
-    "Lat",
-    "Lon",
-    "Status",
-    "Need_Index",
-    "Viability_Score",
-    "Funding_Category",
-    "Funding_Detail",
-    "Demographic",
-    "Intake_Partner",
-    "Disbursement_Partner",
-    "Vendor_Rationale",
-    "Cohort_Size",
-    "Disbursement_Monthly",
-    "Monthly_Amount_Min",
-    "Monthly_Amount_Max",
-    "Timeline",
-    "Need_Math",
-    "Viability_Math",
-    "Rationale",
-    "Deployment_Playbook",
-    "Effectiveness_Score",
-    "Eval_Summary",
-    "Eval_Link",
-    "Last_Verified_Date",
-    "Source_URL",
-}
-
-CSV_COLUMNS = [
-    "Jurisdiction",
-    "Lat",
-    "Lon",
-    "Status",
-    "Need_Index",
-    "Viability_Score",
-    "Funding_Category",
-    "Funding_Detail",
-    "Demographic",
-    "Intake_Partner",
-    "Disbursement_Partner",
-    "Vendor_Rationale",
-    "Cohort_Size",
-    "Disbursement_Monthly",
-    "Monthly_Amount_Min",
-    "Monthly_Amount_Max",
-    "Timeline",
-    "Need_Math",
-    "Viability_Math",
-    "Rationale",
-    "Deployment_Playbook",
-    "Effectiveness_Score",
-    "Eval_Summary",
-    "Eval_Link",
-    "Last_Verified_Date",
-    "Source_URL",
-    "Opportunity_Score",
-]
-
-DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-MATH_TERM_RE = re.compile(r"^\s*([+-])?\s*[^()=]+?\(\s*([+-]?\d+)\s*\)\s*$")
+DATE_RE = ISO_DATE_RE
 
 
 class ValidationError(Exception):
@@ -110,129 +62,19 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def _is_non_empty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _validate_url(
+def _append_url_errors(
     url: str, *, allow_root: bool, field_name: str, label: str, errors: list[str]
 ) -> None:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc or "." not in parsed.netloc:
+    reason = check_url(url, allow_root=allow_root)
+    if reason == "invalid_url":
         errors.append(f"{label}: {field_name} must be a valid http/https URL, got {url!r}")
-        return
-    if not allow_root and not parsed.path.strip("/"):
+    elif reason == "root_url":
         errors.append(
             f"{label}: {field_name} must not be a root-domain URL (needs a specific path), got {url!r}"
-        )
-
-
-def _validate_math_expression(
-    expr: str,
-    expected_total: int,
-    field_name: str,
-    label: str,
-    errors: list[str],
-    *,
-    require_base_100: bool = False,
-) -> None:
-    if "=" not in expr:
-        errors.append(f"{label}: {field_name} missing '=' separator: {expr!r}")
-        return
-
-    parts = expr.split("=")
-    if len(parts) != 2:
-        errors.append(f"{label}: {field_name} must contain exactly one '=': {expr!r}")
-        return
-
-    lhs, rhs_raw = parts[0].strip(), parts[1].strip()
-    if not re.fullmatch(r"[+-]?\d+", rhs_raw):
-        errors.append(f"{label}: {field_name} right-hand side must be an integer, got {rhs_raw!r}")
-        return
-
-    rhs_val = int(rhs_raw)
-    if rhs_val != expected_total:
-        errors.append(
-            f"{label}: {field_name} right-hand side ({rhs_val}) does not match expected score ({expected_total})"
-        )
-
-    # Split LHS into signed terms at ' + ' or ' - ' boundaries outside parentheses.
-    tokens: list[tuple[str | None, str]] = []
-    current_op: str | None = None
-    buf: list[str] = []
-    depth = 0
-    i = 0
-    while i < len(lhs):
-        ch = lhs[i]
-        if ch == "(":
-            depth += 1
-            buf.append(ch)
-            i += 1
-        elif ch == ")":
-            depth = max(0, depth - 1)
-            buf.append(ch)
-            i += 1
-        elif depth == 0 and i + 2 < len(lhs) and lhs[i : i + 3] in {" + ", " - "}:
-            tokens.append((current_op, "".join(buf).strip()))
-            current_op = lhs[i + 1]
-            buf = []
-            i += 3
-        else:
-            buf.append(ch)
-            i += 1
-    if buf:
-        tokens.append((current_op, "".join(buf).strip()))
-
-    if not tokens:
-        errors.append(f"{label}: {field_name} has no arithmetic terms: {expr!r}")
-        return
-
-    running_total = 0
-    for idx, (op, term_text) in enumerate(tokens):
-        match = MATH_TERM_RE.match(term_text)
-        if not match:
-            errors.append(
-                f"{label}: {field_name} term {term_text!r} does not match '<Label> (<int>)' format"
-            )
-            return
-        val = int(match.group(2))
-
-        if idx == 0:
-            if require_base_100:
-                if not term_text.startswith("Base") or val != 100:
-                    errors.append(
-                        f"{label}: {field_name} must start with 'Base (100)', got {term_text!r}"
-                    )
-                    return
-            running_total = val
-        elif op == "+":
-            if val < 0:
-                errors.append(
-                    f"{label}: {field_name} has '+' operator with negative value ({val}) in {term_text!r}"
-                )
-                return
-            running_total += val
-        elif op == "-":
-            if val > 0:
-                errors.append(
-                    f"{label}: {field_name} has '-' operator with positive value (+{val}) in {term_text!r}"
-                )
-                return
-            # Convention in dataset: '- Label (-N)' subtracts N (so adding signed val == subtracting abs(val)).
-            running_total += val
-        else:
-            errors.append(
-                f"{label}: {field_name} has unexpected operator {op!r} before {term_text!r}"
-            )
-            return
-
-    if running_total != expected_total:
-        errors.append(
-            f"{label}: {field_name} evaluates to {running_total}, expected {expected_total} ({expr!r})"
         )
 
 
@@ -283,21 +125,7 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
         # Non-empty string fields
         errors.extend(
             f"{label}: {str_field} must be a non-empty string"
-            for str_field in (
-                "Jurisdiction",
-                "Funding_Detail",
-                "Demographic",
-                "Intake_Partner",
-                "Disbursement_Partner",
-                "Vendor_Rationale",
-                "Disbursement_Monthly",
-                "Timeline",
-                "Need_Math",
-                "Viability_Math",
-                "Rationale",
-                "Last_Verified_Date",
-                "Source_URL",
-            )
+            for str_field in REQUIRED_NON_EMPTY_FIELDS
             if not _is_non_empty_str(record[str_field])
         )
 
@@ -318,9 +146,9 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
         # Coordinates
         lat = record["Lat"]
         lon = record["Lon"]
-        if not _is_number(lat) or not (-90 <= lat <= 90):
+        if not is_finite_number(lat) or not (-90 <= lat <= 90):
             errors.append(f"{label}: Lat must be a number in [-90, 90], got {lat!r}")
-        if not _is_number(lon) or not (-180 <= lon <= 180):
+        if not is_finite_number(lon) or not (-180 <= lon <= 180):
             errors.append(f"{label}: Lon must be a number in [-180, 180], got {lon!r}")
 
         # Integer scores & cohort size
@@ -348,7 +176,7 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
 
         # Nullable numeric Effectiveness_Score
         eff = record["Effectiveness_Score"]
-        if eff is not None and (not _is_number(eff) or not (0 <= eff <= 100)):
+        if eff is not None and (not is_finite_number(eff) or not (0 <= eff <= 100)):
             errors.append(
                 f"{label}: Effectiveness_Score must be null or a number in [0, 100], got {eff!r}"
             )
@@ -357,21 +185,20 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
         disbursement = record["Disbursement_Monthly"]
         amt_min = record["Monthly_Amount_Min"]
         amt_max = record["Monthly_Amount_Max"]
-        if isinstance(disbursement, str) and disbursement.strip().upper() == "TBD":
-            if amt_min is not None or amt_max is not None:
+        for reason in check_disbursement_bounds(disbursement, amt_min, amt_max):
+            if reason == "tbd_bounds_present":
                 errors.append(
                     f"{label}: Monthly_Amount_Min and Monthly_Amount_Max must be null when Disbursement_Monthly is 'TBD'"
                 )
-        else:
-            if not _is_number(amt_min) or amt_min <= 0:
+            elif reason == "invalid_min":
                 errors.append(
                     f"{label}: Monthly_Amount_Min must be a positive number, got {amt_min!r}"
                 )
-            if not _is_number(amt_max) or amt_max <= 0:
+            elif reason == "invalid_max":
                 errors.append(
                     f"{label}: Monthly_Amount_Max must be a positive number, got {amt_max!r}"
                 )
-            if _is_number(amt_min) and _is_number(amt_max) and amt_min > amt_max:
+            elif reason == "min_exceeds_max":
                 errors.append(
                     f"{label}: Monthly_Amount_Min ({amt_min}) cannot exceed Monthly_Amount_Max ({amt_max})"
                 )
@@ -379,22 +206,20 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
         # Last_Verified_Date
         verified_date = record["Last_Verified_Date"]
         if isinstance(verified_date, str):
-            if not DATE_RE.match(verified_date):
+            _, date_reason = parse_iso_date(verified_date)
+            if date_reason == "invalid_format":
                 errors.append(
                     f"{label}: Last_Verified_Date must match YYYY-MM-DD, got {verified_date!r}"
                 )
-            else:
-                try:
-                    dt.date.fromisoformat(verified_date)
-                except ValueError:
-                    errors.append(
-                        f"{label}: Last_Verified_Date is not a valid calendar date: {verified_date!r}"
-                    )
+            elif date_reason == "invalid_calendar_date":
+                errors.append(
+                    f"{label}: Last_Verified_Date is not a valid calendar date: {verified_date!r}"
+                )
 
         # Source_URL
         source_url = record["Source_URL"]
         if isinstance(source_url, str) and source_url.strip():
-            _validate_url(
+            _append_url_errors(
                 source_url, allow_root=True, field_name="Source_URL", label=label, errors=errors
             )
 
@@ -404,33 +229,30 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
             if not _is_non_empty_str(eval_link):
                 errors.append(f"{label}: Eval_Link must be null or a non-empty URL string")
             else:
-                _validate_url(
+                _append_url_errors(
                     eval_link, allow_root=False, field_name="Eval_Link", label=label, errors=errors
                 )
 
         # Arithmetic verification
         if _is_int(need_index) and isinstance(record["Need_Math"], str):
-            _validate_math_expression(
-                record["Need_Math"], need_index, "Need_Math", label, errors, require_base_100=False
+            errors.extend(
+                f"{label}: Need_Math {reason}"
+                for reason in check_math_expression(
+                    record["Need_Math"], need_index, require_base_100=False
+                )
             )
         if _is_int(viability_score) and isinstance(record["Viability_Math"], str):
-            _validate_math_expression(
-                record["Viability_Math"],
-                viability_score,
-                "Viability_Math",
-                label,
-                errors,
-                require_base_100=True,
+            errors.extend(
+                f"{label}: Viability_Math {reason}"
+                for reason in check_math_expression(
+                    record["Viability_Math"], viability_score, require_base_100=True
+                )
             )
 
     if errors:
         raise ValidationError(errors)
 
     return programs
-
-
-def compute_opportunity_score(viability_score: int, need_index: int) -> float:
-    return round((viability_score * 0.6) + (need_index * 0.4), 1)
 
 
 def render_csv(programs: list[dict[str, Any]]) -> str:
