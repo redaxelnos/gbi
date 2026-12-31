@@ -200,3 +200,38 @@ def test_open_details_button_with_empty_search_is_noop():
             )
         assert is_open is False
         assert content is dash.no_update
+
+
+def test_a11y_js_wires_range_slider_and_datatable_control_labels():
+    layout_ids = set(_collect_layout_ids(gbi_app.app.layout))
+    expected_sliders = (
+        ("monthly-payment-filter", "monthly-payment-filter-label", "Monthly Payment"),
+        ("cohort-size-filter", "cohort-size-filter-label", "Cohort Size"),
+        ("launch-year-filter", "launch-year-filter-label", "Launch Year"),
+    )
+    for slider_id, label_id, _name in expected_sliders:
+        assert slider_id in layout_ids, f"Missing slider ID {slider_id} in app.layout"
+        assert label_id in layout_ids, f"Missing label ID {label_id} in app.layout"
+
+    a11y_js = (REPO_ROOT / "assets" / "a11y.js").read_text(encoding="utf-8")
+    assert "RANGE_SLIDER_LABEL_MAP" in a11y_js
+    assert "function applyRangeSliderLabels()" in a11y_js
+    assert "applyRangeSliderLabels();" in a11y_js
+    for slider_id, label_id, name in expected_sliders:
+        assert f'containerId: "{slider_id}"' in a11y_js
+        assert f'labelId: "{label_id}"' in a11y_js
+        assert f'name: "{name}"' in a11y_js
+
+    assert 'setAttrIfChanged(container, "role", "group")' in a11y_js
+    assert 'setAttrIfChanged(container, "aria-labelledby", labelId)' in a11y_js
+    assert "Minimum ${name}" in a11y_js
+    assert "Maximum ${name}" in a11y_js
+
+    # DataTable row selection radios with Jurisdiction text and row fallback + current-page input
+    assert '.dash-select-cell input[type="radio"]' in a11y_js
+    assert 'td[data-dash-column="Jurisdiction"]' in a11y_js
+    assert "Select ${jurisdictionText}" in a11y_js
+    assert "Select row ${idx + 1}" in a11y_js
+    assert '".current-page"' in a11y_js
+    assert '"Current page number"' in a11y_js
+    assert "characterData: true" in a11y_js

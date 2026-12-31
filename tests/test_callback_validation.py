@@ -66,7 +66,13 @@ def _build_dash_payload(
 
 def test_module_level_allowlists_match_dataset_and_metrics():
     assert gbi_app.ALLOWED_METRICS == frozenset(
-        {"Need_Index", "Viability_Score", "Opportunity_Score", "Cohort_Size"}
+        {
+            "Need_Index",
+            "Viability_Score",
+            "Opportunity_Score",
+            "Cohort_Size",
+            "Effectiveness_Score",
+        }
     )
     assert gbi_app.ALLOWED_STATUSES == frozenset(gbi_app.ALL_STATUSES)
     assert gbi_app.ALLOWED_DEMOS == frozenset(gbi_app.ALL_DEMOS)

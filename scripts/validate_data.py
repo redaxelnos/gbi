@@ -13,55 +13,48 @@ import re
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Sequence
+
+try:
+    from scripts.validation_common import (
+        ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_STATUSES,
+        CSV_COLUMNS,
+        REQUIRED_NON_EMPTY_FIELDS,
+        check_disbursement_bounds,
+        check_math_expression,
+        check_url,
+        compute_opportunity_score,
+        parse_iso_date,
+    )
+    from scripts.validation_common import (
+        ISO_DATE_RE as ISO_DATE_RE,
+    )
+except ImportError:
+    from validation_common import (
+        ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_STATUSES,
+        CSV_COLUMNS,
+        REQUIRED_NON_EMPTY_FIELDS,
+        check_disbursement_bounds,
+        check_math_expression,
+        check_url,
+        compute_opportunity_score,
+        parse_iso_date,
+    )
+    from validation_common import (
+        ISO_DATE_RE as ISO_DATE_RE,
+    )
 
 DEFAULT_CSV_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "gbi_master_database.csv",
 )
 
-REQUIRED_COLUMNS: tuple[str, ...] = (
-    "Jurisdiction",
-    "Lat",
-    "Lon",
-    "Status",
-    "Need_Index",
-    "Viability_Score",
-    "Funding_Category",
-    "Funding_Detail",
-    "Demographic",
-    "Intake_Partner",
-    "Disbursement_Partner",
-    "Vendor_Rationale",
-    "Cohort_Size",
-    "Disbursement_Monthly",
-    "Monthly_Amount_Min",
-    "Monthly_Amount_Max",
-    "Timeline",
-    "Need_Math",
-    "Viability_Math",
-    "Rationale",
-    "Eval_Link",
-    "Last_Verified_Date",
-    "Source_URL",
-)
+REQUIRED_COLUMNS: tuple[str, ...] = tuple(CSV_COLUMNS)
 
-REQUIRED_NON_EMPTY_FIELDS: tuple[str, ...] = (
-    "Jurisdiction",
-    "Status",
-    "Funding_Category",
-    "Demographic",
-    "Disbursement_Monthly",
-    "Need_Math",
-    "Viability_Math",
-    "Last_Verified_Date",
-    "Source_URL",
-)
-
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-PAREN_NUMBER_RE = re.compile(r"\(([+-]?\d+(?:\.\d+)?)\)")
+INT_RE = re.compile(r"^[+-]?[0-9]+$")
 TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (compatible; GBI-Directory-Validator/1.0; +https://github.com/redaxelnos/gbi)"
@@ -87,46 +80,51 @@ def parse_float(
     return num, None
 
 
+def parse_int(
+    value: str, field: str, line_no: int, jurisdiction: str
+) -> tuple[int | None, str | None]:
+    raw = (value or "").strip()
+    if not raw:
+        return None, f"Line {line_no} ({jurisdiction}): '{field}' is required and cannot be empty."
+    if not INT_RE.match(raw):
+        return (
+            None,
+            f"Line {line_no} ({jurisdiction}): '{field}' must be an integer, got {raw!r}.",
+        )
+    return int(raw), None
+
+
 def validate_math_expression(
     expr: str,
-    expected_score: float,
+    expected_score: int | float,
     math_field: str,
     score_field: str,
     line_no: int,
     jurisdiction: str,
+    *,
+    require_base_100: bool | None = None,
 ) -> str | None:
+    if (
+        isinstance(expected_score, bool)
+        or not math.isfinite(expected_score)
+        or (isinstance(expected_score, float) and not expected_score.is_integer())
+    ):
+        return (
+            f"Line {line_no} ({jurisdiction}): '{score_field}' must be an integer "
+            f"(got {expected_score!r})."
+        )
+
     text = (expr or "").strip()
-    if "=" not in text:
-        return f"Line {line_no} ({jurisdiction}): '{math_field}' must contain '=' (got {text!r})."
-
-    lhs, rhs_str = text.rsplit("=", 1)
-    rhs_str = rhs_str.strip()
-    try:
-        rhs = float(rhs_str)
-    except ValueError:
-        return (
-            f"Line {line_no} ({jurisdiction}): '{math_field}' right-hand side must be numeric "
-            f"(got {rhs_str!r} in {text!r})."
-        )
-
-    terms = [float(match) for match in PAREN_NUMBER_RE.findall(lhs)]
-    if not terms:
-        return (
-            f"Line {line_no} ({jurisdiction}): '{math_field}' must include parenthesized numeric terms "
-            f"(got {text!r})."
-        )
-
-    computed = sum(terms)
-    if abs(computed - rhs) > 1e-6:
-        return (
-            f"Line {line_no} ({jurisdiction}): '{math_field}' arithmetic mismatch: "
-            f"terms {terms} sum to {computed:g}, not {rhs:g} ({text!r})."
-        )
-    if abs(rhs - expected_score) > 1e-6:
-        return (
-            f"Line {line_no} ({jurisdiction}): '{math_field}' result ({rhs:g}) does not match "
-            f"'{score_field}' ({expected_score:g})."
-        )
+    enforce_base_100 = (
+        math_field == "Viability_Math" if require_base_100 is None else require_base_100
+    )
+    reasons = check_math_expression(
+        text,
+        int(expected_score),
+        require_base_100=enforce_base_100,
+    )
+    if reasons:
+        return f"Line {line_no} ({jurisdiction}): '{math_field}' {reasons[0]}"
     return None
 
 
@@ -138,13 +136,13 @@ def validate_url(
     require_non_root_path: bool = False,
 ) -> str | None:
     text = (url or "").strip()
-    parsed = urllib.parse.urlparse(text)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    reason = check_url(text, allow_root=not require_non_root_path)
+    if reason == "invalid_url":
         return (
             f"Line {line_no} ({jurisdiction}): '{field}' must be a valid http(s) URL "
             f"(got {text!r})."
         )
-    if require_non_root_path and not parsed.path.strip("/"):
+    if reason == "root_url":
         return (
             f"Line {line_no} ({jurisdiction}): '{field}' must point to a specific page, "
             f"not a bare root homepage ({text!r})."
@@ -156,14 +154,13 @@ def validate_iso_date(
     value: str, field: str, line_no: int, jurisdiction: str
 ) -> tuple[datetime.date | None, str | None]:
     text = (value or "").strip()
-    if not ISO_DATE_RE.match(text):
+    parsed_date, reason = parse_iso_date(text)
+    if reason == "invalid_format":
         return (
             None,
             f"Line {line_no} ({jurisdiction}): '{field}' must be ISO 8601 YYYY-MM-DD (got {text!r}).",
         )
-    try:
-        parsed_date = datetime.date.fromisoformat(text)
-    except ValueError:
+    if reason == "invalid_calendar_date":
         return (
             None,
             f"Line {line_no} ({jurisdiction}): '{field}' is not a valid calendar date (got {text!r}).",
@@ -209,6 +206,19 @@ def validate_csv(
             if not (row.get(field) or "").strip()
         )
 
+        status = (row.get("Status") or "").strip()
+        if status not in ALLOWED_STATUSES:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Status' {status!r} not in {sorted(ALLOWED_STATUSES)}."
+            )
+
+        funding_category = (row.get("Funding_Category") or "").strip()
+        if funding_category not in ALLOWED_FUNDING_CATEGORIES:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Funding_Category' {funding_category!r} "
+                f"not in {sorted(ALLOWED_FUNDING_CATEGORIES)}."
+            )
+
         lat, err = parse_float(row.get("Lat", ""), "Lat", idx, jurisdiction)
         if err:
             errors.append(err)
@@ -221,28 +231,28 @@ def validate_csv(
         elif not (-180.0 <= lon <= 180.0):
             errors.append(f"Line {idx} ({jurisdiction}): 'Lon' out of range [-180, 180]: {lon}.")
 
-        need_idx, err = parse_float(row.get("Need_Index", ""), "Need_Index", idx, jurisdiction)
+        need_idx, err = parse_int(row.get("Need_Index", ""), "Need_Index", idx, jurisdiction)
         if err:
             errors.append(err)
-        elif not (0.0 <= need_idx <= 100.0):
+        elif not (0 <= need_idx <= 100):
             errors.append(
                 f"Line {idx} ({jurisdiction}): 'Need_Index' out of range [0, 100]: {need_idx}."
             )
 
-        viability, err = parse_float(
+        viability, err = parse_int(
             row.get("Viability_Score", ""), "Viability_Score", idx, jurisdiction
         )
         if err:
             errors.append(err)
-        elif not (0.0 <= viability <= 100.0):
+        elif not (0 <= viability <= 100):
             errors.append(
                 f"Line {idx} ({jurisdiction}): 'Viability_Score' out of range [0, 100]: {viability}."
             )
 
-        cohort, err = parse_float(row.get("Cohort_Size", ""), "Cohort_Size", idx, jurisdiction)
+        cohort, err = parse_int(row.get("Cohort_Size", ""), "Cohort_Size", idx, jurisdiction)
         if err:
             errors.append(err)
-        elif cohort < 0 or not cohort.is_integer():
+        elif cohort < 0:
             errors.append(
                 f"Line {idx} ({jurisdiction}): 'Cohort_Size' must be a non-negative integer, got {cohort}."
             )
@@ -259,7 +269,13 @@ def validate_csv(
 
         if need_idx is not None and (row.get("Need_Math") or "").strip():
             math_err = validate_math_expression(
-                row["Need_Math"], need_idx, "Need_Math", "Need_Index", idx, jurisdiction
+                row["Need_Math"],
+                need_idx,
+                "Need_Math",
+                "Need_Index",
+                idx,
+                jurisdiction,
+                require_base_100=False,
             )
             if math_err:
                 errors.append(math_err)
@@ -272,6 +288,7 @@ def validate_csv(
                 "Viability_Score",
                 idx,
                 jurisdiction,
+                require_base_100=True,
             )
             if math_err:
                 errors.append(math_err)
@@ -282,7 +299,7 @@ def validate_csv(
             if err:
                 errors.append(err)
             else:
-                expected_opp = round((viability * 0.6) + (need_idx * 0.4), 1)
+                expected_opp = compute_opportunity_score(viability, need_idx)
                 if abs(opp_val - expected_opp) > 1e-6:
                     errors.append(
                         f"Line {idx} ({jurisdiction}): 'Opportunity_Score' ({opp_val}) does not match "
@@ -294,7 +311,7 @@ def validate_csv(
         min_raw = (row.get("Monthly_Amount_Min") or "").strip()
         max_raw = (row.get("Monthly_Amount_Max") or "").strip()
         if disb_text.upper() == "TBD":
-            if min_raw or max_raw:
+            if check_disbursement_bounds(disb_text, min_raw or None, max_raw or None):
                 errors.append(
                     f"Line {idx} ({jurisdiction}): TBD disbursement must leave "
                     "'Monthly_Amount_Min' and 'Monthly_Amount_Max' empty."
@@ -307,12 +324,13 @@ def validate_csv(
             if max_err:
                 errors.append(max_err)
             if min_val is not None and max_val is not None:
-                if min_val <= 0 or max_val <= 0:
+                bound_reasons = check_disbursement_bounds(disb_text, min_val, max_val)
+                if "invalid_min" in bound_reasons or "invalid_max" in bound_reasons:
                     errors.append(
                         f"Line {idx} ({jurisdiction}): monthly disbursement bounds must be positive "
                         f"(got min={min_val}, max={max_val})."
                     )
-                elif min_val > max_val:
+                elif "min_exceeds_max" in bound_reasons:
                     errors.append(
                         f"Line {idx} ({jurisdiction}): 'Monthly_Amount_Min' ({min_val}) cannot exceed "
                         f"'Monthly_Amount_Max' ({max_val})."

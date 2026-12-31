@@ -2,6 +2,7 @@ import contextlib
 import csv
 import datetime
 import io
+import json
 import os
 import re
 from collections.abc import Sequence
@@ -14,6 +15,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from dash import ALL, ClientsideFunction, Input, Output, State, ctx, dash_table, dcc, html
+from plotly.subplots import make_subplots
 
 from a11y_helpers import (
     accessible_graph_region,
@@ -37,6 +39,7 @@ from theme_tokens import (
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_FILENAME = os.path.join(BASE_DIR, "gbi_master_database.csv")
+ECONOMIC_CONTEXT_FILENAME = os.path.join(BASE_DIR, "data", "economic_context.json")
 STALE_THRESHOLD_DAYS = 180
 
 REQUIRED_COLUMNS = (
@@ -252,6 +255,52 @@ def parse_timeline_entry(
     }
 
 
+OUTCOME_THEMES: tuple[str, ...] = (
+    "Housing Stability",
+    "Food Security",
+    "Employment",
+    "Mental Health and Stress",
+    "Debt and Savings",
+    "Healthcare and Childcare",
+)
+ALLOWED_OUTCOME_THEMES = frozenset(OUTCOME_THEMES)
+
+OUTCOME_THEME_PATTERNS: dict[str, re.Pattern[str]] = {
+    "Housing Stability": re.compile(
+        r"\b(housing|housed|rent|homelessness|utility|utilities)\b", re.IGNORECASE
+    ),
+    "Food Security": re.compile(r"\b(food|nutrition|groceries)\b", re.IGNORECASE),
+    "Employment": re.compile(r"\b(employment|workforce|jobs?|career)\b", re.IGNORECASE),
+    "Mental Health and Stress": re.compile(
+        r"\b(stress|psychological|distress|depressive|mental health|anxiety)\b", re.IGNORECASE
+    ),
+    "Debt and Savings": re.compile(
+        r"\b(debt|(?<!cost )savings?|credit|payday loan|solvency|bank account|income volatility)\b",
+        re.IGNORECASE,
+    ),
+    "Healthcare and Childcare": re.compile(
+        r"\b(health ?care|child ?care|children|medical)\b", re.IGNORECASE
+    ),
+}
+
+
+def extract_outcome_themes(eval_summary) -> tuple[str, ...]:
+    """Deterministically derive standardized outcome themes from ``Eval_Summary`` text."""
+    if eval_summary is None:
+        return ()
+    try:
+        if pd.isna(eval_summary):
+            return ()
+    except (TypeError, ValueError):
+        pass
+    text = str(eval_summary).strip()
+    if not text:
+        return ()
+    return tuple(
+        theme for theme in OUTCOME_THEMES if OUTCOME_THEME_PATTERNS[theme].search(text) is not None
+    )
+
+
 def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
     """Load the GBI dataset read-only from CSV and compute derived fields in memory."""
     if not os.path.exists(csv_path):
@@ -273,12 +322,21 @@ def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
         "Cohort_Size",
         "Monthly_Amount_Min",
         "Monthly_Amount_Max",
+        "Effectiveness_Score",
     ):
-        dataframe[num_col] = pd.to_numeric(dataframe[num_col], errors="coerce")
+        if num_col in dataframe.columns:
+            dataframe[num_col] = pd.to_numeric(dataframe[num_col], errors="coerce")
 
     dataframe["Opportunity_Score"] = (
         (dataframe["Viability_Score"] * 0.6) + (dataframe["Need_Index"] * 0.4)
     ).round(1)
+
+    eval_summaries = (
+        dataframe["Eval_Summary"]
+        if "Eval_Summary" in dataframe.columns
+        else pd.Series([None] * len(dataframe))
+    )
+    dataframe["Outcome_Themes"] = [extract_outcome_themes(v) for v in eval_summaries]
 
     parsed_timelines = [parse_timeline_entry(v) for v in dataframe["Timeline"]]
     dataframe["Timeline_Start"] = [p["Timeline_Start"] for p in parsed_timelines]
@@ -289,6 +347,87 @@ def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
     dataframe["Timeline_Category"] = [p["Timeline_Category"] for p in parsed_timelines]
     dataframe["Timeline_Is_Milestone"] = [p["Timeline_Is_Milestone"] for p in parsed_timelines]
     return dataframe
+
+
+def load_economic_context(json_path: str = ECONOMIC_CONTEXT_FILENAME) -> dict:
+    """Load static BLS macroeconomic context and policy markers with a safe empty fallback."""
+    empty_fallback: dict = {"metadata": {}, "series": [], "policy_markers": []}
+    if not json_path or not os.path.exists(json_path):
+        return empty_fallback
+
+    try:
+        with open(json_path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return empty_fallback
+
+    if not isinstance(payload, dict):
+        return empty_fallback
+
+    raw_metadata = payload.get("metadata")
+    metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
+
+    raw_series = payload.get("series")
+    valid_series: list[dict] = []
+    if isinstance(raw_series, list):
+        for entry in raw_series:
+            if not isinstance(entry, dict):
+                continue
+            date_val = entry.get("date")
+            unemp = entry.get("unemployment_rate")
+            cpi = entry.get("cpi_yoy_inflation")
+            if (
+                isinstance(date_val, str)
+                and date_val.strip()
+                and isinstance(unemp, (int, float))
+                and not isinstance(unemp, bool)
+                and isinstance(cpi, (int, float))
+                and not isinstance(cpi, bool)
+            ):
+                quarter_val = entry.get("quarter")
+                valid_series.append(
+                    {
+                        "date": date_val.strip(),
+                        "quarter": quarter_val.strip()
+                        if isinstance(quarter_val, str) and quarter_val.strip()
+                        else date_val.strip(),
+                        "unemployment_rate": float(unemp),
+                        "cpi_yoy_inflation": float(cpi),
+                    }
+                )
+
+    raw_markers = payload.get("policy_markers")
+    valid_markers: list[dict] = []
+    if isinstance(raw_markers, list):
+        for marker in raw_markers:
+            if not isinstance(marker, dict):
+                continue
+            date_val = marker.get("date")
+            label_val = marker.get("label")
+            if (
+                isinstance(date_val, str)
+                and date_val.strip()
+                and isinstance(label_val, str)
+                and label_val.strip()
+            ):
+                short_val = marker.get("short_label")
+                desc_val = marker.get("description")
+                valid_markers.append(
+                    {
+                        "date": date_val.strip(),
+                        "label": label_val.strip(),
+                        "short_label": short_val.strip()
+                        if isinstance(short_val, str) and short_val.strip()
+                        else label_val.strip(),
+                        "description": desc_val.strip() if isinstance(desc_val, str) else "",
+                    }
+                )
+
+    return {
+        "metadata": metadata,
+        "series": valid_series,
+        "policy_markers": valid_markers,
+    }
 
 
 def compute_freshness_summary(
@@ -392,6 +531,7 @@ def build_freshness_badges(summary: dict) -> html.Div:
 # 1. Load Pre-Built Master Directory (Read-Only)
 # ---------------------------------------------------------
 df = load_dataset(CSV_FILENAME)
+ECONOMIC_CONTEXT = load_economic_context(ECONOMIC_CONTEXT_FILENAME)
 freshness_summary = compute_freshness_summary(df)
 
 DEFAULT_METRIC = "Opportunity_Score"
@@ -440,6 +580,7 @@ METRIC_LEGEND_LABELS = {
     "Viability_Score": "Launch Viability Score (0-100)",
     "Opportunity_Score": "Opportunity Score (0-100)",
     "Cohort_Size": "Program Scale (Cohort Size)",
+    "Effectiveness_Score": "Program Effectiveness (Evaluation Score)",
 }
 
 METRIC_HOVER_LABELS = {
@@ -447,6 +588,7 @@ METRIC_HOVER_LABELS = {
     "Viability_Score": "Launch Viability Score",
     "Opportunity_Score": "Opportunity Score",
     "Cohort_Size": "Program Scale (Cohort Size)",
+    "Effectiveness_Score": "Effectiveness Score",
 }
 
 EXCLUDED_PARTNERS = {"Unknown", "Pending RFP"}
@@ -540,7 +682,7 @@ def validate_metric(selected_metric, default: str = DEFAULT_METRIC) -> str:
 DEFAULT_TAB = "tab-1"
 ALLOWED_TABS = frozenset({"tab-1", "tab-market", "tab-2"})
 DEFAULT_PRIMARY_VIEW = "map"
-ALLOWED_PRIMARY_VIEWS = frozenset({"map", "timeline"})
+ALLOWED_PRIMARY_VIEWS = frozenset({"map", "timeline", "outcomes"})
 DEFAULT_PARTNER_LAYER = "Intake_Partner"
 ALLOWED_PARTNER_LAYERS = frozenset({"Intake_Partner", "Disbursement_Partner"})
 URL_PARAM_ORDER = (
@@ -555,6 +697,8 @@ URL_PARAM_ORDER = (
     "unspecified",
     "cohort",
     "years",
+    "evaluated",
+    "theme",
     "donut",
     "pilot",
     "compare",
@@ -603,6 +747,8 @@ def parse_url_state(search: str | None) -> dict:
         "statuses": list(ALL_STATUSES),
         "demos": [],
         "funding": [],
+        "evaluated_only": False,
+        "themes": [],
         "donut": None,
         "pilot": None,
         "compare": [],
@@ -685,6 +831,17 @@ def parse_url_state(search: str | None) -> dict:
         LAUNCH_YEAR_MAX,
     )
 
+    raw_evaluated = params.get("evaluated", [None])[0]
+    evaluated_only = isinstance(raw_evaluated, str) and raw_evaluated.strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    themes = _order_by_reference(
+        normalize_filter_values(params.get("theme", []), ALLOWED_OUTCOME_THEMES),
+        list(OUTCOME_THEMES),
+    )
+
     raw_donut = params.get("donut", [None])[0]
     donut = raw_donut if isinstance(raw_donut, str) and raw_donut in ALLOWED_FUNDING else None
 
@@ -699,6 +856,8 @@ def parse_url_state(search: str | None) -> dict:
         "statuses": statuses,
         "demos": demos,
         "funding": funding,
+        "evaluated_only": evaluated_only,
+        "themes": themes,
         "donut": donut,
         "pilot": pilot,
         "compare": compare,
@@ -720,6 +879,8 @@ def serialize_url_state(
     donut: str | None = None,
     pilot: str | None = None,
     compare=None,
+    evaluated_only: bool = False,
+    themes=None,
     payment_range=None,
     include_unspecified: bool | None = True,
     cohort_range=None,
@@ -730,9 +891,9 @@ def serialize_url_state(
     """Serialize non-default dashboard state into a canonical ``?key=value`` query string.
 
     Omits values that match defaults (``tab-1``, ``map``, ``Intake_Partner``,
-    ``DEFAULT_METRIC``, all statuses selected, empty demographic/funding filters,
-    default numeric ranges, ``include_unspecified=True``, no donut slice,
-    no open pilot, and no pinned pilots).
+    ``DEFAULT_METRIC``, all statuses selected, empty demographic/funding/theme filters,
+    default numeric ranges, ``include_unspecified=True``, ``evaluated_only=False``,
+    no donut slice, no open pilot, and no pinned pilots).
     """
     valid_tab = tab if isinstance(tab, str) and tab in ALLOWED_TABS else DEFAULT_TAB
     valid_primary_view = (
@@ -779,6 +940,11 @@ def serialize_url_state(
         LAUNCH_YEAR_MIN,
         LAUNCH_YEAR_MAX,
     )
+    valid_evaluated = normalize_bool_flag(evaluated_only, default=False)
+    valid_themes = _order_by_reference(
+        normalize_filter_values(themes, ALLOWED_OUTCOME_THEMES),
+        list(OUTCOME_THEMES),
+    )
     valid_donut = donut if isinstance(donut, str) and donut in ALLOWED_FUNDING else None
     valid_pilot = pilot if isinstance(pilot, str) and pilot in ALLOWED_JURISDICTIONS else None
     valid_compare = sanitize_pinned_pilots(compare, max_pins=MAX_PINNED_PILOTS)
@@ -808,6 +974,10 @@ def serialize_url_state(
         pairs.append(("cohort", f"{valid_cohort_range[0]}-{valid_cohort_range[1]}"))
     if valid_launch_year_range != DEFAULT_LAUNCH_YEAR_RANGE:
         pairs.append(("years", f"{valid_launch_year_range[0]}-{valid_launch_year_range[1]}"))
+    if valid_evaluated:
+        pairs.append(("evaluated", "1"))
+    if valid_themes:
+        pairs.append(("theme", valid_themes))
     if valid_donut:
         pairs.append(("donut", valid_donut))
     if valid_pilot:
@@ -1034,13 +1204,11 @@ def build_comparison_tray_chips(pinned_pilots: list[str] | None):
             [
                 html.Span(name, className="me-2"),
                 html.Button(
-                    "\u00d7",
                     id={"type": "unpin-chip-btn", "index": name},
                     n_clicks=0,
                     title=f"Remove {name}",
                     **{"aria-label": f"Remove {name} from comparison"},
-                    className="btn-close btn-close-white",
-                    style={"fontSize": "0.55rem", "verticalAlign": "middle"},
+                    className="btn-close btn-close-white gbi-chip-close",
                 ),
             ],
             color="primary",
@@ -1405,6 +1573,8 @@ def filter_dataframe(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     statuses = normalize_filter_values(selected_statuses, ALLOWED_STATUSES)
     demos = _resolve_multi_filter(selected_demos, ALL_DEMOS, ALLOWED_DEMOS)
@@ -1430,6 +1600,8 @@ def filter_dataframe(
     year_low, year_high = normalize_numeric_range(
         launch_year_range, LAUNCH_YEAR_MIN, LAUNCH_YEAR_MAX
     )
+    only_evaluated = normalize_bool_flag(evaluated_only, default=False)
+    themes = normalize_filter_values(selected_themes, ALLOWED_OUTCOME_THEMES)
 
     has_payment = df["Monthly_Amount_Min"].notna() & df["Monthly_Amount_Max"].notna()
     payment_match = (
@@ -1442,6 +1614,16 @@ def filter_dataframe(
 
     cohort_mask = df["Cohort_Size"].between(cohort_low, cohort_high, inclusive="both")
     year_mask = df["Launch_Year"].between(year_low, year_high, inclusive="both")
+    eval_mask = (
+        df["Effectiveness_Score"].notna() if only_evaluated else pd.Series(True, index=df.index)
+    )
+    if themes:
+        theme_set = set(themes)
+        theme_mask = df["Outcome_Themes"].apply(
+            lambda row_themes: bool(theme_set.intersection(row_themes))
+        )
+    else:
+        theme_mask = pd.Series(True, index=df.index)
 
     return df[
         (df["Status"].isin(statuses))
@@ -1450,6 +1632,8 @@ def filter_dataframe(
         & payment_mask
         & cohort_mask
         & year_mask
+        & eval_mask
+        & theme_mask
     ].copy()
 
 
@@ -1664,6 +1848,8 @@ def get_active_filter_parts(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     """Return a list of (label, summary_text) pairs for active sidebar filters."""
     parts = []
@@ -1707,6 +1893,13 @@ def get_active_filter_parts(
     if [year_low, year_high] != DEFAULT_LAUNCH_YEAR_RANGE:
         parts.append(("Launch Year", f"{year_low}-{year_high}"))
 
+    if normalize_bool_flag(evaluated_only, default=False):
+        parts.append(("Evaluation", "Evaluated only"))
+
+    themes = normalize_filter_values(selected_themes, ALLOWED_OUTCOME_THEMES)
+    if themes:
+        parts.append(("Outcome Themes", ", ".join(themes)))
+
     return parts
 
 
@@ -1720,6 +1913,8 @@ def build_active_filter_badge(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     parts = get_active_filter_parts(
         selected_statuses,
@@ -1730,6 +1925,8 @@ def build_active_filter_badge(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     active_filters = len(parts)
 
@@ -1757,6 +1954,8 @@ def build_tab2_filter_summary(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     """Render read-only active filter summary content for Tab 2."""
     parts = get_active_filter_parts(
@@ -1768,6 +1967,8 @@ def build_tab2_filter_summary(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     if not parts:
         return (
@@ -1799,7 +2000,403 @@ def build_tab2_filter_summary(
     )
 
 
-def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
+def _get_evaluated_subset(filtered_df: pd.DataFrame) -> pd.DataFrame:
+    """Return rows with published numeric Effectiveness_Score values."""
+    if filtered_df is None or filtered_df.empty:
+        return df.iloc[0:0].copy()
+    return filtered_df[filtered_df["Effectiveness_Score"].notna()].copy()
+
+
+def _compute_outcome_theme_counts(evaluated_df: pd.DataFrame) -> pd.DataFrame:
+    """Aggregate outcome theme frequencies across matching evaluated pilots."""
+    total_eval = len(evaluated_df)
+    rows = []
+    for theme in OUTCOME_THEMES:
+        count = (
+            sum(1 for items in evaluated_df["Outcome_Themes"] if theme in items)
+            if total_eval > 0
+            else 0
+        )
+        share = round((count / total_eval) * 100, 1) if total_eval > 0 else 0.0
+        rows.append({"Outcome_Theme": theme, "Pilots": count, "Share_Pct": share})
+    counts_df = pd.DataFrame(rows)
+    return counts_df.sort_values(
+        by=["Pilots", "Outcome_Theme"], ascending=[False, True]
+    ).reset_index(drop=True)
+
+
+def build_outcomes_theme_figure(filtered_df: pd.DataFrame) -> go.Figure:
+    """Build a horizontal bar chart of standardized outcome themes across evaluated pilots."""
+    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df.empty:
+        return build_empty_figure(
+            "Published Outcome Themes",
+            message=(
+                "No matching pilots have published evaluations.<br>"
+                "Adjust filters or click 'Reset All Filters'."
+            ),
+        )
+
+    counts_df = _compute_outcome_theme_counts(evaluated_df)
+    nonzero_df = counts_df[counts_df["Pilots"] > 0].copy()
+    if nonzero_df.empty:
+        return build_empty_figure(
+            "Published Outcome Themes",
+            message=(
+                "No standardized outcome themes matched the current evaluated pilots.<br>"
+                "Adjust filters or click 'Reset All Filters'."
+            ),
+        )
+
+    ordered_df = nonzero_df.sort_values(by=["Pilots", "Outcome_Theme"], ascending=[True, False])
+    fig = px.bar(
+        ordered_df,
+        x="Pilots",
+        y="Outcome_Theme",
+        orientation="h",
+        text="Pilots",
+        custom_data=["Share_Pct"],
+        title=f"Outcome Themes Across {len(evaluated_df)} Evaluated Pilots",
+        labels={"Pilots": "Evaluated Pilots", "Outcome_Theme": "Outcome Theme"},
+        color="Outcome_Theme",
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE,
+    )
+    fig.update_traces(
+        textposition="outside",
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Evaluated Pilots: %{x}<br>"
+            "Share of Matching Evaluated Pilots: %{customdata[0]:.1f}%<extra></extra>"
+        ),
+    )
+    fig.update_layout(
+        showlegend=False,
+        autosize=True,
+        margin={"r": 36, "t": 44, "l": 12, "b": 36},
+        xaxis={"dtick": 1, "automargin": True, "rangemode": "tozero"},
+        yaxis={"automargin": True},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        title={"font": {"size": 14}, "x": 0.02, "xanchor": "left"},
+    )
+    return fig
+
+
+def build_outcomes_theme_a11y_summary(filtered_df: pd.DataFrame):
+    """Build accessible text summary and companion table for the outcome themes chart."""
+    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df.empty:
+        summary = render_summary_text(
+            "No matching pilots have published evaluations. Adjust filters or click 'Reset All Filters'."
+        )
+        table = render_accessible_table(
+            pd.DataFrame(columns=["Outcome_Theme", "Pilots", "Share_Pct"]),
+            caption="Evaluated Pilot Outcome Theme Frequencies",
+            columns=[
+                ("Outcome_Theme", "Outcome Theme"),
+                ("Pilots", "Evaluated Pilots"),
+                ("Share_Pct", "Share (%)"),
+            ],
+            empty_message="No matching pilots have published evaluations.",
+        )
+        return summary, table
+
+    counts_df = _compute_outcome_theme_counts(evaluated_df)
+    active_counts = counts_df[counts_df["Pilots"] > 0]
+    top_row = active_counts.iloc[0] if not active_counts.empty else counts_df.iloc[0]
+    summary = render_summary_text(
+        f"Outcome theme synthesis across {len(evaluated_df)} evaluated pilots covering "
+        f"{len(active_counts)} themes. Most frequent theme: {top_row['Outcome_Theme']} "
+        f"({int(top_row['Pilots'])} pilots, {top_row['Share_Pct']:.1f}%)."
+    )
+    table = render_accessible_table(
+        counts_df,
+        caption="Evaluated Pilot Outcome Theme Frequencies",
+        columns=[
+            ("Outcome_Theme", "Outcome Theme"),
+            ("Pilots", "Evaluated Pilots"),
+            ("Share_Pct", "Share (%)"),
+        ],
+        formatters={"Share_Pct": lambda v: f"{float(v):.1f}%"},
+    )
+    return summary, table
+
+
+def build_outcomes_score_figure(filtered_df: pd.DataFrame) -> go.Figure:
+    """Build an effectiveness score comparison chart across matching evaluated pilots."""
+    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df.empty:
+        return build_empty_figure(
+            "Effectiveness Score Comparison",
+            message=(
+                "No matching pilots have published evaluations.<br>"
+                "Adjust filters or click 'Reset All Filters'."
+            ),
+        )
+
+    ordered_df = evaluated_df.sort_values(
+        by=["Effectiveness_Score", "Jurisdiction"], ascending=[True, False]
+    ).copy()
+    ordered_df["Score_Label"] = ordered_df["Effectiveness_Score"].apply(_format_score)
+
+    fig = px.bar(
+        ordered_df,
+        x="Effectiveness_Score",
+        y="Jurisdiction",
+        color="Demographic",
+        orientation="h",
+        text="Score_Label",
+        custom_data=["Jurisdiction", "Demographic", "Cohort_Size", "Effectiveness_Score"],
+        title="Effectiveness Score by Pilot & Target Cohort",
+        labels={
+            "Effectiveness_Score": "Effectiveness Score (0-100)",
+            "Jurisdiction": "Pilot Jurisdiction",
+            "Demographic": "Target Cohort",
+        },
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE,
+    )
+    fig.update_traces(
+        textposition="outside",
+        hovertemplate=(
+            "<b>%{customdata[0]}</b><br>"
+            "Target Cohort: %{customdata[1]}<br>"
+            "Effectiveness Score: %{customdata[3]} / 100<br>"
+            "Cohort Size: %{customdata[2]:,}<extra></extra>"
+        ),
+    )
+    min_score = max(0, int(ordered_df["Effectiveness_Score"].min()) - 5)
+    chart_height = max(340, min(620, 120 + len(ordered_df) * 24))
+    fig.update_layout(
+        autosize=True,
+        height=chart_height,
+        margin={"r": 36, "t": 44, "l": 12, "b": 48},
+        xaxis={"range": [min_score, 100], "automargin": True},
+        yaxis={"categoryorder": "total ascending", "automargin": True},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        title={"font": {"size": 14}, "x": 0.02, "xanchor": "left"},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.16,
+            "xanchor": "center",
+            "x": 0.5,
+            "font": {"size": 11},
+        },
+    )
+    return fig
+
+
+def build_outcomes_score_a11y_summary(filtered_df: pd.DataFrame):
+    """Build accessible text summary and companion table for the effectiveness score chart."""
+    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df.empty:
+        summary = render_summary_text(
+            "No matching pilots have published effectiveness scores. Adjust filters or click 'Reset All Filters'."
+        )
+        table = render_accessible_table(
+            pd.DataFrame(columns=["Jurisdiction", "Demographic", "Effectiveness_Score"]),
+            caption="Evaluated Pilot Effectiveness Scores",
+            columns=[
+                ("Jurisdiction", "Jurisdiction"),
+                ("Demographic", "Target Cohort"),
+                ("Effectiveness_Score", "Effectiveness Score"),
+            ],
+            empty_message="No matching pilots have published evaluations.",
+        )
+        return summary, table
+
+    ordered_df = evaluated_df.sort_values(
+        by=["Effectiveness_Score", "Jurisdiction"], ascending=[False, True]
+    )
+    avg_score = ordered_df["Effectiveness_Score"].mean()
+    min_score = _format_score(ordered_df["Effectiveness_Score"].min())
+    max_score = _format_score(ordered_df["Effectiveness_Score"].max())
+    summary = render_summary_text(
+        f"Effectiveness scores across {len(ordered_df)} evaluated pilots range from {min_score} "
+        f"to {max_score} (average {avg_score:.1f} / 100)."
+    )
+    table = render_accessible_table(
+        ordered_df,
+        caption="Evaluated Pilot Effectiveness Scores",
+        columns=[
+            ("Jurisdiction", "Jurisdiction"),
+            ("Demographic", "Target Cohort"),
+            ("Cohort_Size", "Cohort Size"),
+            ("Effectiveness_Score", "Effectiveness Score"),
+        ],
+        formatters={
+            "Cohort_Size": lambda v: f"{int(v):,}" if pd.notna(v) else "N/A",
+            "Effectiveness_Score": lambda v: f"{_format_score(v)} / 100" if pd.notna(v) else "N/A",
+        },
+        max_rows=max(len(ordered_df), 50),
+    )
+    return summary, table
+
+
+def build_outcomes_empty_state() -> dbc.Alert:
+    """Render an explicit empty-state alert when zero evaluated pilots match current filters."""
+    return dbc.Alert(
+        [
+            html.Div(
+                [
+                    decorative_icon("bi bi-clipboard2-x me-2 fs-5 text-warning"),
+                    html.Strong("No matching pilots have published evaluations."),
+                ],
+                className="d-flex align-items-center mb-1",
+            ),
+            html.P(
+                "Published evaluation scores and outcome summaries are currently available for "
+                "completed pilots. Adjust your status, demographic, or range filters, or click "
+                "'Reset All Filters' in the sidebar to explore evaluated programs.",
+                className="mb-0 small",
+            ),
+        ],
+        color="light",
+        className="border border-warning text-dark mb-0",
+    )
+
+
+def build_outcomes_synthesis_table(filtered_df: pd.DataFrame):
+    """Build a filter-reactive table of evaluated pilots with themes, summaries, and safe report links."""
+    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df.empty:
+        return html.Div()
+
+    ordered_df = evaluated_df.sort_values(
+        by=["Effectiveness_Score", "Jurisdiction"], ascending=[False, True]
+    )
+    body_rows = []
+    for _, row in ordered_df.iterrows():
+        jurisdiction = str(row["Jurisdiction"])
+        score_text = f"{_format_score(row['Effectiveness_Score'])} / 100"
+        themes = row.get("Outcome_Themes") or ()
+        theme_badges = (
+            html.Div(
+                [
+                    dbc.Badge(
+                        theme,
+                        color="light",
+                        text_color="dark",
+                        className="border fw-normal me-1 mb-1",
+                    )
+                    for theme in themes
+                ],
+                className="d-flex flex-wrap",
+            )
+            if themes
+            else html.Span("—", className="text-muted")
+        )
+        summary_text = (
+            str(row["Eval_Summary"]).strip()
+            if _is_populated(row.get("Eval_Summary"))
+            else "Summary unavailable."
+        )
+        eval_link = row.get("Eval_Link")
+        if _is_safe_http_url(eval_link):
+            report_cell = html.A(
+                [
+                    "Report ",
+                    decorative_icon("bi bi-box-arrow-up-right"),
+                ],
+                href=str(eval_link).strip(),
+                target="_blank",
+                rel="noopener noreferrer",
+                className="link-primary text-nowrap fw-semibold",
+                **{
+                    "aria-label": f"Read evaluation report for {jurisdiction} (opens in new tab)",
+                },
+            )
+        else:
+            report_cell = html.Span("Unavailable", className="text-muted small")
+
+        body_rows.append(
+            html.Tr(
+                [
+                    html.Td(
+                        dbc.Button(
+                            jurisdiction,
+                            id={"type": "outcomes-open-drawer", "jurisdiction": jurisdiction},
+                            color="link",
+                            size="sm",
+                            className="p-0 text-start fw-semibold text-decoration-none",
+                            title=f"Open full provenance & evaluation details for {jurisdiction}",
+                        )
+                    ),
+                    html.Td(
+                        dbc.Badge(score_text, color="success", className="px-2 py-1"),
+                        className="text-nowrap",
+                    ),
+                    html.Td(theme_badges),
+                    html.Td(summary_text, className="small"),
+                    html.Td(report_cell, className="text-nowrap"),
+                ]
+            )
+        )
+
+    return html.Div(
+        [
+            semantic_heading(
+                [
+                    decorative_icon("bi bi-journal-check me-2 text-primary"),
+                    f"Published Evaluation Findings & Reports ({len(ordered_df)} Evaluated Pilots)",
+                ],
+                level=3,
+                visual_level=6,
+                class_name="fw-bold text-dark mt-3 mb-2",
+            ),
+            html.Div(
+                dbc.Table(
+                    [
+                        html.Caption(
+                            f"Cross-Pilot Evaluation Findings and Report Links ({len(ordered_df)} evaluated pilots)",
+                            style={"captionSide": "top"},
+                            className="fw-semibold small text-dark py-1",
+                        ),
+                        html.Thead(
+                            html.Tr(
+                                [
+                                    html.Th("Jurisdiction", scope="col"),
+                                    html.Th("Effectiveness Score", scope="col"),
+                                    html.Th("Outcome Themes", scope="col"),
+                                    html.Th("Evaluation Summary", scope="col"),
+                                    html.Th("Report", scope="col"),
+                                ]
+                            ),
+                            className="table-light",
+                        ),
+                        html.Tbody(body_rows),
+                    ],
+                    bordered=True,
+                    striped=True,
+                    hover=True,
+                    size="sm",
+                    className="mb-0 align-middle",
+                ),
+                className="table-responsive",
+                style={"maxHeight": "380px", "overflowY": "auto"},
+                tabIndex=0,
+                role="region",
+                **{"aria-label": "Published evaluation findings and report links table"},
+            ),
+        ]
+    )
+
+
+def _is_economic_overlay_enabled(toggle_value) -> bool:
+    """Return True when the timeline economic context switch is enabled."""
+    if isinstance(toggle_value, bool):
+        return toggle_value
+    if isinstance(toggle_value, (list, tuple, set)):
+        return "show" in toggle_value
+    return False
+
+
+def build_pilot_timeline_figure(
+    filtered_df: pd.DataFrame,
+    show_economic_context: bool = False,
+    economic_context: dict | None = None,
+) -> go.Figure:
     """Build an interactive WCAG 2.2 AA horizontal timeline chart for filtered pilots."""
     if filtered_df is None or filtered_df.empty:
         return build_empty_figure("Pilot Timelines (2018\u20132027)")
@@ -1810,7 +2407,92 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
         by=["_sort_start", "Jurisdiction"], ascending=[False, True], na_position="last"
     )
 
-    fig = go.Figure()
+    context_data = ECONOMIC_CONTEXT if economic_context is None else economic_context
+    econ_series = context_data.get("series", []) if isinstance(context_data, dict) else []
+    policy_markers = (
+        context_data.get("policy_markers", []) if isinstance(context_data, dict) else []
+    )
+    overlay_active = bool(show_economic_context) and bool(econ_series)
+
+    pilot_height = max(420, len(ordered_df) * 28 + 130)
+    if overlay_active:
+        econ_height = 220
+        chart_height = pilot_height + econ_height
+        econ_ratio = round(econ_height / chart_height, 3)
+        pilot_ratio = round(1.0 - econ_ratio, 3)
+        fig = make_subplots(
+            rows=2,
+            cols=1,
+            shared_xaxes=True,
+            vertical_spacing=0.04,
+            row_heights=[econ_ratio, pilot_ratio],
+        )
+        dates = [pt["date"] for pt in econ_series]
+        quarters = [pt.get("quarter", pt["date"]) for pt in econ_series]
+        unemployment_vals = [pt["unemployment_rate"] for pt in econ_series]
+        cpi_vals = [pt["cpi_yoy_inflation"] for pt in econ_series]
+
+        fig.add_trace(
+            go.Scatter(
+                name="U.S. Unemployment Rate (%)",
+                legendgroup="econ-unemployment",
+                mode="lines+markers",
+                x=dates,
+                y=unemployment_vals,
+                text=quarters,
+                line={
+                    "color": ACCESSIBLE_CHART_PALETTE[0],
+                    "width": 2.5,
+                    "dash": "solid",
+                },
+                marker={
+                    "color": ACCESSIBLE_CHART_PALETTE[0],
+                    "symbol": "circle",
+                    "size": 6,
+                },
+                hovertemplate=(
+                    "<b>U.S. Unemployment Rate</b><br>"
+                    "Quarter: %{text}<br>"
+                    "Rate: %{y:.1f}%<br>"
+                    "Source: BLS LNS14000000<extra></extra>"
+                ),
+            ),
+            row=1,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                name="CPI-U Inflation YoY (%)",
+                legendgroup="econ-cpi",
+                mode="lines+markers",
+                x=dates,
+                y=cpi_vals,
+                text=quarters,
+                line={
+                    "color": ACCESSIBLE_CHART_PALETTE[1],
+                    "width": 2.5,
+                    "dash": "dash",
+                },
+                marker={
+                    "color": ACCESSIBLE_CHART_PALETTE[1],
+                    "symbol": "square",
+                    "size": 6,
+                },
+                hovertemplate=(
+                    "<b>CPI-U Inflation (YoY)</b><br>"
+                    "Quarter: %{text}<br>"
+                    "Rate: %{y:.1f}%<br>"
+                    "Source: BLS CUSR0000SA0<extra></extra>"
+                ),
+            ),
+            row=1,
+            col=1,
+        )
+    else:
+        chart_height = pilot_height
+        fig = go.Figure()
+
+    trace_kwargs = {"row": 2, "col": 1} if overlay_active else {}
     status_order = ["Active Pilot", "Completed", "Banned / Blocked", "Target Opportunity"]
     seen_statuses = list(
         dict.fromkeys(
@@ -1872,7 +2554,8 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
                         "Cohort Size: %{customdata[3]}<br>"
                         "Timeline: %{customdata[4]}<extra></extra>"
                     ),
-                )
+                ),
+                **trace_kwargs,
             )
             legend_shown.add(status)
 
@@ -1925,11 +2608,103 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
                         "Cohort Size: %{customdata[3]}<br>"
                         "Timeline: %{customdata[4]}<extra></extra>"
                     ),
-                )
+                ),
+                **trace_kwargs,
             )
             legend_shown.add(status)
 
-    chart_height = max(420, len(ordered_df) * 28 + 130)
+    if overlay_active:
+        for idx, marker in enumerate(policy_markers):
+            marker_date = marker["date"]
+            marker_label = marker.get("short_label") or marker["label"]
+            fig.add_shape(
+                type="line",
+                x0=marker_date,
+                x1=marker_date,
+                y0=0,
+                y1=1,
+                xref="x2",
+                yref="paper",
+                line={
+                    "color": ACCESSIBLE_CHART_PALETTE[6],
+                    "width": 1.5,
+                    "dash": "dot",
+                },
+            )
+            fig.add_annotation(
+                x=marker_date,
+                y=1.0,
+                xref="x2",
+                yref="paper",
+                text=marker_label,
+                showarrow=False,
+                yanchor="bottom",
+                xanchor="right" if idx == 0 else "left",
+                xshift=-4 if idx == 0 else 4,
+                yshift=2,
+                font={"size": 10, "color": ACCESSIBLE_CHART_PALETTE[6]},
+                bgcolor="rgba(255,255,255,0.9)",
+                borderpad=2,
+            )
+
+        fig.update_layout(
+            title={
+                "text": (
+                    "Pilot Timelines & U.S. Economic Context (2018\u20132027) "
+                    "— Click any pilot bar or marker for details"
+                ),
+                "font": {"size": 14, "color": "#2c3e50"},
+                "y": 0.99,
+            },
+            barmode="overlay",
+            autosize=True,
+            height=chart_height,
+            margin={"r": 20, "t": 72, "l": 20, "b": 68},
+            xaxis={
+                "type": "date",
+                "range": ["2018-01-01", "2027-12-31"],
+                "dtick": "M12",
+                "tickformat": "%Y",
+                "gridcolor": "#dee2e6",
+                "showticklabels": False,
+            },
+            xaxis2={
+                "type": "date",
+                "range": ["2018-01-01", "2027-12-31"],
+                "dtick": "M12",
+                "tickformat": "%Y",
+                "gridcolor": "#dee2e6",
+                "automargin": True,
+                "title": "Timeline Year",
+            },
+            yaxis={
+                "title": "Rate (%)",
+                "ticksuffix": "%",
+                "rangemode": "tozero",
+                "gridcolor": "#dee2e6",
+                "automargin": True,
+                "tickfont": {"size": 11},
+            },
+            yaxis2={
+                "categoryorder": "array",
+                "categoryarray": ordered_df["Jurisdiction"].tolist(),
+                "autorange": "reversed",
+                "automargin": True,
+                "tickfont": {"size": 11},
+            },
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            legend={
+                "orientation": "h",
+                "yanchor": "top",
+                "y": -0.05,
+                "xanchor": "center",
+                "x": 0.5,
+                "font": {"size": 11},
+            },
+        )
+        return fig
+
     fig.update_layout(
         title={
             "text": "Pilot Timelines (2018\u20132027) — Click any pilot bar or marker for details",
@@ -1969,7 +2744,11 @@ def build_pilot_timeline_figure(filtered_df: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def build_timeline_a11y_summary(filtered_df: pd.DataFrame):
+def build_timeline_a11y_summary(
+    filtered_df: pd.DataFrame,
+    show_economic_context: bool = False,
+    economic_context: dict | None = None,
+):
     """Build accessible summary text and companion table for the Pilot Timelines view."""
     count = len(filtered_df)
     if count == 0:
@@ -1977,9 +2756,34 @@ def build_timeline_a11y_summary(filtered_df: pd.DataFrame):
     else:
         counts = filtered_df["Timeline_Category"].value_counts().to_dict()
         breakdown = ", ".join(f"{cnt} {cat}" for cat, cnt in counts.items())
-        summary = render_summary_text(
-            f"Pilot timelines chart showing {count} guaranteed income programs across 2018\u20132027 ({breakdown})."
+        summary_text = (
+            f"Pilot timelines chart showing {count} guaranteed income programs "
+            f"across 2018\u20132027 ({breakdown})."
         )
+        if show_economic_context:
+            context_data = ECONOMIC_CONTEXT if economic_context is None else economic_context
+            econ_series = context_data.get("series", []) if isinstance(context_data, dict) else []
+            policy_markers = (
+                context_data.get("policy_markers", []) if isinstance(context_data, dict) else []
+            )
+            if econ_series:
+                peak_unemp = max(econ_series, key=lambda pt: pt["unemployment_rate"])
+                peak_cpi = max(econ_series, key=lambda pt: pt["cpi_yoy_inflation"])
+                marker_labels = ", ".join(m["label"] for m in policy_markers)
+                econ_clause = (
+                    " Economic context overlay enabled (BLS LNS14000000 & CUSR0000SA0, "
+                    f"2018\u20132026): U.S. unemployment peaked at "
+                    f"{peak_unemp['unemployment_rate']:.1f}% "
+                    f"({peak_unemp.get('quarter', peak_unemp['date'])}) and CPI-U YoY inflation "
+                    f"peaked at {peak_cpi['cpi_yoy_inflation']:.1f}% "
+                    f"({peak_cpi.get('quarter', peak_cpi['date'])})"
+                )
+                if marker_labels:
+                    econ_clause += f"; policy-era markers: {marker_labels}."
+                else:
+                    econ_clause += "."
+                summary_text += econ_clause
+        summary = render_summary_text(summary_text)
     table = render_accessible_table(
         filtered_df,
         caption="Pilot Timelines Data",
@@ -2419,6 +3223,8 @@ app.layout = dbc.Container(
                 "include_unspecified": True,
                 "cohort_range": DEFAULT_COHORT_RANGE,
                 "launch_year_range": DEFAULT_LAUNCH_YEAR_RANGE,
+                "evaluated_only": False,
+                "outcome_themes": [],
             },
         ),
         dcc.Store(id="pinned-pilots-store", data=[]),
@@ -2512,6 +3318,90 @@ app.layout = dbc.Container(
             id="main-content",
             tabIndex="-1",
             children=[
+                # PERSISTENT PINNED COMPARISON TRAY (SHARED ACROSS ALL TABS)
+                html.Div(
+                    id="comparison-tray-container",
+                    children=[
+                        dbc.Card(
+                            [
+                                dbc.CardBody(
+                                    [
+                                        html.Div(
+                                            [
+                                                html.Div(
+                                                    [
+                                                        decorative_icon(
+                                                            "bi bi-pin-angle-fill text-primary me-2"
+                                                        ),
+                                                        html.Span(
+                                                            "Compare Tray",
+                                                            className="fw-bold small text-dark me-2",
+                                                        ),
+                                                        dbc.Badge(
+                                                            "0 / 4",
+                                                            id="pinned-count-badge",
+                                                            color="secondary",
+                                                            className="me-2",
+                                                        ),
+                                                        html.Div(
+                                                            id="comparison-tray-chips",
+                                                            children=build_comparison_tray_chips(
+                                                                []
+                                                            ),
+                                                            className="d-inline-flex flex-wrap align-items-center",
+                                                        ),
+                                                    ],
+                                                    className="d-flex flex-wrap align-items-center gap-1",
+                                                ),
+                                                html.Div(
+                                                    [
+                                                        dbc.Button(
+                                                            [
+                                                                decorative_icon(
+                                                                    "bi bi-layout-split me-1"
+                                                                ),
+                                                                "Compare (0)",
+                                                            ],
+                                                            id="open-compare-modal-btn",
+                                                            color="primary",
+                                                            size="sm",
+                                                            disabled=True,
+                                                        ),
+                                                        dbc.Button(
+                                                            [
+                                                                decorative_icon(
+                                                                    "bi bi-file-earmark-text me-1"
+                                                                ),
+                                                                "Export Cited Brief (MD)",
+                                                            ],
+                                                            id="tray-export-brief-btn",
+                                                            color="outline-primary",
+                                                            size="sm",
+                                                            disabled=True,
+                                                        ),
+                                                        dbc.Button(
+                                                            "Clear",
+                                                            id="clear-pins-btn",
+                                                            color="outline-secondary",
+                                                            size="sm",
+                                                            disabled=True,
+                                                        ),
+                                                    ],
+                                                    className="d-flex flex-wrap align-items-center gap-2 flex-shrink-0",
+                                                ),
+                                            ],
+                                            className="d-flex flex-wrap justify-content-between align-items-center gap-2",
+                                        ),
+                                        html.Div(id="comparison-tray-feedback"),
+                                    ],
+                                    className="py-2 px-3",
+                                )
+                            ],
+                            id="comparison-tray-bar",
+                            className="shadow-sm border-0 rounded mt-3 mb-0",
+                        )
+                    ],
+                ),
                 # ---------------------------------------------------------
                 # TAB 1: GEOGRAPHIC & STRATEGIC MATRIX
                 # ---------------------------------------------------------
@@ -2592,6 +3482,10 @@ app.layout = dbc.Container(
                                                                     {
                                                                         "label": "Program Scale (Cohort Size Area)",
                                                                         "value": "Cohort_Size",
+                                                                    },
+                                                                    {
+                                                                        "label": "Program Effectiveness (Evaluation Score)",
+                                                                        "value": "Effectiveness_Score",
                                                                     },
                                                                 ],
                                                                 value=DEFAULT_METRIC,
@@ -2756,6 +3650,41 @@ app.layout = dbc.Container(
                                                                 ],
                                                                 className="mb-3",
                                                             ),
+                                                            html.Hr(className="my-2"),
+                                                            html.Div(
+                                                                [
+                                                                    html.Div(
+                                                                        "8. Evaluation & Outcomes:",
+                                                                        className="fw-bold mb-2 text-dark small",
+                                                                    ),
+                                                                    dbc.Checkbox(
+                                                                        id="evaluated-only-filter",
+                                                                        label="Evaluated pilots only",
+                                                                        value=False,
+                                                                        className="small text-dark mb-2",
+                                                                    ),
+                                                                    html.Label(
+                                                                        "Outcome Themes:",
+                                                                        id="outcome-themes-filter-label",
+                                                                        htmlFor="outcome-themes-filter",
+                                                                        className="fw-bold mb-1 text-dark small d-block",
+                                                                    ),
+                                                                    dcc.Dropdown(
+                                                                        id="outcome-themes-filter",
+                                                                        options=[
+                                                                            {
+                                                                                "label": t,
+                                                                                "value": t,
+                                                                            }
+                                                                            for t in OUTCOME_THEMES
+                                                                        ],
+                                                                        value=[],
+                                                                        placeholder="All outcome themes",
+                                                                        multi=True,
+                                                                        className="mb-3",
+                                                                    ),
+                                                                ],
+                                                            ),
                                                             dbc.Button(
                                                                 "Reset All Filters",
                                                                 id="reset-chart-btn",
@@ -2816,87 +3745,6 @@ app.layout = dbc.Container(
                                             ],
                                             className="d-flex align-items-center justify-content-between mt-4 mb-3",
                                         ),
-                                        # Compact Pinned Comparison Tray
-                                        dbc.Card(
-                                            [
-                                                dbc.CardBody(
-                                                    [
-                                                        html.Div(
-                                                            [
-                                                                html.Div(
-                                                                    [
-                                                                        decorative_icon(
-                                                                            "bi bi-pin-angle-fill text-primary me-2"
-                                                                        ),
-                                                                        html.Span(
-                                                                            "Compare Tray",
-                                                                            className="fw-bold small text-dark me-2",
-                                                                        ),
-                                                                        dbc.Badge(
-                                                                            "0 / 4",
-                                                                            id="pinned-count-badge",
-                                                                            color="secondary",
-                                                                            className="me-2",
-                                                                        ),
-                                                                        html.Div(
-                                                                            id="comparison-tray-chips",
-                                                                            children=build_comparison_tray_chips(
-                                                                                []
-                                                                            ),
-                                                                            className="d-inline-flex flex-wrap align-items-center",
-                                                                        ),
-                                                                    ],
-                                                                    className="d-flex flex-wrap align-items-center gap-1",
-                                                                ),
-                                                                html.Div(
-                                                                    [
-                                                                        dbc.Button(
-                                                                            [
-                                                                                decorative_icon(
-                                                                                    "bi bi-layout-split me-1"
-                                                                                ),
-                                                                                "Compare (0)",
-                                                                            ],
-                                                                            id="open-compare-modal-btn",
-                                                                            color="primary",
-                                                                            size="sm",
-                                                                            disabled=True,
-                                                                            className="me-2",
-                                                                        ),
-                                                                        dbc.Button(
-                                                                            [
-                                                                                decorative_icon(
-                                                                                    "bi bi-file-earmark-text me-1"
-                                                                                ),
-                                                                                "Export Cited Brief (MD)",
-                                                                            ],
-                                                                            id="tray-export-brief-btn",
-                                                                            color="outline-primary",
-                                                                            size="sm",
-                                                                            disabled=True,
-                                                                            className="me-2",
-                                                                        ),
-                                                                        dbc.Button(
-                                                                            "Clear",
-                                                                            id="clear-pins-btn",
-                                                                            color="outline-secondary",
-                                                                            size="sm",
-                                                                            disabled=True,
-                                                                        ),
-                                                                    ],
-                                                                    className="d-flex align-items-center flex-shrink-0",
-                                                                ),
-                                                            ],
-                                                            className="d-flex flex-wrap justify-content-between align-items-center gap-2",
-                                                        ),
-                                                        html.Div(id="comparison-tray-feedback"),
-                                                    ],
-                                                    className="py-2 px-3",
-                                                )
-                                            ],
-                                            id="comparison-tray-bar",
-                                            className="shadow-sm border-0 rounded mb-3",
-                                        ),
                                         # Primary Visualization Card (Geographic Map / Pilot Timelines)
                                         dbc.Card(
                                             [
@@ -2915,6 +3763,10 @@ app.layout = dbc.Container(
                                                                             "label": "Pilot Timelines",
                                                                             "value": "timeline",
                                                                         },
+                                                                        {
+                                                                            "label": "Outcomes Synthesis",
+                                                                            "value": "outcomes",
+                                                                        },
                                                                     ],
                                                                     value="map",
                                                                     className="btn-group",
@@ -2928,7 +3780,7 @@ app.layout = dbc.Container(
                                                                 },
                                                             ),
                                                             html.Span(
-                                                                "Click any pilot marker or timeline bar to inspect full provenance & evaluation details.",
+                                                                "Click any pilot marker, timeline bar, or outcome row to inspect full provenance & evaluation details.",
                                                                 className="small text-muted",
                                                             ),
                                                         ],
@@ -2965,6 +3817,27 @@ app.layout = dbc.Container(
                                                             id="timeline-view-container",
                                                             style={"display": "none"},
                                                             children=[
+                                                                html.Div(
+                                                                    [
+                                                                        dbc.Checklist(
+                                                                            id="timeline-economic-overlay-toggle",
+                                                                            options=[
+                                                                                {
+                                                                                    "label": "Show Economic Context Overlay (U.S. Unemployment & CPI-U Inflation)",
+                                                                                    "value": "show",
+                                                                                }
+                                                                            ],
+                                                                            value=[],
+                                                                            switch=True,
+                                                                            className="small fw-semibold text-dark mb-0",
+                                                                        ),
+                                                                        html.Span(
+                                                                            "BLS LNS14000000 & CUSR0000SA0 (2018\u20132026) with COVID-19 & ARPA milestones",
+                                                                            className="small text-muted",
+                                                                        ),
+                                                                    ],
+                                                                    className="d-flex flex-wrap justify-content-between align-items-center gap-2 px-2 py-2 mb-2 bg-light border rounded",
+                                                                ),
                                                                 accessible_graph_region(
                                                                     dcc.Loading(
                                                                         id="loading-pilot-timeline",
@@ -2980,7 +3853,70 @@ app.layout = dbc.Container(
                                                                     region_label="Pilot Timelines Chart",
                                                                     summary_id="timeline-summary",
                                                                     table_id="timeline-table",
-                                                                )
+                                                                ),
+                                                            ],
+                                                        ),
+                                                        html.Div(
+                                                            id="outcomes-view-container",
+                                                            style={"display": "none"},
+                                                            children=[
+                                                                html.Div(
+                                                                    id="outcomes-empty-state",
+                                                                    className="mb-2",
+                                                                ),
+                                                                html.Div(
+                                                                    id="outcomes-content-wrapper",
+                                                                    style={"display": "block"},
+                                                                    children=[
+                                                                        dbc.Row(
+                                                                            [
+                                                                                dbc.Col(
+                                                                                    accessible_graph_region(
+                                                                                        dcc.Loading(
+                                                                                            id="loading-outcomes-theme-chart",
+                                                                                            type="circle",
+                                                                                            color="#0f6b58",
+                                                                                            children=dcc.Graph(
+                                                                                                id="outcomes-theme-chart",
+                                                                                                style={
+                                                                                                    "minHeight": "340px",
+                                                                                                },
+                                                                                            ),
+                                                                                        ),
+                                                                                        region_label="Evaluated Pilot Outcome Themes Chart",
+                                                                                        summary_id="outcomes-theme-summary",
+                                                                                        table_id="outcomes-theme-table",
+                                                                                    ),
+                                                                                    lg=6,
+                                                                                    className="mb-3 mb-lg-0",
+                                                                                ),
+                                                                                dbc.Col(
+                                                                                    accessible_graph_region(
+                                                                                        dcc.Loading(
+                                                                                            id="loading-outcomes-score-chart",
+                                                                                            type="circle",
+                                                                                            color="#0f6b58",
+                                                                                            children=dcc.Graph(
+                                                                                                id="outcomes-score-chart",
+                                                                                                style={
+                                                                                                    "minHeight": "340px",
+                                                                                                },
+                                                                                            ),
+                                                                                        ),
+                                                                                        region_label="Evaluated Pilot Effectiveness Scores Chart",
+                                                                                        summary_id="outcomes-score-summary",
+                                                                                        table_id="outcomes-score-table",
+                                                                                    ),
+                                                                                    lg=6,
+                                                                                ),
+                                                                            ],
+                                                                            className="g-3",
+                                                                        ),
+                                                                        html.Div(
+                                                                            id="outcomes-synthesis-table-container",
+                                                                        ),
+                                                                    ],
+                                                                ),
                                                             ],
                                                         ),
                                                     ],
@@ -3496,6 +4432,16 @@ app.layout = dbc.Container(
                                         ),
                                         dbc.Button(
                                             [
+                                                decorative_icon("bi bi-layout-split me-1"),
+                                                "Compare (0)",
+                                            ],
+                                            id="offcanvas-compare-btn",
+                                            color="primary",
+                                            size="sm",
+                                            disabled=True,
+                                        ),
+                                        dbc.Button(
+                                            [
                                                 decorative_icon("bi bi-link-45deg me-1"),
                                                 "Copy Pilot Link",
                                             ],
@@ -3709,6 +4655,24 @@ def reset_range_filters(reset_clicks, tab2_reset_clicks=None, directory_reset_cl
 
 @app.callback(
     [
+        Output("evaluated-only-filter", "value"),
+        Output("outcome-themes-filter", "value"),
+    ],
+    [
+        Input("reset-chart-btn", "n_clicks"),
+        Input("tab2-reset-filters-btn", "n_clicks"),
+        Input("directory-reset-btn", "n_clicks"),
+    ],
+    prevent_initial_call=True,
+)
+def reset_eval_filters(reset_clicks, tab2_reset_clicks=None, directory_reset_clicks=None):
+    if not reset_clicks and not tab2_reset_clicks and not directory_reset_clicks:
+        return (dash.no_update,) * 2
+    return False, []
+
+
+@app.callback(
+    [
         Output("monthly-payment-range-label", "children"),
         Output("cohort-size-range-label", "children"),
         Output("launch-year-range-label", "children"),
@@ -3761,6 +4725,8 @@ def sync_funding_from_donut(donut_click, current_funding):
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
         Input("launch-year-filter", "value"),
+        Input("evaluated-only-filter", "value"),
+        Input("outcome-themes-filter", "value"),
     ],
 )
 def sync_shared_filter_state(
@@ -3772,6 +4738,8 @@ def sync_shared_filter_state(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     valid_donut = (
         donut_funding
@@ -3791,6 +4759,8 @@ def sync_shared_filter_state(
         "launch_year_range": normalize_numeric_range(
             launch_year_range, LAUNCH_YEAR_MIN, LAUNCH_YEAR_MAX
         ),
+        "evaluated_only": normalize_bool_flag(evaluated_only, default=False),
+        "outcome_themes": normalize_filter_values(selected_themes, ALLOWED_OUTCOME_THEMES),
     }
 
 
@@ -3811,6 +4781,8 @@ def sync_shared_filter_state(
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
         Input("launch-year-filter", "value"),
+        Input("evaluated-only-filter", "value"),
+        Input("outcome-themes-filter", "value"),
     ],
 )
 def update_kpi_and_badges_callback(
@@ -3822,6 +4794,8 @@ def update_kpi_and_badges_callback(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     filtered_df = filter_dataframe(
         selected_statuses,
@@ -3832,6 +4806,8 @@ def update_kpi_and_badges_callback(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     kpi_children = build_kpi_cards(filtered_df)
     badge_text, badge_color = build_active_filter_badge(
@@ -3844,6 +4820,8 @@ def update_kpi_and_badges_callback(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     tab2_summary, tab2_color = build_tab2_filter_summary(
         selected_statuses,
@@ -3855,6 +4833,8 @@ def update_kpi_and_badges_callback(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     return (
         kpi_children,
@@ -3876,6 +4856,8 @@ def render_vendor_chart(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     if active_tab != "tab-market":
         return dash.no_update, dash.no_update, dash.no_update
@@ -3892,6 +4874,8 @@ def render_vendor_chart(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     valid_df = filtered_df[
         filtered_df[layer].notna()
@@ -3961,6 +4945,8 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
     include_unspecified = state.get("include_unspecified", True)
     cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
     launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
+    evaluated_only = state.get("evaluated_only", False)
+    outcome_themes = state.get("outcome_themes", [])
 
     fig, status_msg, alert_msg = render_vendor_chart(
         active_tab,
@@ -3973,6 +4959,8 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=outcome_themes,
     )
     return fig, header, subtitle, status_msg, alert_msg
 
@@ -4001,6 +4989,8 @@ def _update_vendor_a11y_summary_callback(active_tab, partner_layer, filter_state
     include_unspecified = state.get("include_unspecified", True)
     cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
     launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
+    evaluated_only = state.get("evaluated_only", False)
+    outcome_themes = state.get("outcome_themes", [])
     filtered_df = filter_dataframe(
         statuses,
         demos,
@@ -4010,6 +5000,8 @@ def _update_vendor_a11y_summary_callback(active_tab, partner_layer, filter_state
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=outcome_themes,
     )
     return build_vendor_a11y_summary(filtered_df, layer)
 
@@ -4023,6 +5015,8 @@ def update_directory_table(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     filtered_df = filter_dataframe(
         selected_statuses,
@@ -4033,6 +5027,8 @@ def update_directory_table(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     return build_table_records(filtered_df), 0
 
@@ -4061,6 +5057,8 @@ def sync_directory_from_filter_store(filter_state, active_tab="tab-2"):
     include_unspecified = state.get("include_unspecified", True)
     cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
     launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
+    evaluated_only = state.get("evaluated_only", False)
+    outcome_themes = state.get("outcome_themes", [])
     records, page = update_directory_table(
         statuses,
         demos,
@@ -4070,6 +5068,8 @@ def sync_directory_from_filter_store(filter_state, active_tab="tab-2"):
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=outcome_themes,
     )
     badge_text, badge_color = build_active_filter_badge(
         statuses,
@@ -4081,6 +5081,8 @@ def sync_directory_from_filter_store(filter_state, active_tab="tab-2"):
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=outcome_themes,
     )
     return records, page, badge_text, badge_color
 
@@ -4089,6 +5091,40 @@ def _build_map_a11y_summary(filtered_df, selected_metric=DEFAULT_METRIC):
     """Build accessible text summary and companion table for the Tab 1 map chart."""
     metric = validate_metric(selected_metric)
     metric_label = METRIC_LEGEND_LABELS.get(metric, metric)
+    if metric == "Effectiveness_Score":
+        eval_df = _get_evaluated_subset(filtered_df)
+        eval_count = len(eval_df)
+        uneval_count = len(filtered_df) - eval_count
+        if eval_count == 0:
+            map_summary = html.P(
+                "Map showing 0 evaluated programs with published Effectiveness Scores. "
+                "Adjust filters or click 'Reset All Filters'."
+            )
+        elif uneval_count > 0:
+            map_summary = html.P(
+                f"Map showing {eval_count} evaluated guaranteed income programs colored by "
+                f"{metric_label} ({uneval_count} unevaluated programs excluded)."
+            )
+        else:
+            map_summary = html.P(
+                f"Map showing {eval_count} evaluated guaranteed income programs colored by {metric_label}."
+            )
+        map_table = render_accessible_table(
+            eval_df,
+            caption=f"Evaluated Guaranteed Income Programs by {metric_label}",
+            columns=[
+                ("Jurisdiction", "Jurisdiction"),
+                ("Status", "Status"),
+                ("Effectiveness_Score", metric_label),
+            ],
+            formatters={
+                "Effectiveness_Score": lambda v: _format_score(v) if pd.notna(v) else "N/A"
+            },
+            max_rows=max(eval_count, 50),
+            empty_message="No matching pilots have published evaluations.",
+        )
+        return map_summary, map_table
+
     count = len(filtered_df)
     table_max_rows = max(count, 50)
     map_summary = html.P(
@@ -4191,6 +5227,8 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
         Input("launch-year-filter", "value"),
+        Input("evaluated-only-filter", "value"),
+        Input("outcome-themes-filter", "value"),
     ],
 )
 def update_dashboard_a11y_summaries(
@@ -4204,6 +5242,8 @@ def update_dashboard_a11y_summaries(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
 ):
     if active_tab is not None and active_tab != "tab-1":
         return (
@@ -4224,6 +5264,8 @@ def update_dashboard_a11y_summaries(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     if _get_triggered_id() == "metric-toggle":
         map_summary, map_table = _build_map_a11y_summary(filtered_df, safe_metric)
@@ -4263,7 +5305,98 @@ def update_dashboard_a11y_summaries(
 def toggle_primary_view(selected_view):
     if selected_view == "timeline":
         return {"display": "none"}, {"display": "block"}
+    if selected_view == "outcomes":
+        return {"display": "none"}, {"display": "none"}
     return {"display": "block"}, {"display": "none"}
+
+
+@app.callback(
+    Output("outcomes-view-container", "style"),
+    [Input("primary-view-toggle", "value")],
+)
+def toggle_outcomes_view(selected_view):
+    if selected_view == "outcomes":
+        return {"display": "block"}
+    return {"display": "none"}
+
+
+@app.callback(
+    [
+        Output("outcomes-empty-state", "children"),
+        Output("outcomes-content-wrapper", "style"),
+        Output("outcomes-theme-chart", "figure"),
+        Output("outcomes-theme-summary", "children"),
+        Output("outcomes-theme-table", "children"),
+        Output("outcomes-score-chart", "figure"),
+        Output("outcomes-score-summary", "children"),
+        Output("outcomes-score-table", "children"),
+        Output("outcomes-synthesis-table-container", "children"),
+    ],
+    [
+        Input("status-filter", "value"),
+        Input("demo-filter", "value"),
+        Input("funding-filter", "value"),
+        Input("donut-funding-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
+        Input("evaluated-only-filter", "value"),
+        Input("outcome-themes-filter", "value"),
+    ],
+)
+def update_outcomes_synthesis_callback(
+    selected_statuses,
+    selected_demos,
+    selected_funding,
+    donut_funding=None,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
+):
+    filtered_df = filter_dataframe(
+        selected_statuses,
+        selected_demos,
+        selected_funding,
+        donut_funding,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
+    )
+    evaluated_df = _get_evaluated_subset(filtered_df)
+    theme_fig = build_outcomes_theme_figure(filtered_df)
+    theme_summary, theme_table = build_outcomes_theme_a11y_summary(filtered_df)
+    score_fig = build_outcomes_score_figure(filtered_df)
+    score_summary, score_table = build_outcomes_score_a11y_summary(filtered_df)
+    if evaluated_df.empty:
+        return (
+            build_outcomes_empty_state(),
+            {"display": "none"},
+            theme_fig,
+            theme_summary,
+            theme_table,
+            score_fig,
+            score_summary,
+            score_table,
+            html.Div(),
+        )
+    return (
+        None,
+        {"display": "block"},
+        theme_fig,
+        theme_summary,
+        theme_table,
+        score_fig,
+        score_summary,
+        score_table,
+        build_outcomes_synthesis_table(filtered_df),
+    )
 
 
 @app.callback(
@@ -4281,6 +5414,9 @@ def toggle_primary_view(selected_view):
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
         Input("launch-year-filter", "value"),
+        Input("evaluated-only-filter", "value"),
+        Input("outcome-themes-filter", "value"),
+        Input("timeline-economic-overlay-toggle", "value"),
     ],
 )
 def update_pilot_timeline_callback(
@@ -4292,6 +5428,9 @@ def update_pilot_timeline_callback(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
+    economic_overlay_value=None,
 ):
     filtered_df = filter_dataframe(
         selected_statuses,
@@ -4302,9 +5441,16 @@ def update_pilot_timeline_callback(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
-    fig_timeline = build_pilot_timeline_figure(filtered_df)
-    summary, table = build_timeline_a11y_summary(filtered_df)
+    show_economic_context = _is_economic_overlay_enabled(economic_overlay_value)
+    fig_timeline = build_pilot_timeline_figure(
+        filtered_df, show_economic_context=show_economic_context
+    )
+    summary, table = build_timeline_a11y_summary(
+        filtered_df, show_economic_context=show_economic_context
+    )
     return fig_timeline, summary, table
 
 
@@ -4330,10 +5476,32 @@ def _build_map_figure(filtered_df, selected_metric):
         "Opportunity_Score",
         "Need_Index",
         "Viability_Score",
+        "Effectiveness_Score",
     ]
     map_df = filtered_df.copy()
 
-    if selected_metric == "Cohort_Size":
+    if selected_metric == "Effectiveness_Score":
+        map_df = _get_evaluated_subset(filtered_df)
+        if map_df.empty:
+            return build_empty_figure(
+                "Geographic Program Distribution",
+                message=(
+                    "No matching pilots have published evaluation scores.<br>"
+                    "Adjust filters or click 'Reset All Filters'."
+                ),
+            )
+        size_col = "Effectiveness_Score"
+        color_col = "Effectiveness_Score"
+        color_scale = ACCESSIBLE_VIRIDIS_SCALE
+        max_map_size = 20
+        map_hovertemplate = (
+            "<b>%{hovertext}</b><br>"
+            "Status: %{customdata[0]}<br>"
+            f"{hover_metric_label}: " + "%{customdata[5]} / 100<br>"
+            "Cohort Size: %{customdata[1]:,}<br>"
+            "Opportunity Score: %{customdata[2]}<extra></extra>"
+        )
+    elif selected_metric == "Cohort_Size":
         map_df["Visual_Size"] = np.sqrt(map_df["Cohort_Size"].replace(0, 10)) + 4
         size_col = "Visual_Size"
         color_col = "Cohort_Size"
@@ -4528,6 +5696,18 @@ def _build_dashboard_live_messages(filtered_df, selected_metric):
             "No programs match the current filter selection. Strategic evaluation charts are empty.",
         )
     current_label = METRIC_LEGEND_LABELS[selected_metric]
+    if selected_metric == "Effectiveness_Score":
+        eval_count = len(_get_evaluated_subset(filtered_df))
+        if eval_count == 0:
+            return (
+                "",
+                "No matching pilots have published evaluation scores. Adjust filters or click 'Reset All Filters'.",
+            )
+        status_msg = (
+            f"Dashboard updated ({current_label}): showing {eval_count} evaluated programs "
+            f"on the map out of {len(filtered_df)} matching programs."
+        )
+        return status_msg, ""
     status_msg = (
         f"Dashboard updated ({current_label}): showing {len(filtered_df)} programs "
         f"across {filtered_df['Funding_Category'].nunique()} funding categories."
@@ -4555,6 +5735,8 @@ def _build_dashboard_live_messages(filtered_df, selected_metric):
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
         Input("launch-year-filter", "value"),
+        Input("evaluated-only-filter", "value"),
+        Input("outcome-themes-filter", "value"),
     ],
 )
 def _update_dashboards_callback(
@@ -4568,6 +5750,8 @@ def _update_dashboards_callback(
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
+    evaluated_only=False,
+    selected_themes=None,
     donut_funding=None,
 ):
     if isinstance(reset_clicks, (str, dict)):
@@ -4596,6 +5780,8 @@ def _update_dashboards_callback(
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
         launch_year_range=launch_year_range,
+        evaluated_only=evaluated_only,
+        selected_themes=selected_themes,
     )
     status_msg, alert_msg = _build_dashboard_live_messages(filtered_df, safe_metric)
     fig_map = _build_map_figure(filtered_df, safe_metric)
@@ -4844,6 +6030,66 @@ def sync_active_jurisdiction_from_timeline(timeline_click, active_jurisdiction=N
     return matching_rows.iloc[0]["Jurisdiction"]
 
 
+def _resolve_outcomes_jurisdiction(score_click=None, drawer_clicks=None) -> str | None:
+    trigger_id = _get_triggered_id()
+    if trigger_id == "outcomes-score-chart":
+        return extract_click_value(score_click, customdata_index=0) or extract_click_value(
+            score_click, field="y"
+        )
+    if isinstance(trigger_id, dict) and trigger_id.get("type") == "outcomes-open-drawer":
+        if not drawer_clicks or not any(c for c in drawer_clicks if isinstance(c, int) and c > 0):
+            return None
+        candidate = trigger_id.get("jurisdiction")
+        if isinstance(candidate, str) and candidate in ALLOWED_JURISDICTIONS:
+            return candidate
+    return None
+
+
+@app.callback(
+    [
+        Output("offcanvas-details", "is_open", allow_duplicate=True),
+        Output("offcanvas-content", "children", allow_duplicate=True),
+    ],
+    [
+        Input("outcomes-score-chart", "clickData"),
+        Input({"type": "outcomes-open-drawer", "jurisdiction": ALL}, "n_clicks"),
+    ],
+    [State("offcanvas-details", "is_open")],
+    prevent_initial_call=True,
+)
+def open_offcanvas_from_outcomes(score_click=None, drawer_clicks=None, is_open=False):
+    loc_name = _resolve_outcomes_jurisdiction(score_click, drawer_clicks)
+    if not loc_name:
+        return is_open, dash.no_update
+
+    matching_rows = df[df["Jurisdiction"] == loc_name]
+    if matching_rows.empty:
+        return is_open, dash.no_update
+
+    return True, build_offcanvas_content(matching_rows.iloc[0])
+
+
+@app.callback(
+    Output("active-jurisdiction-store", "data", allow_duplicate=True),
+    [
+        Input("outcomes-score-chart", "clickData"),
+        Input({"type": "outcomes-open-drawer", "jurisdiction": ALL}, "n_clicks"),
+    ],
+    [State("active-jurisdiction-store", "data")],
+    prevent_initial_call=True,
+)
+def sync_active_jurisdiction_from_outcomes(
+    score_click=None, drawer_clicks=None, active_jurisdiction=None
+):
+    loc_name = _resolve_outcomes_jurisdiction(score_click, drawer_clicks)
+    if not loc_name:
+        return active_jurisdiction
+    matching_rows = df[df["Jurisdiction"] == loc_name]
+    if matching_rows.empty:
+        return active_jurisdiction
+    return matching_rows.iloc[0]["Jurisdiction"]
+
+
 @app.callback(
     Output("active-jurisdiction-store", "data"),
     [
@@ -5027,6 +6273,8 @@ def manage_pinned_pilots(
         Output("open-compare-modal-btn", "disabled"),
         Output("clear-pins-btn", "disabled"),
         Output("comparison-modal-body", "children"),
+        Output("offcanvas-compare-btn", "children"),
+        Output("offcanvas-compare-btn", "disabled"),
     ],
     [
         Input("pinned-pilots-store", "data"),
@@ -5074,6 +6322,10 @@ def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message)
     )
 
     compare_btn_children = [decorative_icon("bi bi-layout-split me-1"), f"Compare ({count})"]
+    offcanvas_compare_btn_children = [
+        decorative_icon("bi bi-layout-split me-1"),
+        f"Compare ({count})",
+    ]
     compare_disabled = count < 2
     clear_disabled = count == 0
 
@@ -5091,6 +6343,8 @@ def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message)
         compare_disabled,
         clear_disabled,
         build_comparison_modal_body(pinned),
+        offcanvas_compare_btn_children,
+        compare_disabled,
     )
 
 
@@ -5100,11 +6354,23 @@ def sync_pinned_comparison_ui(pinned_pilots, active_jurisdiction, limit_message)
         Input("open-compare-modal-btn", "n_clicks"),
         Input("close-compare-modal-btn", "n_clicks"),
         Input("pinned-pilots-store", "data"),
+        Input("offcanvas-compare-btn", "n_clicks"),
     ],
     [State("comparison-modal", "is_open")],
     prevent_initial_call=True,
 )
-def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
+def toggle_comparison_modal(
+    open_clicks,
+    close_clicks,
+    pinned_pilots,
+    offcanvas_open_clicks=None,
+    is_open=None,
+):
+    if is_open is None and isinstance(offcanvas_open_clicks, bool):
+        is_open = offcanvas_open_clicks
+        offcanvas_open_clicks = None
+    is_open = bool(is_open)
+
     trigger_id = _get_triggered_id()
     if not trigger_id:
         return is_open
@@ -5112,11 +6378,27 @@ def toggle_comparison_modal(open_clicks, close_clicks, pinned_pilots, is_open):
     pinned = sanitize_pinned_pilots(pinned_pilots)
     if trigger_id == "open-compare-modal-btn" and open_clicks:
         return len(pinned) >= 2
+    if trigger_id == "offcanvas-compare-btn" and offcanvas_open_clicks:
+        return len(pinned) >= 2
     if trigger_id == "close-compare-modal-btn" and close_clicks:
         return False
     if trigger_id == "pinned-pilots-store" and len(pinned) < 2:
         return False
     return is_open
+
+
+@app.callback(
+    Output("offcanvas-details", "is_open", allow_duplicate=True),
+    [Input("offcanvas-compare-btn", "n_clicks")],
+    [State("pinned-pilots-store", "data")],
+    prevent_initial_call=True,
+)
+def close_offcanvas_on_compare(n_clicks, pinned_pilots):
+    if not n_clicks:
+        return dash.no_update
+    if len(sanitize_pinned_pilots(pinned_pilots)) >= 2:
+        return False
+    return dash.no_update
 
 
 @app.callback(
@@ -5142,6 +6424,8 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         Output("offcanvas-content", "children", allow_duplicate=True),
         Output("pinned-pilots-store", "data", allow_duplicate=True),
         Output("comparison-modal", "is_open", allow_duplicate=True),
+        Output("evaluated-only-filter", "value", allow_duplicate=True),
+        Output("outcome-themes-filter", "value", allow_duplicate=True),
         Output("monthly-payment-filter", "value", allow_duplicate=True),
         Output("include-unspecified-amounts", "value", allow_duplicate=True),
         Output("cohort-size-filter", "value", allow_duplicate=True),
@@ -5160,6 +6444,8 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         State("offcanvas-details", "is_open"),
         State("pinned-pilots-store", "data"),
         State("comparison-modal", "is_open"),
+        State("evaluated-only-filter", "value"),
+        State("outcome-themes-filter", "value"),
         State("monthly-payment-filter", "value"),
         State("include-unspecified-amounts", "value"),
         State("cohort-size-filter", "value"),
@@ -5180,6 +6466,8 @@ def hydrate_state_from_url(
     current_offcanvas_open=False,
     current_pinned=None,
     current_modal_open=False,
+    current_evaluated_only=False,
+    current_themes=None,
     current_payment_range=None,
     current_include_unspecified=True,
     current_cohort_range=None,
@@ -5209,6 +6497,11 @@ def hydrate_state_from_url(
         else None
     )
     cur_pinned = sanitize_pinned_pilots(current_pinned, max_pins=MAX_PINNED_PILOTS)
+    cur_evaluated = normalize_bool_flag(current_evaluated_only, default=False)
+    cur_themes = _order_by_reference(
+        normalize_filter_values(current_themes, ALLOWED_OUTCOME_THEMES),
+        list(OUTCOME_THEMES),
+    )
     cur_payment_range = normalize_numeric_range(
         current_payment_range,
         PAYMENT_RANGE_MIN,
@@ -5246,6 +6539,10 @@ def hydrate_state_from_url(
     next_statuses = parsed["statuses"] if parsed["statuses"] != cur_statuses else dash.no_update
     next_demos = parsed["demos"] if parsed["demos"] != cur_demos else dash.no_update
     next_funding = target_funding if target_funding != cur_funding else dash.no_update
+    next_evaluated = (
+        parsed["evaluated_only"] if parsed["evaluated_only"] != cur_evaluated else dash.no_update
+    )
+    next_themes = parsed["themes"] if parsed["themes"] != cur_themes else dash.no_update
 
     target_pilot = parsed["pilot"]
     if target_pilot:
@@ -5310,6 +6607,8 @@ def hydrate_state_from_url(
         next_offcanvas_content,
         next_pinned,
         next_modal_open,
+        next_evaluated,
+        next_themes,
         next_payment_range,
         next_include_unspecified,
         next_cohort_range,
@@ -5331,6 +6630,8 @@ def hydrate_state_from_url(
         Input("active-jurisdiction-store", "data"),
         Input("offcanvas-details", "is_open"),
         Input("pinned-pilots-store", "data"),
+        Input("evaluated-only-filter", "value"),
+        Input("outcome-themes-filter", "value"),
         Input("monthly-payment-filter", "value"),
         Input("include-unspecified-amounts", "value"),
         Input("cohort-size-filter", "value"),
@@ -5351,13 +6652,15 @@ def sync_state_to_url(
     active_jurisdiction,
     offcanvas_is_open,
     pinned_pilots,
+    evaluated_only=False,
+    selected_themes=None,
     payment_range=None,
     include_unspecified=True,
     cohort_range=None,
     launch_year_range=None,
     primary_view=DEFAULT_PRIMARY_VIEW,
     partner_layer=DEFAULT_PARTNER_LAYER,
-    current_search=None,
+    current_search="",
 ):
     """Serialize non-default dashboard state to ``url.search`` without callback loops."""
     next_search = serialize_url_state(
@@ -5369,6 +6672,8 @@ def sync_state_to_url(
         donut=donut_funding,
         pilot=active_jurisdiction if offcanvas_is_open else None,
         compare=pinned_pilots,
+        evaluated_only=evaluated_only,
+        themes=selected_themes,
         payment_range=payment_range,
         include_unspecified=include_unspecified,
         cohort_range=cohort_range,
@@ -5500,6 +6805,8 @@ def download_full_directory_csv(n_clicks, filter_state):
         include_unspecified=state.get("include_unspecified", True),
         cohort_range=state.get("cohort_range", DEFAULT_COHORT_RANGE),
         launch_year_range=state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE),
+        evaluated_only=state.get("evaluated_only", False),
+        selected_themes=state.get("outcome_themes", []),
     )
     csv_text = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS)
     return dcc.send_string(csv_text, "gbi_full_cited_directory_27cols.csv")

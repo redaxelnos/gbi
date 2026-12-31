@@ -1,0 +1,73 @@
+{
+  "metadata": {
+    "source": "U.S. Bureau of Labor Statistics (BLS)",
+    "frequency": "quarterly",
+    "coverage": "2018 Q1 - 2026 Q4",
+    "units": "percent",
+    "unemployment_series_id": "LNS14000000",
+    "unemployment_label": "U.S. Unemployment Rate (Seasonally Adjusted)",
+    "unemployment_source_url": "https://data.bls.gov/timeseries/LNS14000000",
+    "cpi_series_id": "CUSR0000SA0",
+    "cpi_label": "U.S. CPI-U Inflation (Year-over-Year %)",
+    "cpi_source_url": "https://data.bls.gov/timeseries/CUSR0000SA0",
+    "notes": "Quarterly averages of monthly seasonally adjusted U.S. unemployment rate (LNS14000000) and 12-month percent change in CPI-U All Items (CUSR0000SA0) packaged for offline rendering."
+  },
+  "series": [
+    {"quarter": "2018 Q1", "date": "2018-02-15", "unemployment_rate": 4.0, "cpi_yoy_inflation": 2.2},
+    {"quarter": "2018 Q2", "date": "2018-05-15", "unemployment_rate": 3.9, "cpi_yoy_inflation": 2.7},
+    {"quarter": "2018 Q3", "date": "2018-08-15", "unemployment_rate": 3.8, "cpi_yoy_inflation": 2.6},
+    {"quarter": "2018 Q4", "date": "2018-11-15", "unemployment_rate": 3.8, "cpi_yoy_inflation": 2.2},
+    {"quarter": "2019 Q1", "date": "2019-02-15", "unemployment_rate": 3.9, "cpi_yoy_inflation": 1.6},
+    {"quarter": "2019 Q2", "date": "2019-05-15", "unemployment_rate": 3.7, "cpi_yoy_inflation": 1.8},
+    {"quarter": "2019 Q3", "date": "2019-08-15", "unemployment_rate": 3.6, "cpi_yoy_inflation": 1.8},
+    {"quarter": "2019 Q4", "date": "2019-11-15", "unemployment_rate": 3.6, "cpi_yoy_inflation": 2.0},
+    {"quarter": "2020 Q1", "date": "2020-02-15", "unemployment_rate": 3.8, "cpi_yoy_inflation": 2.1},
+    {"quarter": "2020 Q2", "date": "2020-05-15", "unemployment_rate": 13.0, "cpi_yoy_inflation": 0.4},
+    {"quarter": "2020 Q3", "date": "2020-08-15", "unemployment_rate": 8.8, "cpi_yoy_inflation": 1.2},
+    {"quarter": "2020 Q4", "date": "2020-11-15", "unemployment_rate": 6.7, "cpi_yoy_inflation": 1.2},
+    {"quarter": "2021 Q1", "date": "2021-02-15", "unemployment_rate": 6.2, "cpi_yoy_inflation": 1.9},
+    {"quarter": "2021 Q2", "date": "2021-05-15", "unemployment_rate": 5.9, "cpi_yoy_inflation": 4.8},
+    {"quarter": "2021 Q3", "date": "2021-08-15", "unemployment_rate": 5.1, "cpi_yoy_inflation": 5.3},
+    {"quarter": "2021 Q4", "date": "2021-11-15", "unemployment_rate": 4.2, "cpi_yoy_inflation": 6.7},
+    {"quarter": "2022 Q1", "date": "2022-02-15", "unemployment_rate": 3.8, "cpi_yoy_inflation": 8.0},
+    {"quarter": "2022 Q2", "date": "2022-05-15", "unemployment_rate": 3.6, "cpi_yoy_inflation": 8.6},
+    {"quarter": "2022 Q3", "date": "2022-08-15", "unemployment_rate": 3.5, "cpi_yoy_inflation": 8.3},
+    {"quarter": "2022 Q4", "date": "2022-11-15", "unemployment_rate": 3.6, "cpi_yoy_inflation": 7.1},
+    {"quarter": "2023 Q1", "date": "2023-02-15", "unemployment_rate": 3.5, "cpi_yoy_inflation": 5.8},
+    {"quarter": "2023 Q2", "date": "2023-05-15", "unemployment_rate": 3.6, "cpi_yoy_inflation": 4.0},
+    {"quarter": "2023 Q3", "date": "2023-08-15", "unemployment_rate": 3.7, "cpi_yoy_inflation": 3.5},
+    {"quarter": "2023 Q4", "date": "2023-11-15", "unemployment_rate": 3.7, "cpi_yoy_inflation": 3.2},
+    {"quarter": "2024 Q1", "date": "2024-02-15", "unemployment_rate": 3.8, "cpi_yoy_inflation": 3.2},
+    {"quarter": "2024 Q2", "date": "2024-05-15", "unemployment_rate": 4.0, "cpi_yoy_inflation": 3.2},
+    {"quarter": "2024 Q3", "date": "2024-08-15", "unemployment_rate": 4.2, "cpi_yoy_inflation": 2.6},
+    {"quarter": "2024 Q4", "date": "2024-11-15", "unemployment_rate": 4.1, "cpi_yoy_inflation": 2.7},
+    {"quarter": "2025 Q1", "date": "2025-02-15", "unemployment_rate": 4.1, "cpi_yoy_inflation": 2.8},
+    {"quarter": "2025 Q2", "date": "2025-05-15", "unemployment_rate": 4.2, "cpi_yoy_inflation": 2.5},
+    {"quarter": "2025 Q3", "date": "2025-08-15", "unemployment_rate": 4.3, "cpi_yoy_inflation": 2.7},
+    {"quarter": "2025 Q4", "date": "2025-11-15", "unemployment_rate": 4.2, "cpi_yoy_inflation": 2.6},
+    {"quarter": "2026 Q1", "date": "2026-02-15", "unemployment_rate": 4.2, "cpi_yoy_inflation": 2.5},
+    {"quarter": "2026 Q2", "date": "2026-05-15", "unemployment_rate": 4.1, "cpi_yoy_inflation": 2.4},
+    {"quarter": "2026 Q3", "date": "2026-08-15", "unemployment_rate": 4.1, "cpi_yoy_inflation": 2.4},
+    {"quarter": "2026 Q4", "date": "2026-11-15", "unemployment_rate": 4.0, "cpi_yoy_inflation": 2.3}
+  ],
+  "policy_markers": [
+    {
+      "date": "2020-03-15",
+      "label": "COVID-19 Pandemic Onset",
+      "short_label": "COVID-19 Onset (Mar 2020)",
+      "description": "U.S. national emergency declaration and pandemic labor market shock."
+    },
+    {
+      "date": "2021-03-11",
+      "label": "ARPA Enacted",
+      "short_label": "ARPA Enacted (Mar 2021)",
+      "description": "American Rescue Plan Act enacted, providing State and Local Fiscal Recovery Funds."
+    },
+    {
+      "date": "2024-12-31",
+      "label": "ARPA Obligation Deadline",
+      "short_label": "ARPA Deadline (Dec 2024)",
+      "description": "Federal deadline for state and local governments to obligate ARPA SLFRF funds."
+    }
+  ]
+}

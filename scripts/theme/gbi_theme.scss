@@ -103,3 +103,43 @@ $input-focus-border-color: $primary;
   outline-offset: 2px;
   box-shadow: none;
 }
+
+// High-contrast #ffffff focus outlines and checked borders on #2c3e50 dark surfaces
+// (WCAG 2.2 SC 2.4.7 / SC 1.4.11, Techniques G195 and C45; 10.98:1 against #2c3e50).
+.bg-dark,
+.bg-primary,
+.text-bg-dark,
+.text-bg-primary {
+  .btn:focus-visible,
+  .btn-check:focus-visible + .btn,
+  .btn-check + .btn:focus-visible,
+  .form-control:focus-visible,
+  .form-select:focus-visible,
+  .form-check-input:focus-visible,
+  .nav-link:focus-visible,
+  .accordion-button:focus-visible,
+  .btn-close:focus-visible {
+    outline-color: #ffffff;
+  }
+
+  .form-check-input:checked,
+  .form-check-input:focus {
+    border-color: #ffffff;
+  }
+}
+
+// Use a native white SVG icon instead of filter: invert(1) so #ffffff focus outlines
+// on .btn-close-white are not inverted to #000000 (1.91:1 on #2c3e50).
+.btn-close-white {
+  --bs-btn-close-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23fff'%3e%3cpath d='M.293.293a1 1 0 0 1 1.414 0L8 6.586 14.293.293a1 1 0 1 1 1.414 1.414L9.414 8l6.293 6.293a1 1 0 0 1-1.414 1.414L8 9.414l-6.293 6.293a1 1 0 0 1-1.414-1.414L6.586 8 .293 1.707a1 1 0 0 1 0-1.414'/%3e%3c/svg%3e");
+  --bs-btn-close-filter: none;
+}
+
+// Ensure comparison chip remove buttons meet WCAG 2.2 SC 2.5.8 (24x24px minimum target, Technique C42).
+.gbi-chip-close {
+  box-sizing: border-box;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  background-size: 0.65rem auto;
+}

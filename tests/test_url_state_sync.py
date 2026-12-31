@@ -113,6 +113,8 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         statuses=status_subset,
         demos=demo_subset,
         funding=funding_subset,
+        evaluated_only=True,
+        themes=["Housing Stability", "Food Security"],
         donut=donut_slice,
         pilot=pilot_open,
         compare=compare_pair,
@@ -130,7 +132,7 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         key = pair.split("=", 1)[0]
         if key not in keys_in_order:
             keys_in_order.append(key)
-    assert len(gbi_app.URL_PARAM_ORDER) == 14
+    assert len(gbi_app.URL_PARAM_ORDER) == 16
     assert keys_in_order == list(gbi_app.URL_PARAM_ORDER)
 
     parsed = gbi_app.parse_url_state(query)
@@ -140,6 +142,8 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         "statuses": status_subset,
         "demos": demo_subset,
         "funding": funding_subset,
+        "evaluated_only": True,
+        "themes": ["Housing Stability", "Food Security"],
         "donut": donut_slice,
         "pilot": pilot_open,
         "compare": compare_pair,
@@ -215,6 +219,11 @@ def test_parse_and_serialize_clamps_ranges_and_normalizes_boolean_flag():
         == ""
     )
 
+    # Outcomes Synthesis primary view round-trips cleanly
+    outcomes_query = gbi_app.serialize_url_state(primary_view="outcomes")
+    assert outcomes_query == "?view=outcomes"
+    assert gbi_app.parse_url_state(outcomes_query)["primary_view"] == "outcomes"
+
 
 def test_parse_url_state_status_all_invalid_falls_back_to_default_while_empty_is_preserved():
     parsed_invalid = gbi_app.parse_url_state("?status=BOGUS_STATUS")
@@ -276,6 +285,8 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
         next_offcanvas_content,
         next_pinned,
         next_modal_open,
+        next_evaluated,
+        next_themes,
         next_payment_range,
         next_include_unspecified,
         next_cohort_range,
@@ -294,6 +305,8 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
     assert next_offcanvas_content is not dash.no_update
     assert next_pinned == pilots[:2]
     assert next_modal_open is True
+    assert next_evaluated is dash.no_update
+    assert next_themes is dash.no_update
     assert next_payment_range == [450, 850]
     assert next_include_unspecified is False
     assert next_cohort_range == [200, 3000]
@@ -431,12 +444,14 @@ def test_hydrate_and_sync_prevent_callback_loops_and_support_back_navigation():
     assert back_to_default[6] is False
     assert back_to_default[8] == []
     assert back_to_default[9] is False
-    assert back_to_default[10] == list(gbi_app.DEFAULT_PAYMENT_RANGE)
-    assert back_to_default[11] is True
-    assert back_to_default[12] == list(gbi_app.DEFAULT_COHORT_RANGE)
-    assert back_to_default[13] == list(gbi_app.DEFAULT_LAUNCH_YEAR_RANGE)
-    assert back_to_default[14] == gbi_app.DEFAULT_PRIMARY_VIEW
-    assert back_to_default[15] == gbi_app.DEFAULT_PARTNER_LAYER
+    assert back_to_default[10] is dash.no_update
+    assert back_to_default[11] is dash.no_update
+    assert back_to_default[12] == list(gbi_app.DEFAULT_PAYMENT_RANGE)
+    assert back_to_default[13] is True
+    assert back_to_default[14] == list(gbi_app.DEFAULT_COHORT_RANGE)
+    assert back_to_default[15] == list(gbi_app.DEFAULT_LAUNCH_YEAR_RANGE)
+    assert back_to_default[16] == gbi_app.DEFAULT_PRIMARY_VIEW
+    assert back_to_default[17] == gbi_app.DEFAULT_PARTNER_LAYER
 
 
 @pytest.mark.parametrize(

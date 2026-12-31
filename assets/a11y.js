@@ -8,6 +8,24 @@
     { containerId: "funding-filter", labelId: "funding-filter-label" },
   ];
 
+  const RANGE_SLIDER_LABEL_MAP = [
+    {
+      containerId: "monthly-payment-filter",
+      labelId: "monthly-payment-filter-label",
+      name: "Monthly Payment",
+    },
+    {
+      containerId: "cohort-size-filter",
+      labelId: "cohort-size-filter-label",
+      name: "Cohort Size",
+    },
+    {
+      containerId: "launch-year-filter",
+      labelId: "launch-year-filter-label",
+      name: "Launch Year",
+    },
+  ];
+
   const TAB_IDS = ["tab-1-tab", "tab-market-tab", "tab-2-tab"];
   const TAB_PANEL_IDS = ["tab-1-panel", "tab-market-panel", "tab-2-panel"];
 
@@ -49,6 +67,49 @@
     if (statusFilter && statusLegend) {
       setAttrIfChanged(statusFilter, "aria-labelledby", "status-filter-legend");
     }
+  }
+
+  function applyRangeSliderLabels() {
+    RANGE_SLIDER_LABEL_MAP.forEach(({ containerId, labelId, name }) => {
+      const labelEl = document.getElementById(labelId);
+      const container = document.getElementById(containerId);
+      if (!labelEl || !container) {
+        return;
+      }
+
+      setAttrIfChanged(container, "role", "group");
+      setAttrIfChanged(container, "aria-labelledby", labelId);
+
+      const handles = container.querySelectorAll('.rc-slider-handle, [role="slider"]');
+      handles.forEach((handle, idx) => {
+        let handleLabel;
+        if (
+          handle.classList.contains("rc-slider-handle-1") ||
+          handle.classList.contains("dash-slider-thumb-1") ||
+          idx === 0
+        ) {
+          handleLabel = `Minimum ${name}`;
+        } else if (
+          handle.classList.contains("rc-slider-handle-2") ||
+          handle.classList.contains("dash-slider-thumb-2") ||
+          idx === 1
+        ) {
+          handleLabel = `Maximum ${name}`;
+        } else {
+          handleLabel = `${name} handle ${idx + 1}`;
+        }
+        setAttrIfChanged(handle, "aria-label", handleLabel);
+      });
+
+      const minInput = container.querySelector(".dash-range-slider-min-input");
+      if (minInput) {
+        setAttrIfChanged(minInput, "aria-label", `Minimum ${name} value`);
+      }
+      const maxInput = container.querySelector(".dash-range-slider-max-input");
+      if (maxInput) {
+        setAttrIfChanged(maxInput, "aria-label", `Maximum ${name} value`);
+      }
+    });
   }
 
   function applyTabPanelControls() {
@@ -129,6 +190,28 @@
       });
     });
 
+    const selectRadios = tableContainer.querySelectorAll(
+      '.dash-select-cell input[type="radio"]'
+    );
+    selectRadios.forEach((radio, idx) => {
+      const row = radio.closest("tr");
+      const jurisdictionCell = row
+        ? row.querySelector('td[data-dash-column="Jurisdiction"]')
+        : null;
+      const jurisdictionText = jurisdictionCell
+        ? (jurisdictionCell.textContent || "").replace(/\s+/g, " ").trim()
+        : "";
+      const radioLabel = jurisdictionText
+        ? `Select ${jurisdictionText}`
+        : `Select row ${idx + 1}`;
+      setAttrIfChanged(radio, "aria-label", radioLabel);
+    });
+
+    const currentPageInputs = tableContainer.querySelectorAll(".current-page");
+    currentPageInputs.forEach((input) => {
+      setAttrIfChanged(input, "aria-label", "Current page number");
+    });
+
     PAGINATION_LABELS.forEach(([selector, label]) => {
       const btn = tableContainer.querySelector(selector);
       if (btn) {
@@ -184,6 +267,7 @@
 
   function applyA11yAttributes() {
     applyDropdownLabels();
+    applyRangeSliderLabels();
     applyTabPanelControls();
     applyDataTableLabels();
     applyOffcanvasLabel();
@@ -201,6 +285,7 @@
       observer.observe(document.body, {
         childList: true,
         subtree: true,
+        characterData: true,
       });
     }
   }
