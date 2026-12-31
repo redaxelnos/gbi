@@ -899,13 +899,11 @@ def build_comparison_tray_chips(pinned_pilots: list[str] | None):
             [
                 html.Span(name, className="me-2"),
                 html.Button(
-                    "\u00d7",
                     id={"type": "unpin-chip-btn", "index": name},
                     n_clicks=0,
                     title=f"Remove {name}",
                     **{"aria-label": f"Remove {name} from comparison"},
-                    className="btn-close btn-close-white",
-                    style={"fontSize": "0.55rem", "verticalAlign": "middle"},
+                    className="btn-close btn-close-white gbi-chip-close",
                 ),
             ],
             color="primary",
