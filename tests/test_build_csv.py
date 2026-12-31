@@ -173,3 +173,51 @@ def test_app_reads_csv_read_only_without_startup_writes(tmp_path):
         assert csv_path.stat().st_mtime_ns == orig_mtime_ns
     finally:
         os.chmod(csv_path, orig_mode)
+
+
+def test_reexports_shared_validation_constants_and_helpers():
+    validation_common = importlib.import_module("scripts.validation_common")
+    assert build_csv_mod.ALLOWED_STATUSES is validation_common.ALLOWED_STATUSES
+    assert build_csv_mod.ALLOWED_FUNDING_CATEGORIES is validation_common.ALLOWED_FUNDING_CATEGORIES
+    assert build_csv_mod.REQUIRED_FIELDS is validation_common.REQUIRED_FIELDS
+    assert build_csv_mod.CSV_COLUMNS is validation_common.CSV_COLUMNS
+    assert build_csv_mod.DATE_RE is validation_common.ISO_DATE_RE
+    assert build_csv_mod.compute_opportunity_score is validation_common.compute_opportunity_score
+
+
+def test_rejects_invalid_enums_single_label_urls_float_scores_and_bad_math():
+    payload = _load_valid_payload()
+    rec = payload["programs"][0]
+    rec["Status"] = "Unknown Status"
+    rec["Funding_Category"] = "Unknown Funding"
+    rec["Source_URL"] = "https://localhost/program"
+    rec["Eval_Link"] = "https://intranet/report"
+    rec["Need_Index"] = 92.5
+    rec["Viability_Score"] = 88.5
+
+    with pytest.raises(build_csv_mod.ValidationError) as exc_info:
+        build_csv_mod.validate_dataset(payload)
+    errs = exc_info.value.errors
+    assert any("Status" in e for e in errs)
+    assert any("Funding_Category" in e for e in errs)
+    assert any("Source_URL" in e for e in errs)
+    assert any("Eval_Link" in e for e in errs)
+    assert any("Need_Index" in e for e in errs)
+    assert any("Viability_Score" in e for e in errs)
+
+
+@pytest.mark.parametrize(
+    "bad_viability_math",
+    [
+        "Base (100) + Penalty (-8) = 92",
+        "Start (90) + Bonus (+2) = 92",
+    ],
+)
+def test_rejects_malformed_operator_and_missing_base_100(bad_viability_math):
+    payload = _load_valid_payload()
+    cook = next(p for p in payload["programs"] if p["Jurisdiction"] == "Cook County, IL (Promise)")
+    cook["Viability_Math"] = bad_viability_math
+
+    with pytest.raises(build_csv_mod.ValidationError) as exc_info:
+        build_csv_mod.validate_dataset(payload)
+    assert any("Viability_Math" in e for e in exc_info.value.errors)
