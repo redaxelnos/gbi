@@ -334,3 +334,151 @@ def test_tab3_full_cited_csv_exports_27_columns_for_filtered_rows():
     assert len(parsed_rows[0].keys()) == 27
     for citation_col in ("Eval_Summary", "Eval_Link", "Source_URL", "Last_Verified_Date"):
         assert citation_col in parsed_rows[0]
+
+
+def test_load_economic_context_valid_missing_and_malformed(tmp_path):
+    loaded = gbi_app.load_economic_context()
+    assert loaded["metadata"]["unemployment_series_id"] == "LNS14000000"
+    assert loaded["metadata"]["cpi_series_id"] == "CUSR0000SA0"
+    assert len(loaded["series"]) >= 32
+    dates = [pt["date"] for pt in loaded["series"]]
+    assert dates[0].startswith("2018-")
+    assert dates[-1].startswith("2026-")
+
+    marker_labels = {m["label"] for m in loaded["policy_markers"]}
+    assert {
+        "COVID-19 Pandemic Onset",
+        "ARPA Enacted",
+        "ARPA Obligation Deadline",
+    }.issubset(marker_labels)
+
+    # Missing file falls back safely
+    missing = gbi_app.load_economic_context(str(tmp_path / "does_not_exist.json"))
+    assert missing == {"metadata": {}, "series": [], "policy_markers": []}
+
+    # Malformed JSON falls back safely
+    bad_file = tmp_path / "malformed.json"
+    bad_file.write_text("{not valid json", encoding="utf-8")
+    malformed = gbi_app.load_economic_context(str(bad_file))
+    assert malformed == {"metadata": {}, "series": [], "policy_markers": []}
+
+
+def test_timeline_economic_overlay_subplot_markers_summary_and_edge_cases():
+    # Unique ID check and placement inside timeline-view-container
+    all_ids = _collect_all_ids(gbi_app.app.layout)
+    assert Counter(all_ids)["timeline-economic-overlay-toggle"] == 1
+
+    serialized = _serialize_component(gbi_app.app.layout)
+
+    def _find_by_id(node, target_id):
+        if isinstance(node, dict):
+            if node.get("props", {}).get("id") == target_id:
+                return node
+            for val in node.values():
+                found = _find_by_id(val, target_id)
+                if found is not None:
+                    return found
+        elif isinstance(node, list):
+            for item in node:
+                found = _find_by_id(item, target_id)
+                if found is not None:
+                    return found
+        return None
+
+    timeline_container = _find_by_id(serialized, "timeline-view-container")
+    map_container = _find_by_id(serialized, "map-view-container")
+    assert timeline_container is not None
+    assert map_container is not None
+    toggle_node = _find_by_id(timeline_container, "timeline-economic-overlay-toggle")
+    assert toggle_node is not None
+    assert _find_by_id(map_container, "timeline-economic-overlay-toggle") is None
+    assert toggle_node["props"]["value"] == []
+    assert toggle_node["props"]["switch"] is True
+
+    # Overlay enabled via callback renders stacked 2-row subplot + economic summary
+    fig_on, summary_on, table_on = gbi_app.update_pilot_timeline_callback(
+        gbi_app.ALL_STATUSES, [], [], None, economic_overlay_value=["show"]
+    )
+    econ_traces = [
+        t
+        for t in fig_on.data
+        if t.name in {"U.S. Unemployment Rate (%)", "CPI-U Inflation YoY (%)"}
+    ]
+    assert len(econ_traces) == 2
+    unemp_trace = next(t for t in econ_traces if t.name == "U.S. Unemployment Rate (%)")
+    cpi_trace = next(t for t in econ_traces if t.name == "CPI-U Inflation YoY (%)")
+
+    assert unemp_trace.line.color in gbi_app.ACCESSIBLE_CHART_PALETTE
+    assert cpi_trace.line.color in gbi_app.ACCESSIBLE_CHART_PALETTE
+    assert unemp_trace.line.color != cpi_trace.line.color
+    assert unemp_trace.line.dash != cpi_trace.line.dash
+    assert unemp_trace.marker.symbol != cpi_trace.marker.symbol
+    assert unemp_trace.yaxis in (None, "y")
+    assert cpi_trace.yaxis in (None, "y")
+
+    pilot_traces = [t for t in fig_on.data if t not in econ_traces]
+    plotted_jurisdictions = set()
+    for trace in pilot_traces:
+        assert trace.yaxis == "y2"
+        plotted_jurisdictions.update(trace.y)
+    assert len(plotted_jurisdictions) == 40
+
+    # Synchronized date axes and policy-era vertical reference lines + annotations
+    assert list(fig_on.layout.xaxis.range) == ["2018-01-01", "2027-12-31"]
+    assert list(fig_on.layout.xaxis2.range) == ["2018-01-01", "2027-12-31"]
+    assert len(fig_on.layout.shapes) == 3
+    shape_dates = {s.x0 for s in fig_on.layout.shapes}
+    assert shape_dates == {"2020-03-15", "2021-03-11", "2024-12-31"}
+    annotation_texts = " ".join(a.text for a in fig_on.layout.annotations)
+    assert "COVID-19" in annotation_texts
+    assert "ARPA Enacted" in annotation_texts
+    assert "ARPA Deadline" in annotation_texts
+
+    summary_text = _extract_text(summary_on)
+    assert "LNS14000000" in summary_text
+    assert "CUSR0000SA0" in summary_text
+    assert "13.0%" in summary_text
+    assert "8.6%" in summary_text
+    assert "COVID-19 Pandemic Onset" in summary_text
+    assert "ARPA Enacted" in summary_text
+    assert "ARPA Obligation Deadline" in summary_text
+    assert "Durham, NC" in _extract_text(table_on)
+
+    # Empty filtered_df returns empty figure with no orphan economic traces
+    empty_fig = gbi_app.build_pilot_timeline_figure(
+        gbi_app.df.iloc[0:0], show_economic_context=True
+    )
+    assert len(empty_fig.data) == 0
+    assert len(empty_fig.layout.shapes) == 0
+
+    # Missing/empty economic context gracefully falls back to standard single-panel timeline
+    fallback_fig = gbi_app.build_pilot_timeline_figure(
+        gbi_app.df,
+        show_economic_context=True,
+        economic_context={"metadata": {}, "series": [], "policy_markers": []},
+    )
+    assert all(
+        t.name not in {"U.S. Unemployment Rate (%)", "CPI-U Inflation YoY (%)"}
+        for t in fallback_fig.data
+    )
+    assert len(fallback_fig.layout.shapes) == 0
+
+
+def test_economic_trace_clicks_are_safe_noops_in_timeline_handlers():
+    # Numeric y value from unemployment/CPI line point
+    econ_click_numeric = {"points": [{"x": "2020-05-15", "y": 13.0, "text": "2020 Q2"}]}
+    is_open, content = gbi_app.open_offcanvas_from_timeline(econ_click_numeric, False)
+    assert is_open is False
+    assert content is dash.no_update
+
+    active = gbi_app.sync_active_jurisdiction_from_timeline(econ_click_numeric, "Durham, NC")
+    assert active == "Durham, NC"
+
+    # Non-jurisdiction string y value
+    econ_click_str = {"points": [{"x": "2022-05-15", "y": "CPI-U Inflation YoY (%)"}]}
+    is_open_str, content_str = gbi_app.open_offcanvas_from_timeline(econ_click_str, False)
+    assert is_open_str is False
+    assert content_str is dash.no_update
+
+    active_str = gbi_app.sync_active_jurisdiction_from_timeline(econ_click_str, None)
+    assert active_str is None
