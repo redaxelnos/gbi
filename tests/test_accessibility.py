@@ -386,7 +386,9 @@ def test_dark_surface_focus_and_checked_contrast_and_btn_close_white():
     ]
     assert dark_outline_rules, "Missing dark-surface :focus-visible outline-color rule"
     sel_group, body = dark_outline_rules[-1]
-    assert "!important" not in body.lower(), "Dark-surface :focus-visible rule must not use !important"
+    assert "!important" not in body.lower(), (
+        "Dark-surface :focus-visible rule must not use !important"
+    )
     for surface_cls in dark_surface_classes:
         for control_sel in interactive_focus_selectors:
             expected_sel = f"{surface_cls} {control_sel}"
@@ -406,10 +408,14 @@ def test_dark_surface_focus_and_checked_contrast_and_btn_close_white():
     # 2. Dark-surface .form-check-input:checked and :focus border-color must meet >= 3.0:1
     dark_check_rules = [
         (sel_group, body)
-        for sel_group, body in re.findall(r"([^{}]+\.form-check-input:(?:checked|focus)[^{}]*)\{([^}]+)\}", compiled_css)
+        for sel_group, body in re.findall(
+            r"([^{}]+\.form-check-input:(?:checked|focus)[^{}]*)\{([^}]+)\}", compiled_css
+        )
         if ".bg-dark" in sel_group and "border-color:" in body
     ]
-    assert dark_check_rules, "Missing dark-surface .form-check-input:checked/:focus border-color rule"
+    assert dark_check_rules, (
+        "Missing dark-surface .form-check-input:checked/:focus border-color rule"
+    )
     check_sel_group, check_body = dark_check_rules[-1]
     for surface_cls in dark_surface_classes:
         for state_sel in (".form-check-input:checked", ".form-check-input:focus"):
@@ -419,7 +425,9 @@ def test_dark_surface_focus_and_checked_contrast_and_btn_close_white():
             )
 
     border_color_match = re.search(r"border-color:\s*(#[0-9a-fA-F]{3,6});", check_body)
-    assert border_color_match, f"Dark-surface form-check rule must set hex border-color: {check_body!r}"
+    assert border_color_match, (
+        f"Dark-surface form-check rule must set hex border-color: {check_body!r}"
+    )
     border_hex = border_color_match.group(1).lower()
     border_ratio = _contrast_ratio(border_hex, dark_surface_hex)
     assert border_ratio >= 3.0, (
