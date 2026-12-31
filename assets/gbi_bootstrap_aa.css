@@ -11885,3 +11885,65 @@ textarea.form-control-lg {
   outline-offset: 2px;
   box-shadow: none;
 }
+
+.bg-dark .btn:focus-visible,
+.bg-dark .btn-check:focus-visible + .btn,
+.bg-dark .btn-check + .btn:focus-visible,
+.bg-dark .form-control:focus-visible,
+.bg-dark .form-select:focus-visible,
+.bg-dark .form-check-input:focus-visible,
+.bg-dark .nav-link:focus-visible,
+.bg-dark .accordion-button:focus-visible,
+.bg-dark .btn-close:focus-visible,
+.bg-primary .btn:focus-visible,
+.bg-primary .btn-check:focus-visible + .btn,
+.bg-primary .btn-check + .btn:focus-visible,
+.bg-primary .form-control:focus-visible,
+.bg-primary .form-select:focus-visible,
+.bg-primary .form-check-input:focus-visible,
+.bg-primary .nav-link:focus-visible,
+.bg-primary .accordion-button:focus-visible,
+.bg-primary .btn-close:focus-visible,
+.text-bg-dark .btn:focus-visible,
+.text-bg-dark .btn-check:focus-visible + .btn,
+.text-bg-dark .btn-check + .btn:focus-visible,
+.text-bg-dark .form-control:focus-visible,
+.text-bg-dark .form-select:focus-visible,
+.text-bg-dark .form-check-input:focus-visible,
+.text-bg-dark .nav-link:focus-visible,
+.text-bg-dark .accordion-button:focus-visible,
+.text-bg-dark .btn-close:focus-visible,
+.text-bg-primary .btn:focus-visible,
+.text-bg-primary .btn-check:focus-visible + .btn,
+.text-bg-primary .btn-check + .btn:focus-visible,
+.text-bg-primary .form-control:focus-visible,
+.text-bg-primary .form-select:focus-visible,
+.text-bg-primary .form-check-input:focus-visible,
+.text-bg-primary .nav-link:focus-visible,
+.text-bg-primary .accordion-button:focus-visible,
+.text-bg-primary .btn-close:focus-visible {
+  outline-color: #ffffff;
+}
+.bg-dark .form-check-input:checked,
+.bg-dark .form-check-input:focus,
+.bg-primary .form-check-input:checked,
+.bg-primary .form-check-input:focus,
+.text-bg-dark .form-check-input:checked,
+.text-bg-dark .form-check-input:focus,
+.text-bg-primary .form-check-input:checked,
+.text-bg-primary .form-check-input:focus {
+  border-color: #ffffff;
+}
+
+.btn-close-white {
+  --bs-btn-close-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23fff'%3e%3cpath d='M.293.293a1 1 0 0 1 1.414 0L8 6.586 14.293.293a1 1 0 1 1 1.414 1.414L9.414 8l6.293 6.293a1 1 0 0 1-1.414 1.414L8 9.414l-6.293 6.293a1 1 0 0 1-1.414-1.414L6.586 8 .293 1.707a1 1 0 0 1 0-1.414'/%3e%3c/svg%3e");
+  --bs-btn-close-filter: none;
+}
+
+.gbi-chip-close {
+  box-sizing: border-box;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  background-size: 0.65rem auto;
+}

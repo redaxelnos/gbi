@@ -362,6 +362,130 @@ def test_compiled_focus_tokens_and_outlines_meet_wcag_aa():
         )
 
 
+def test_dark_surface_focus_and_checked_contrast_and_btn_close_white():
+    compiled_css = (REPO_ROOT / "assets" / "gbi_bootstrap_aa.css").read_text(encoding="utf-8")
+    dark_surface_hex = theme_tokens.UI_COLORS["dark"]
+    dark_surface_classes = (".bg-dark", ".bg-primary", ".text-bg-dark", ".text-bg-primary")
+    interactive_focus_selectors = (
+        ".btn:focus-visible",
+        ".btn-check:focus-visible + .btn",
+        ".btn-check + .btn:focus-visible",
+        ".form-control:focus-visible",
+        ".form-select:focus-visible",
+        ".form-check-input:focus-visible",
+        ".nav-link:focus-visible",
+        ".accordion-button:focus-visible",
+        ".btn-close:focus-visible",
+    )
+
+    # 1. Dark-surface :focus-visible outline-color must meet >= 3.0:1 against #2c3e50
+    dark_outline_rules = [
+        (sel_group, body)
+        for sel_group, body in re.findall(r"([^{}]+:focus-visible[^{}]*)\{([^}]+)\}", compiled_css)
+        if "outline-color:" in body
+    ]
+    assert dark_outline_rules, "Missing dark-surface :focus-visible outline-color rule"
+    sel_group, body = dark_outline_rules[-1]
+    assert "!important" not in body.lower(), (
+        "Dark-surface :focus-visible rule must not use !important"
+    )
+    for surface_cls in dark_surface_classes:
+        for control_sel in interactive_focus_selectors:
+            expected_sel = f"{surface_cls} {control_sel}"
+            assert expected_sel in sel_group, (
+                f"Dark-surface :focus-visible rule missing selector {expected_sel!r}"
+            )
+
+    outline_color_match = re.search(r"outline-color:\s*(#[0-9a-fA-F]{3,6});", body)
+    assert outline_color_match, f"Dark-surface :focus-visible must set hex outline-color: {body!r}"
+    dark_outline_hex = outline_color_match.group(1).lower()
+    dark_outline_ratio = _contrast_ratio(dark_outline_hex, dark_surface_hex)
+    assert dark_outline_ratio >= 3.0, (
+        f"Dark-surface :focus-visible outline-color ({dark_outline_hex}) on {dark_surface_hex} "
+        f"is {dark_outline_ratio:.2f}:1 (< 3.0:1)"
+    )
+
+    # 2. Dark-surface .form-check-input:checked and :focus border-color must meet >= 3.0:1
+    dark_check_rules = [
+        (sel_group, body)
+        for sel_group, body in re.findall(
+            r"([^{}]+\.form-check-input:(?:checked|focus)[^{}]*)\{([^}]+)\}", compiled_css
+        )
+        if ".bg-dark" in sel_group and "border-color:" in body
+    ]
+    assert dark_check_rules, (
+        "Missing dark-surface .form-check-input:checked/:focus border-color rule"
+    )
+    check_sel_group, check_body = dark_check_rules[-1]
+    for surface_cls in dark_surface_classes:
+        for state_sel in (".form-check-input:checked", ".form-check-input:focus"):
+            expected_sel = f"{surface_cls} {state_sel}"
+            assert expected_sel in check_sel_group, (
+                f"Dark-surface form-check rule missing selector {expected_sel!r}"
+            )
+
+    border_color_match = re.search(r"border-color:\s*(#[0-9a-fA-F]{3,6});", check_body)
+    assert border_color_match, (
+        f"Dark-surface form-check rule must set hex border-color: {check_body!r}"
+    )
+    border_hex = border_color_match.group(1).lower()
+    border_ratio = _contrast_ratio(border_hex, dark_surface_hex)
+    assert border_ratio >= 3.0, (
+        f"Dark-surface .form-check-input border-color ({border_hex}) on {dark_surface_hex} "
+        f"is {border_ratio:.2f}:1 (< 3.0:1)"
+    )
+
+    # 3. .btn-close-white override must disable invert() filter and use a white SVG fill
+    btn_close_white_blocks = re.findall(r"(?m)^\.btn-close-white\s*\{([^}]+)\}", compiled_css)
+    assert btn_close_white_blocks, "Missing .btn-close-white rule in compiled CSS"
+    final_btn_close_white = btn_close_white_blocks[-1]
+    assert re.search(r"--bs-btn-close-filter:\s*none;", final_btn_close_white), (
+        f".btn-close-white must set --bs-btn-close-filter: none to avoid inverting focus outlines: "
+        f"{final_btn_close_white!r}"
+    )
+    assert "invert(" not in final_btn_close_white.lower(), (
+        f".btn-close-white override must not use invert(): {final_btn_close_white!r}"
+    )
+    assert re.search(
+        r"--bs-btn-close-bg:\s*url\([^)]*fill='%23(?:fff|ffffff)'[^)]*\);",
+        final_btn_close_white,
+        flags=re.IGNORECASE,
+    ), f".btn-close-white must use a white SVG fill in --bs-btn-close-bg: {final_btn_close_white!r}"
+
+
+def test_comparison_chip_close_button_meets_target_size_and_omits_duplicate_glyph():
+    compiled_css = (REPO_ROOT / "assets" / "gbi_bootstrap_aa.css").read_text(encoding="utf-8")
+    chip_close_props = _parse_css_rule(compiled_css, ".gbi-chip-close")
+    assert chip_close_props.get("box-sizing") == "border-box"
+    assert chip_close_props.get("min-width") == "24px"
+    assert chip_close_props.get("min-height") == "24px"
+    assert chip_close_props.get("background-size") == "0.65rem auto"
+
+    sample_pilot = str(gbi_app.df["Jurisdiction"].iloc[0])
+    chips = gbi_app.build_comparison_tray_chips([sample_pilot])
+    assert isinstance(chips, list) and len(chips) == 1
+    badge = chips[0]
+    assert badge.color == "primary"
+
+    close_btn = badge.children[1]
+    assert close_btn.id == {"type": "unpin-chip-btn", "index": sample_pilot}
+    assert close_btn.title == f"Remove {sample_pilot}"
+    assert getattr(close_btn, "aria-label", None) == f"Remove {sample_pilot} from comparison"
+
+    classes = set((close_btn.className or "").split())
+    assert {"btn-close", "btn-close-white", "gbi-chip-close"}.issubset(classes)
+
+    children = getattr(close_btn, "children", None)
+    assert children in (None, "", []), (
+        f"unpin-chip-btn must not render literal close glyph over SVG icon, got {children!r}"
+    )
+
+    style = getattr(close_btn, "style", None) or {}
+    assert "fontSize" not in style, (
+        f"unpin-chip-btn must not override fontSize inline (shrinks hit target), got {style!r}"
+    )
+
+
 def test_freshness_badge_stale_state_uses_white_text():
     stale_summary = {
         "stale_count": 3,
