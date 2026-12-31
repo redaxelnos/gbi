@@ -216,13 +216,10 @@
     return `${window.location.origin}${window.location.pathname}${query}`;
   }
 
-  function writeTextToClipboard(text) {
+  async function writeTextToClipboard(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       try {
-        const promise = navigator.clipboard.writeText(text);
-        if (promise && typeof promise.catch === "function") {
-          promise.catch(() => fallbackCopyText(text));
-        }
+        await navigator.clipboard.writeText(text);
         return true;
       } catch (_err) {
         // Fall back to execCommand below
@@ -232,8 +229,9 @@
   }
 
   function fallbackCopyText(text) {
+    let textarea = null;
     try {
-      const textarea = document.createElement("textarea");
+      textarea = document.createElement("textarea");
       textarea.value = text;
       textarea.setAttribute("readonly", "");
       textarea.style.position = "fixed";
@@ -241,11 +239,16 @@
       textarea.style.left = "-9999px";
       document.body.appendChild(textarea);
       textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
-      return true;
+      return (
+        typeof document.execCommand === "function" &&
+        Boolean(document.execCommand("copy"))
+      );
     } catch (_err) {
       return false;
+    } finally {
+      if (textarea && textarea.parentNode) {
+        textarea.parentNode.removeChild(textarea);
+      }
     }
   }
 
@@ -272,6 +275,21 @@
     };
   }
 
+  function makeCopyErrorPill() {
+    return {
+      type: "Span",
+      namespace: "dash_html_components",
+      props: {
+        className:
+          "d-inline-flex align-items-center gap-1 px-2 py-1 rounded bg-danger-subtle text-danger-emphasis border border-danger-subtle small fw-semibold",
+        children: [
+          makeIcon("bi bi-exclamation-triangle-fill me-1"),
+          "Copy failed — copy from address bar",
+        ],
+      },
+    };
+  }
+
   function getTriggeredPropId() {
     const ctx = window.dash_clientside && window.dash_clientside.callback_context;
     if (!ctx || !Array.isArray(ctx.triggered) || !ctx.triggered.length) {
@@ -282,17 +300,23 @@
 
   window.dash_clientside = window.dash_clientside || {};
   window.dash_clientside.gbiUrl = {
-    copyViewLink: function (nClicks, search) {
+    copyViewLink: async function (nClicks, search) {
       const noUpdate = window.dash_clientside.no_update;
       const triggered = getTriggeredPropId();
       const defaultChildren = [makeIcon("bi bi-link-45deg me-1"), "Copy View Link"];
 
       if (triggered === "copy-view-link-btn.n_clicks" && nClicks) {
         const shareUrl = buildShareableUrl(search);
-        writeTextToClipboard(shareUrl);
+        const copied = await writeTextToClipboard(shareUrl);
+        if (copied) {
+          return [
+            [makeIcon("bi bi-check2 me-1"), "Link copied"],
+            "Copied shareable view link to clipboard.",
+          ];
+        }
         return [
-          [makeIcon("bi bi-check2 me-1"), "Link copied"],
-          "Copied shareable view link to clipboard.",
+          [makeIcon("bi bi-exclamation-triangle me-1"), "Copy failed — use address bar"],
+          "Unable to copy shareable view link automatically. Copy the URL from your browser address bar.",
         ];
       }
 
@@ -303,28 +327,36 @@
       return [noUpdate, noUpdate];
     },
 
-    copyPilotLink: function (nClicks, activeJurisdiction, isOpen, search) {
+    copyPilotLink: async function (nClicks, activeJurisdiction, isOpen, search) {
       const noUpdate = window.dash_clientside.no_update;
       const triggered = getTriggeredPropId();
       const defaultChildren = [makeIcon("bi bi-link-45deg me-1"), "Copy Pilot Link"];
 
       if (triggered === "copy-pilot-link-btn.n_clicks" && nClicks) {
         const shareUrl = buildShareableUrl(search);
-        writeTextToClipboard(shareUrl);
+        const copied = await writeTextToClipboard(shareUrl);
         const pilotLabel =
           typeof activeJurisdiction === "string" && activeJurisdiction.trim()
             ? activeJurisdiction.trim()
             : "selected pilot";
+        if (copied) {
+          return [
+            [makeIcon("bi bi-check2 me-1"), "Link copied"],
+            makeCopiedPill(),
+            `Copied shareable link for ${pilotLabel} to clipboard.`,
+          ];
+        }
         return [
-          [makeIcon("bi bi-check2 me-1"), "Link copied"],
-          makeCopiedPill(),
-          `Copied shareable link for ${pilotLabel} to clipboard.`,
+          [makeIcon("bi bi-exclamation-triangle me-1"), "Copy failed"],
+          makeCopyErrorPill(),
+          `Unable to copy shareable link for ${pilotLabel} automatically. Copy the URL from your browser address bar.`,
         ];
       }
 
       if (
         triggered === "active-jurisdiction-store.data" ||
-        triggered === "offcanvas-details.is_open"
+        triggered === "offcanvas-details.is_open" ||
+        triggered === "url.search"
       ) {
         return [defaultChildren, null, noUpdate];
       }
@@ -332,29 +364,41 @@
       return [noUpdate, noUpdate, noUpdate];
     },
 
-    copyComparisonLink: function (nClicks, pinnedPilots, isOpen, search) {
+    copyComparisonLink: async function (nClicks, pinnedPilots, isOpen, search) {
       const noUpdate = window.dash_clientside.no_update;
       const triggered = getTriggeredPropId();
       const defaultChildren = [makeIcon("bi bi-link-45deg me-1"), "Copy Comparison Link"];
 
       if (triggered === "copy-comparison-link-btn.n_clicks" && nClicks) {
         const shareUrl = buildShareableUrl(search);
-        writeTextToClipboard(shareUrl);
+        const copied = await writeTextToClipboard(shareUrl);
         const count = Array.isArray(pinnedPilots) ? pinnedPilots.length : 0;
-        const msg =
+        if (copied) {
+          const msg =
+            count > 0
+              ? `Copied shareable comparison link for ${count} pinned pilots to clipboard.`
+              : "Copied shareable comparison link to clipboard.";
+          return [
+            [makeIcon("bi bi-check2 me-1"), "Link copied"],
+            makeCopiedPill(),
+            msg,
+          ];
+        }
+        const errMsg =
           count > 0
-            ? `Copied shareable comparison link for ${count} pinned pilots to clipboard.`
-            : "Copied shareable comparison link to clipboard.";
+            ? `Unable to copy shareable comparison link for ${count} pinned pilots automatically. Copy the URL from your browser address bar.`
+            : "Unable to copy shareable comparison link automatically. Copy the URL from your browser address bar.";
         return [
-          [makeIcon("bi bi-check2 me-1"), "Link copied"],
-          makeCopiedPill(),
-          msg,
+          [makeIcon("bi bi-exclamation-triangle me-1"), "Copy failed"],
+          makeCopyErrorPill(),
+          errMsg,
         ];
       }
 
       if (
         triggered === "pinned-pilots-store.data" ||
-        triggered === "comparison-modal.is_open"
+        triggered === "comparison-modal.is_open" ||
+        triggered === "url.search"
       ) {
         return [defaultChildren, null, noUpdate];
       }

@@ -539,13 +539,56 @@ def validate_metric(selected_metric, default: str = DEFAULT_METRIC) -> str:
 
 DEFAULT_TAB = "tab-1"
 ALLOWED_TABS = frozenset({"tab-1", "tab-market", "tab-2"})
-URL_PARAM_ORDER = ("tab", "metric", "status", "demo", "funding", "donut", "pilot", "compare")
+DEFAULT_PRIMARY_VIEW = "map"
+ALLOWED_PRIMARY_VIEWS = frozenset({"map", "timeline"})
+DEFAULT_PARTNER_LAYER = "Intake_Partner"
+ALLOWED_PARTNER_LAYERS = frozenset({"Intake_Partner", "Disbursement_Partner"})
+URL_PARAM_ORDER = (
+    "tab",
+    "view",
+    "partner",
+    "metric",
+    "status",
+    "demo",
+    "funding",
+    "payment",
+    "unspecified",
+    "cohort",
+    "years",
+    "donut",
+    "pilot",
+    "compare",
+)
+_URL_RANGE_PATTERN = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*[-,]\s*([+-]?\d+(?:\.\d+)?)\s*$")
 
 
 def _order_by_reference(values: list[str], reference: list[str]) -> list[str]:
     """Return ``values`` ordered according to ``reference`` for canonical serialization."""
     value_set = set(values)
     return [item for item in reference if item in value_set]
+
+
+def _parse_url_range(raw_value, min_bound: int, max_bound: int) -> list[int]:
+    """Parse a ``low-high`` or ``low,high`` query string range and clamp to bounds."""
+    default = [int(min_bound), int(max_bound)]
+    if not isinstance(raw_value, str):
+        return default
+    match = _URL_RANGE_PATTERN.fullmatch(raw_value)
+    if not match:
+        return default
+    return normalize_numeric_range([match.group(1), match.group(2)], min_bound, max_bound)
+
+
+def _parse_url_bool(raw_value, default: bool = True) -> bool:
+    """Parse a query string boolean flag, falling back to ``default`` when unrecognized."""
+    if not isinstance(raw_value, str):
+        return default
+    normalized = raw_value.strip().lower()
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    return default
 
 
 def parse_url_state(search: str | None) -> dict:
@@ -563,6 +606,12 @@ def parse_url_state(search: str | None) -> dict:
         "donut": None,
         "pilot": None,
         "compare": [],
+        "payment_range": list(DEFAULT_PAYMENT_RANGE),
+        "include_unspecified": True,
+        "cohort_range": list(DEFAULT_COHORT_RANGE),
+        "launch_year_range": list(DEFAULT_LAUNCH_YEAR_RANGE),
+        "primary_view": DEFAULT_PRIMARY_VIEW,
+        "partner_layer": DEFAULT_PARTNER_LAYER,
     }
     if not isinstance(search, str) or not search.strip():
         return defaults
@@ -575,6 +624,20 @@ def parse_url_state(search: str | None) -> dict:
 
     raw_tab = params.get("tab", [None])[0]
     tab = raw_tab if isinstance(raw_tab, str) and raw_tab in ALLOWED_TABS else DEFAULT_TAB
+
+    raw_view = params.get("view", [None])[0]
+    primary_view = (
+        raw_view
+        if isinstance(raw_view, str) and raw_view in ALLOWED_PRIMARY_VIEWS
+        else DEFAULT_PRIMARY_VIEW
+    )
+
+    raw_partner = params.get("partner", [None])[0]
+    partner_layer = (
+        raw_partner
+        if isinstance(raw_partner, str) and raw_partner in ALLOWED_PARTNER_LAYERS
+        else DEFAULT_PARTNER_LAYER
+    )
 
     raw_metric = params.get("metric", [None])[0]
     metric = validate_metric(raw_metric, default=DEFAULT_METRIC)
@@ -602,6 +665,26 @@ def parse_url_state(search: str | None) -> dict:
         ALL_FUNDING,
     )
 
+    payment_range = _parse_url_range(
+        params.get("payment", [None])[0],
+        PAYMENT_RANGE_MIN,
+        PAYMENT_RANGE_MAX,
+    )
+    include_unspecified = _parse_url_bool(
+        params.get("unspecified", [None])[0],
+        default=True,
+    )
+    cohort_range = _parse_url_range(
+        params.get("cohort", [None])[0],
+        COHORT_RANGE_MIN,
+        COHORT_RANGE_MAX,
+    )
+    launch_year_range = _parse_url_range(
+        params.get("years", [None])[0],
+        LAUNCH_YEAR_MIN,
+        LAUNCH_YEAR_MAX,
+    )
+
     raw_donut = params.get("donut", [None])[0]
     donut = raw_donut if isinstance(raw_donut, str) and raw_donut in ALLOWED_FUNDING else None
 
@@ -619,6 +702,12 @@ def parse_url_state(search: str | None) -> dict:
         "donut": donut,
         "pilot": pilot,
         "compare": compare,
+        "payment_range": payment_range,
+        "include_unspecified": include_unspecified,
+        "cohort_range": cohort_range,
+        "launch_year_range": launch_year_range,
+        "primary_view": primary_view,
+        "partner_layer": partner_layer,
     }
 
 
@@ -631,13 +720,31 @@ def serialize_url_state(
     donut: str | None = None,
     pilot: str | None = None,
     compare=None,
+    payment_range=None,
+    include_unspecified: bool | None = True,
+    cohort_range=None,
+    launch_year_range=None,
+    primary_view: str | None = DEFAULT_PRIMARY_VIEW,
+    partner_layer: str | None = DEFAULT_PARTNER_LAYER,
 ) -> str:
     """Serialize non-default dashboard state into a canonical ``?key=value`` query string.
 
-    Omits values that match defaults (``tab-1``, ``DEFAULT_METRIC``, all statuses selected,
-    empty demographic/funding filters, no donut slice, no open pilot, and no pinned pilots).
+    Omits values that match defaults (``tab-1``, ``map``, ``Intake_Partner``,
+    ``DEFAULT_METRIC``, all statuses selected, empty demographic/funding filters,
+    default numeric ranges, ``include_unspecified=True``, no donut slice,
+    no open pilot, and no pinned pilots).
     """
     valid_tab = tab if isinstance(tab, str) and tab in ALLOWED_TABS else DEFAULT_TAB
+    valid_primary_view = (
+        primary_view
+        if isinstance(primary_view, str) and primary_view in ALLOWED_PRIMARY_VIEWS
+        else DEFAULT_PRIMARY_VIEW
+    )
+    valid_partner_layer = (
+        partner_layer
+        if isinstance(partner_layer, str) and partner_layer in ALLOWED_PARTNER_LAYERS
+        else DEFAULT_PARTNER_LAYER
+    )
     valid_metric = validate_metric(metric, default=DEFAULT_METRIC)
 
     if statuses is None:
@@ -656,6 +763,22 @@ def serialize_url_state(
         normalize_filter_values(funding, ALLOWED_FUNDING),
         ALL_FUNDING,
     )
+    valid_payment_range = normalize_numeric_range(
+        payment_range,
+        PAYMENT_RANGE_MIN,
+        PAYMENT_RANGE_MAX,
+    )
+    valid_include_unspecified = normalize_bool_flag(include_unspecified, default=True)
+    valid_cohort_range = normalize_numeric_range(
+        cohort_range,
+        COHORT_RANGE_MIN,
+        COHORT_RANGE_MAX,
+    )
+    valid_launch_year_range = normalize_numeric_range(
+        launch_year_range,
+        LAUNCH_YEAR_MIN,
+        LAUNCH_YEAR_MAX,
+    )
     valid_donut = donut if isinstance(donut, str) and donut in ALLOWED_FUNDING else None
     valid_pilot = pilot if isinstance(pilot, str) and pilot in ALLOWED_JURISDICTIONS else None
     valid_compare = sanitize_pinned_pilots(compare, max_pins=MAX_PINNED_PILOTS)
@@ -663,6 +786,10 @@ def serialize_url_state(
     pairs: list[tuple[str, str | list[str]]] = []
     if valid_tab != DEFAULT_TAB:
         pairs.append(("tab", valid_tab))
+    if valid_primary_view != DEFAULT_PRIMARY_VIEW:
+        pairs.append(("view", valid_primary_view))
+    if valid_partner_layer != DEFAULT_PARTNER_LAYER:
+        pairs.append(("partner", valid_partner_layer))
     if valid_metric != DEFAULT_METRIC:
         pairs.append(("metric", valid_metric))
     if len(valid_statuses) == 0:
@@ -673,6 +800,14 @@ def serialize_url_state(
         pairs.append(("demo", valid_demos))
     if valid_funding:
         pairs.append(("funding", valid_funding))
+    if valid_payment_range != DEFAULT_PAYMENT_RANGE:
+        pairs.append(("payment", f"{valid_payment_range[0]}-{valid_payment_range[1]}"))
+    if not valid_include_unspecified:
+        pairs.append(("unspecified", "0"))
+    if valid_cohort_range != DEFAULT_COHORT_RANGE:
+        pairs.append(("cohort", f"{valid_cohort_range[0]}-{valid_cohort_range[1]}"))
+    if valid_launch_year_range != DEFAULT_LAUNCH_YEAR_RANGE:
+        pairs.append(("years", f"{valid_launch_year_range[0]}-{valid_launch_year_range[1]}"))
     if valid_donut:
         pairs.append(("donut", valid_donut))
     if valid_pilot:
@@ -5007,6 +5142,12 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         Output("offcanvas-content", "children", allow_duplicate=True),
         Output("pinned-pilots-store", "data", allow_duplicate=True),
         Output("comparison-modal", "is_open", allow_duplicate=True),
+        Output("monthly-payment-filter", "value", allow_duplicate=True),
+        Output("include-unspecified-amounts", "value", allow_duplicate=True),
+        Output("cohort-size-filter", "value", allow_duplicate=True),
+        Output("launch-year-filter", "value", allow_duplicate=True),
+        Output("primary-view-toggle", "value", allow_duplicate=True),
+        Output("partner-layer-selector", "value", allow_duplicate=True),
     ],
     [Input("url", "search")],
     [
@@ -5019,6 +5160,12 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         State("offcanvas-details", "is_open"),
         State("pinned-pilots-store", "data"),
         State("comparison-modal", "is_open"),
+        State("monthly-payment-filter", "value"),
+        State("include-unspecified-amounts", "value"),
+        State("cohort-size-filter", "value"),
+        State("launch-year-filter", "value"),
+        State("primary-view-toggle", "value"),
+        State("partner-layer-selector", "value"),
     ],
     prevent_initial_call="initial_duplicate",
 )
@@ -5033,6 +5180,12 @@ def hydrate_state_from_url(
     current_offcanvas_open=False,
     current_pinned=None,
     current_modal_open=False,
+    current_payment_range=None,
+    current_include_unspecified=True,
+    current_cohort_range=None,
+    current_launch_year_range=None,
+    current_primary_view=DEFAULT_PRIMARY_VIEW,
+    current_partner_layer=DEFAULT_PARTNER_LAYER,
 ):
     """Hydrate dashboard controls, drawer, and comparison modal from ``url.search``."""
     parsed = parse_url_state(search)
@@ -5056,6 +5209,33 @@ def hydrate_state_from_url(
         else None
     )
     cur_pinned = sanitize_pinned_pilots(current_pinned, max_pins=MAX_PINNED_PILOTS)
+    cur_payment_range = normalize_numeric_range(
+        current_payment_range,
+        PAYMENT_RANGE_MIN,
+        PAYMENT_RANGE_MAX,
+    )
+    cur_include_unspecified = normalize_bool_flag(current_include_unspecified, default=True)
+    cur_cohort_range = normalize_numeric_range(
+        current_cohort_range,
+        COHORT_RANGE_MIN,
+        COHORT_RANGE_MAX,
+    )
+    cur_launch_year_range = normalize_numeric_range(
+        current_launch_year_range,
+        LAUNCH_YEAR_MIN,
+        LAUNCH_YEAR_MAX,
+    )
+    cur_primary_view = (
+        current_primary_view
+        if isinstance(current_primary_view, str) and current_primary_view in ALLOWED_PRIMARY_VIEWS
+        else DEFAULT_PRIMARY_VIEW
+    )
+    cur_partner_layer = (
+        current_partner_layer
+        if isinstance(current_partner_layer, str)
+        and current_partner_layer in ALLOWED_PARTNER_LAYERS
+        else DEFAULT_PARTNER_LAYER
+    )
 
     target_funding = list(parsed["funding"])
     if parsed["donut"] and parsed["donut"] not in target_funding:
@@ -5096,6 +5276,29 @@ def hydrate_state_from_url(
     else:
         next_modal_open = dash.no_update
 
+    next_payment_range = (
+        parsed["payment_range"] if parsed["payment_range"] != cur_payment_range else dash.no_update
+    )
+    next_include_unspecified = (
+        parsed["include_unspecified"]
+        if parsed["include_unspecified"] != cur_include_unspecified
+        else dash.no_update
+    )
+    next_cohort_range = (
+        parsed["cohort_range"] if parsed["cohort_range"] != cur_cohort_range else dash.no_update
+    )
+    next_launch_year_range = (
+        parsed["launch_year_range"]
+        if parsed["launch_year_range"] != cur_launch_year_range
+        else dash.no_update
+    )
+    next_primary_view = (
+        parsed["primary_view"] if parsed["primary_view"] != cur_primary_view else dash.no_update
+    )
+    next_partner_layer = (
+        parsed["partner_layer"] if parsed["partner_layer"] != cur_partner_layer else dash.no_update
+    )
+
     return (
         next_tab,
         next_metric,
@@ -5107,6 +5310,12 @@ def hydrate_state_from_url(
         next_offcanvas_content,
         next_pinned,
         next_modal_open,
+        next_payment_range,
+        next_include_unspecified,
+        next_cohort_range,
+        next_launch_year_range,
+        next_primary_view,
+        next_partner_layer,
     )
 
 
@@ -5122,6 +5331,12 @@ def hydrate_state_from_url(
         Input("active-jurisdiction-store", "data"),
         Input("offcanvas-details", "is_open"),
         Input("pinned-pilots-store", "data"),
+        Input("monthly-payment-filter", "value"),
+        Input("include-unspecified-amounts", "value"),
+        Input("cohort-size-filter", "value"),
+        Input("launch-year-filter", "value"),
+        Input("primary-view-toggle", "value"),
+        Input("partner-layer-selector", "value"),
     ],
     [State("url", "search")],
     prevent_initial_call=True,
@@ -5136,7 +5351,13 @@ def sync_state_to_url(
     active_jurisdiction,
     offcanvas_is_open,
     pinned_pilots,
-    current_search,
+    payment_range=None,
+    include_unspecified=True,
+    cohort_range=None,
+    launch_year_range=None,
+    primary_view=DEFAULT_PRIMARY_VIEW,
+    partner_layer=DEFAULT_PARTNER_LAYER,
+    current_search=None,
 ):
     """Serialize non-default dashboard state to ``url.search`` without callback loops."""
     next_search = serialize_url_state(
@@ -5148,6 +5369,12 @@ def sync_state_to_url(
         donut=donut_funding,
         pilot=active_jurisdiction if offcanvas_is_open else None,
         compare=pinned_pilots,
+        payment_range=payment_range,
+        include_unspecified=include_unspecified,
+        cohort_range=cohort_range,
+        launch_year_range=launch_year_range,
+        primary_view=primary_view,
+        partner_layer=partner_layer,
     )
     if (current_search or "") == next_search:
         return dash.no_update
@@ -5179,8 +5406,8 @@ app.clientside_callback(
         Input("copy-pilot-link-btn", "n_clicks"),
         Input("active-jurisdiction-store", "data"),
         Input("offcanvas-details", "is_open"),
+        Input("url", "search"),
     ],
-    [State("url", "search")],
     prevent_initial_call=True,
 )
 
@@ -5196,8 +5423,8 @@ app.clientside_callback(
         Input("copy-comparison-link-btn", "n_clicks"),
         Input("pinned-pilots-store", "data"),
         Input("comparison-modal", "is_open"),
+        Input("url", "search"),
     ],
-    [State("url", "search")],
     prevent_initial_call=True,
 )
 
