@@ -6,6 +6,7 @@
     { containerId: "metric-toggle", labelId: "metric-toggle-label" },
     { containerId: "demo-filter", labelId: "demo-filter-label" },
     { containerId: "funding-filter", labelId: "funding-filter-label" },
+    { containerId: "outcome-themes-filter", labelId: "outcome-themes-filter-label" },
   ];
 
   const RANGE_SLIDER_LABEL_MAP = [
@@ -42,6 +43,47 @@
     }
   }
 
+  function wireDropdownContainerLabel(container, labelId) {
+    if (!container || !labelId) {
+      return;
+    }
+
+    if (typeof container.matches === "function") {
+      if (container.matches("button")) {
+        const containerId = container.getAttribute("id") || container.id || "";
+        const labelledBy = containerId ? `${labelId} ${containerId}` : labelId;
+        setAttrIfChanged(container, "aria-labelledby", labelledBy);
+      } else if (container.matches('input, [role="combobox"]')) {
+        setAttrIfChanged(container, "aria-labelledby", labelId);
+      }
+    }
+
+    if (typeof container.querySelectorAll === "function") {
+      const controls = container.querySelectorAll('input, [role="combobox"]');
+      controls.forEach((ctrl) => {
+        setAttrIfChanged(ctrl, "aria-labelledby", labelId);
+      });
+    }
+  }
+
+  function isDropdownWrapperElement(el) {
+    if (!el || el.nodeType !== 1) {
+      return false;
+    }
+    if (
+      typeof el.matches === "function" &&
+      el.matches(".dash-dropdown, .Select, .dash-dropdown-wrapper")
+    ) {
+      return true;
+    }
+    if (typeof el.querySelector === "function") {
+      return Boolean(
+        el.querySelector('.Select-control, .dash-dropdown, [role="combobox"]')
+      );
+    }
+    return false;
+  }
+
   function applyDropdownLabels() {
     DROPDOWN_LABEL_MAP.forEach(({ containerId, labelId }) => {
       const labelEl = document.getElementById(labelId);
@@ -49,18 +91,30 @@
       if (!labelEl || !container) {
         return;
       }
-
-      if (container.matches("button")) {
-        setAttrIfChanged(container, "aria-labelledby", `${labelId} ${containerId}`);
-      } else if (container.matches('input, [role="combobox"]')) {
-        setAttrIfChanged(container, "aria-labelledby", labelId);
-      }
-
-      const controls = container.querySelectorAll('input, [role="combobox"]');
-      controls.forEach((ctrl) => {
-        setAttrIfChanged(ctrl, "aria-labelledby", labelId);
-      });
+      wireDropdownContainerLabel(container, labelId);
     });
+
+    if (typeof document.querySelectorAll === "function") {
+      const labels = document.querySelectorAll("label[for]");
+      labels.forEach((labelEl) => {
+        const targetId =
+          typeof labelEl.getAttribute === "function" ? labelEl.getAttribute("for") : "";
+        if (!targetId) {
+          return;
+        }
+        const target = document.getElementById(targetId);
+        if (!target || !isDropdownWrapperElement(target)) {
+          return;
+        }
+        let labelId =
+          typeof labelEl.getAttribute === "function" ? labelEl.getAttribute("id") : "";
+        if (!labelId) {
+          labelId = `${targetId}-label`;
+          setAttrIfChanged(labelEl, "id", labelId);
+        }
+        wireDropdownContainerLabel(target, labelId);
+      });
+    }
 
     const statusFilter = document.getElementById("status-filter");
     const statusLegend = document.getElementById("status-filter-legend");
@@ -152,6 +206,53 @@
     return headerMap;
   }
 
+  function getSortDirection(sortControl) {
+    if (!sortControl) {
+      return "none";
+    }
+    const iconEl =
+      typeof sortControl.querySelector === "function"
+        ? sortControl.querySelector("svg, i, [data-icon]")
+        : null;
+    if (iconEl && typeof iconEl.getAttribute === "function") {
+      const dataIcon = (iconEl.getAttribute("data-icon") || "").toLowerCase();
+      if (dataIcon === "sort-up") {
+        return "ascending";
+      }
+      if (dataIcon === "sort-down") {
+        return "descending";
+      }
+      const iconClass = iconEl.getAttribute("class") || "";
+      if (/\bfa-sort-up\b/.test(iconClass)) {
+        return "ascending";
+      }
+      if (/\bfa-sort-down\b/.test(iconClass)) {
+        return "descending";
+      }
+    }
+    const sortClass =
+      typeof sortControl.getAttribute === "function"
+        ? sortControl.getAttribute("class") || ""
+        : "";
+    if (/\bfa-sort-up\b/.test(sortClass)) {
+      return "ascending";
+    }
+    if (/\bfa-sort-down\b/.test(sortClass)) {
+      return "descending";
+    }
+    return "none";
+  }
+
+  function formatSortStateLabel(sortDirection) {
+    if (sortDirection === "ascending") {
+      return "currently sorted ascending";
+    }
+    if (sortDirection === "descending") {
+      return "currently sorted descending";
+    }
+    return "currently unsorted";
+  }
+
   function applyDataTableLabels() {
     const tableContainer = document.getElementById("datatable-interactivity");
     if (!tableContainer) {
@@ -167,6 +268,67 @@
     }
 
     const headerMap = buildColumnHeaderMap(tableContainer);
+    const headerCells = tableContainer.querySelectorAll("th.dash-header");
+    headerCells.forEach((th, idx) => {
+      const sortControl =
+        typeof th.querySelector === "function"
+          ? th.querySelector(".column-header--sort")
+          : null;
+      if (!sortControl) {
+        return;
+      }
+
+      const colId =
+        typeof th.getAttribute === "function" ? th.getAttribute("data-dash-column") : "";
+      const colName =
+        (colId && headerMap.get(colId)) ||
+        headerMap.get(String(idx)) ||
+        colId ||
+        "column";
+
+      const sortDirection = getSortDirection(sortControl);
+      setAttrIfChanged(th, "aria-sort", sortDirection);
+      setAttrIfChanged(sortControl, "role", "button");
+      setAttrIfChanged(sortControl, "tabindex", "0");
+      setAttrIfChanged(
+        sortControl,
+        "aria-label",
+        `Sort by ${colName}, ${formatSortStateLabel(sortDirection)}`
+      );
+
+      if (typeof sortControl.querySelectorAll === "function") {
+        const iconNodes = sortControl.querySelectorAll("svg, i, span");
+        iconNodes.forEach((iconNode) => {
+          setAttrIfChanged(iconNode, "aria-hidden", "true");
+          if (iconNode.tagName && iconNode.tagName.toLowerCase() === "svg") {
+            setAttrIfChanged(iconNode, "focusable", "false");
+          }
+        });
+      }
+
+      if (
+        typeof sortControl.getAttribute === "function" &&
+        sortControl.getAttribute("data-a11y-sort-bound") !== "true"
+      ) {
+        setAttrIfChanged(sortControl, "data-a11y-sort-bound", "true");
+        if (typeof sortControl.addEventListener === "function") {
+          sortControl.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+              if (typeof event.preventDefault === "function") {
+                event.preventDefault();
+              }
+              if (typeof sortControl.click === "function") {
+                sortControl.click();
+              }
+            }
+          });
+          sortControl.addEventListener("click", () => {
+            dirtySections.datatable = true;
+            scheduleA11yFlush();
+          });
+        }
+      }
+    });
     const filterCells = tableContainer.querySelectorAll(".dash-filter");
     filterCells.forEach((cell, idx) => {
       const colId = cell.getAttribute("data-dash-column");

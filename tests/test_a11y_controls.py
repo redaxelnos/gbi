@@ -487,3 +487,384 @@ process.stdout.write(JSON.stringify(results));
 
     assert results["setTimeoutFallback"]["timeoutCount"] == 1
     assert results["setTimeoutFallback"]["queriedIds"] == ["offcanvas-details"]
+
+
+def _walk_components(component):
+    """Yield every Dash component object in a layout tree."""
+    if component is None or isinstance(component, (str, int, float, bool)):
+        return
+    if isinstance(component, (list, tuple)):
+        for item in component:
+            yield from _walk_components(item)
+        return
+    if isinstance(component, dict):
+        for value in component.values():
+            yield from _walk_components(value)
+        return
+
+    yield component
+    children = getattr(component, "children", None)
+    if children is not None:
+        yield from _walk_components(children)
+
+
+def _extract_text(component) -> str:
+    """Flatten visible text inside a Dash component tree."""
+    if component is None or isinstance(component, bool):
+        return ""
+    if isinstance(component, (str, int, float)):
+        return str(component)
+    if isinstance(component, (list, tuple)):
+        return "".join(_extract_text(item) for item in component)
+    children = getattr(component, "children", None)
+    return _extract_text(children) if children is not None else ""
+
+
+def test_every_dcc_dropdown_in_layout_has_label_wiring():
+    from dash import dcc, html
+
+    dropdown_ids = []
+    labels_by_for = {}
+    for comp in _walk_components(gbi_app.app.layout):
+        if isinstance(comp, dcc.Dropdown) and isinstance(getattr(comp, "id", None), str):
+            dropdown_ids.append(comp.id)
+        if isinstance(comp, html.Label):
+            html_for = getattr(comp, "htmlFor", None)
+            if isinstance(html_for, str) and html_for:
+                labels_by_for[html_for] = getattr(comp, "id", None)
+
+    assert dropdown_ids, "Expected at least one dcc.Dropdown in app.layout"
+    assert "outcome-themes-filter" in dropdown_ids
+
+    a11y_js = (REPO_ROOT / "assets" / "a11y.js").read_text(encoding="utf-8")
+    for dropdown_id in dropdown_ids:
+        assert dropdown_id in labels_by_for, (
+            f"dcc.Dropdown(id='{dropdown_id}') is missing an html.Label with htmlFor='{dropdown_id}'"
+        )
+        label_id = labels_by_for[dropdown_id]
+        assert label_id, f"html.Label for '{dropdown_id}' must define an explicit id"
+        assert f'containerId: "{dropdown_id}"' in a11y_js, (
+            f"dcc.Dropdown(id='{dropdown_id}') is missing from DROPDOWN_LABEL_MAP in assets/a11y.js"
+        )
+        assert f'labelId: "{label_id}"' in a11y_js, (
+            f"Label id '{label_id}' for '{dropdown_id}' is missing from DROPDOWN_LABEL_MAP in assets/a11y.js"
+        )
+
+    assert 'document.querySelectorAll("label[for]")' in a11y_js
+
+
+def test_section_8_evaluation_outcomes_uses_fieldset_and_legend():
+    from dash import html
+
+    matching_fieldsets = []
+    for comp in _walk_components(gbi_app.app.layout):
+        if isinstance(comp, html.Fieldset):
+            legends = [c for c in _walk_components(comp) if isinstance(c, html.Legend)]
+            if any("8. Evaluation & Outcomes:" in _extract_text(leg) for leg in legends):
+                matching_fieldsets.append(comp)
+
+    assert len(matching_fieldsets) == 1, (
+        "Section '8. Evaluation & Outcomes:' must be wrapped in a single html.Fieldset with html.Legend"
+    )
+    fieldset_ids = set(_collect_layout_ids(matching_fieldsets[0]))
+    assert "evaluated-only-filter" in fieldset_ids
+    assert "outcome-themes-filter" in fieldset_ids
+    assert "outcome-themes-filter-label" in fieldset_ids
+
+
+def test_comparison_modal_primary_source_links_preserve_label_in_name():
+    from dash import html
+
+    pilots_with_sources = (
+        gbi_app.df[gbi_app.df["Source_URL"].astype(str).str.startswith("http")]["Jurisdiction"]
+        .dropna()
+        .unique()
+        .tolist()[:3]
+    )
+    assert len(pilots_with_sources) >= 2
+
+    body = gbi_app.build_comparison_modal_body(pilots_with_sources)
+    primary_source_rows = [
+        tr
+        for tr in _walk_components(body)
+        if isinstance(tr, html.Tr) and "Primary Source" in _extract_text(tr)
+    ]
+    assert len(primary_source_rows) == 1
+
+    links = [c for c in _walk_components(primary_source_rows[0]) if isinstance(c, html.A)]
+    assert len(links) == len(pilots_with_sources)
+
+    for link, jurisdiction in zip(links, pilots_with_sources, strict=True):
+        visible_text = _extract_text(link).strip()
+        aria_label = getattr(link, "aria-label", None)
+        if aria_label is None and hasattr(link, "to_plotly_json"):
+            aria_label = link.to_plotly_json().get("props", {}).get("aria-label")
+        assert visible_text == "Open primary source"
+        assert aria_label == f"Open primary source for {jurisdiction}"
+        assert aria_label.lower().startswith(visible_text.lower())
+
+
+def test_a11y_js_and_css_expose_table_sort_keyboard_semantics():
+    a11y_js = (REPO_ROOT / "assets" / "a11y.js").read_text(encoding="utf-8")
+    assert ".column-header--sort" in a11y_js
+    assert 'setAttrIfChanged(th, "aria-sort", sortDirection)' in a11y_js
+    assert 'setAttrIfChanged(sortControl, "role", "button")' in a11y_js
+    assert 'setAttrIfChanged(sortControl, "tabindex", "0")' in a11y_js
+    assert 'setAttrIfChanged(iconNode, "aria-hidden", "true")' in a11y_js
+    assert 'event.key === "Enter"' in a11y_js
+    assert 'event.key === " "' in a11y_js
+
+    css = (REPO_ROOT / "assets" / "accessible_theme.css").read_text(encoding="utf-8")
+    assert ".column-header--sort:focus" in css
+    assert ".column-header--sort:focus-visible" in css
+    assert "outline: 2px solid #2c3e50;" in css
+
+
+def test_a11y_js_datatable_sort_and_dropdown_autolink_behavior():
+    node_bin = shutil.which("node")
+    if not node_bin:
+        pytest.skip("node executable not available")
+
+    a11y_js_path = REPO_ROOT / "assets" / "a11y.js"
+    harness = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+const code = fs.readFileSync(process.argv[1], "utf8");
+
+function makeNode({ tagName = "DIV", id = "", attrs = {}, textContent = "", children = [] } = {}) {
+  const attrMap = new Map(Object.entries(attrs));
+  if (id) attrMap.set("id", id);
+  const listeners = new Map();
+  let clickCount = 0;
+
+  const node = {
+    nodeType: 1,
+    tagName: tagName.toUpperCase(),
+    id,
+    textContent,
+    children,
+    getAttribute(name) {
+      return attrMap.has(name) ? attrMap.get(name) : null;
+    },
+    setAttribute(name, val) {
+      attrMap.set(name, String(val));
+      if (name === "id") node.id = String(val);
+    },
+    matches(selector) {
+      return selector.split(",").some((raw) => {
+        const part = raw.trim();
+        if (!part) return false;
+        if (part === "th.dash-header") {
+          return node.tagName === "TH" && (node.getAttribute("class") || "").split(/\s+/).includes("dash-header");
+        }
+        if (part === "label[for]") {
+          return node.tagName === "LABEL" && node.getAttribute("for") !== null;
+        }
+        if (part === "[data-icon]") {
+          return node.getAttribute("data-icon") !== null;
+        }
+        if (part === '[role="combobox"]') {
+          return node.getAttribute("role") === "combobox";
+        }
+        if (part.startsWith(".")) {
+          return (node.getAttribute("class") || "").split(/\s+/).includes(part.slice(1));
+        }
+        return node.tagName.toLowerCase() === part.toLowerCase();
+      });
+    },
+    querySelectorAll(selector) {
+      const out = [];
+      function visit(list) {
+        for (const child of list) {
+          if (child.matches(selector)) out.push(child);
+          if (child.children && child.children.length) visit(child.children);
+        }
+      }
+      visit(node.children);
+      return out;
+    },
+    querySelector(selector) {
+      const all = node.querySelectorAll(selector);
+      return all.length ? all[0] : null;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    dispatch(type, event) {
+      for (const fn of listeners.get(type) || []) fn(event);
+    },
+    click() {
+      clickCount += 1;
+      node.dispatch("click", {});
+    },
+    get clickCount() {
+      return clickCount;
+    },
+  };
+  return node;
+}
+
+const iconUnsorted = makeNode({ tagName: "SVG", attrs: { class: "svg-inline--fa fa-sort", "data-icon": "sort" } });
+const sortUnsorted = makeNode({ tagName: "SPAN", attrs: { class: "column-header--sort" }, children: [iconUnsorted] });
+const thJurisdiction = makeNode({
+  tagName: "TH",
+  attrs: { class: "dash-header", "data-dash-column": "Jurisdiction" },
+  children: [
+    sortUnsorted,
+    makeNode({ tagName: "SPAN", attrs: { class: "column-header-name" }, textContent: "Jurisdiction" }),
+  ],
+});
+
+const iconAsc = makeNode({ tagName: "SVG", attrs: { class: "svg-inline--fa fa-sort-up", "data-icon": "sort-up" } });
+const sortAsc = makeNode({ tagName: "SPAN", attrs: { class: "column-header--sort" }, children: [iconAsc] });
+const thCohort = makeNode({
+  tagName: "TH",
+  attrs: { class: "dash-header", "data-dash-column": "Cohort_Size" },
+  children: [
+    sortAsc,
+    makeNode({ tagName: "SPAN", attrs: { class: "column-header-name" }, textContent: "Cohort Size" }),
+  ],
+});
+
+const iconDesc = makeNode({ tagName: "SVG", attrs: { class: "svg-inline--fa fa-sort-down", "data-icon": "sort-down" } });
+const sortDesc = makeNode({ tagName: "SPAN", attrs: { class: "column-header--sort" }, children: [iconDesc] });
+const thOpp = makeNode({
+  tagName: "TH",
+  attrs: { class: "dash-header", "data-dash-column": "Opportunity_Score" },
+  children: [
+    sortDesc,
+    makeNode({ tagName: "SPAN", attrs: { class: "column-header-name" }, textContent: "Opportunity Score" }),
+  ],
+});
+
+const tableContainer = makeNode({
+  id: "datatable-interactivity",
+  children: [thJurisdiction, thCohort, thOpp],
+});
+
+const outcomeLabel = makeNode({
+  tagName: "LABEL",
+  id: "outcome-themes-filter-label",
+  attrs: { for: "outcome-themes-filter" },
+  textContent: "Outcome Themes:",
+});
+const outcomeInput = makeNode({ tagName: "INPUT", attrs: { role: "combobox" } });
+const outcomeDropdown = makeNode({
+  id: "outcome-themes-filter",
+  attrs: { class: "dash-dropdown" },
+  children: [outcomeInput],
+});
+
+const dynamicLabel = makeNode({
+  tagName: "LABEL",
+  attrs: { for: "future-custom-dropdown" },
+  textContent: "Future Filter:",
+});
+const dynamicInput = makeNode({ tagName: "INPUT", attrs: { role: "combobox" } });
+const dynamicDropdown = makeNode({
+  id: "future-custom-dropdown",
+  attrs: { class: "dash-dropdown" },
+  children: [dynamicInput],
+});
+
+const byId = new Map([
+  ["datatable-interactivity", tableContainer],
+  ["outcome-themes-filter-label", outcomeLabel],
+  ["outcome-themes-filter", outcomeDropdown],
+  ["future-custom-dropdown", dynamicDropdown],
+]);
+
+const body = makeNode({
+  tagName: "BODY",
+  children: [tableContainer, outcomeLabel, outcomeDropdown, dynamicLabel, dynamicDropdown],
+});
+
+const doc = {
+  readyState: "complete",
+  body,
+  getElementById(id) {
+    return byId.get(id) || null;
+  },
+  querySelectorAll(sel) {
+    return body.querySelectorAll(sel);
+  },
+  addEventListener() {},
+};
+
+const win = {
+  location: { origin: "https://example.org", pathname: "/", search: "" },
+  dash_clientside: {},
+  requestAnimationFrame(fn) {
+    fn();
+    return 1;
+  },
+};
+
+vm.runInNewContext(code, {
+  window: win,
+  document: doc,
+  navigator: {},
+  requestAnimationFrame: win.requestAnimationFrame,
+  setTimeout(fn) {
+    fn();
+    return 1;
+  },
+  MutationObserver: class {
+    observe() {}
+  },
+});
+
+let enterPrevented = false;
+sortUnsorted.dispatch("keydown", { key: "Enter", preventDefault() { enterPrevented = true; } });
+let spacePrevented = false;
+sortUnsorted.dispatch("keydown", { key: " ", preventDefault() { spacePrevented = true; } });
+
+const results = {
+  thJurisdictionSort: thJurisdiction.getAttribute("aria-sort"),
+  thCohortSort: thCohort.getAttribute("aria-sort"),
+  thOppSort: thOpp.getAttribute("aria-sort"),
+  sortUnsortedRole: sortUnsorted.getAttribute("role"),
+  sortUnsortedTabindex: sortUnsorted.getAttribute("tabindex"),
+  sortUnsortedLabel: sortUnsorted.getAttribute("aria-label"),
+  sortAscLabel: sortAsc.getAttribute("aria-label"),
+  sortDescLabel: sortDesc.getAttribute("aria-label"),
+  iconAriaHidden: iconUnsorted.getAttribute("aria-hidden"),
+  iconFocusable: iconUnsorted.getAttribute("focusable"),
+  enterPrevented,
+  spacePrevented,
+  clickCount: sortUnsorted.clickCount,
+  outcomeInputLabelledBy: outcomeInput.getAttribute("aria-labelledby"),
+  dynamicLabelId: dynamicLabel.getAttribute("id"),
+  dynamicInputLabelledBy: dynamicInput.getAttribute("aria-labelledby"),
+};
+
+process.stdout.write(JSON.stringify(results));
+"""
+    proc = subprocess.run(
+        [node_bin, "-e", harness, str(a11y_js_path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    results = json.loads(proc.stdout)
+
+    assert results == {
+        "thJurisdictionSort": "none",
+        "thCohortSort": "ascending",
+        "thOppSort": "descending",
+        "sortUnsortedRole": "button",
+        "sortUnsortedTabindex": "0",
+        "sortUnsortedLabel": "Sort by Jurisdiction, currently unsorted",
+        "sortAscLabel": "Sort by Cohort Size, currently sorted ascending",
+        "sortDescLabel": "Sort by Opportunity Score, currently sorted descending",
+        "iconAriaHidden": "true",
+        "iconFocusable": "false",
+        "enterPrevented": True,
+        "spacePrevented": True,
+        "clickCount": 2,
+        "outcomeInputLabelledBy": "outcome-themes-filter-label",
+        "dynamicLabelId": "future-custom-dropdown-label",
+        "dynamicInputLabelledBy": "future-custom-dropdown-label",
+    }
