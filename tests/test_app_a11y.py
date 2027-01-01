@@ -233,3 +233,18 @@ def test_a11y_js_asset_exists_with_mutation_observer():
         "funding-filter",
     ):
         assert dropdown_id in content
+
+
+def test_a11y_js_filters_plotly_svg_mutations_and_coalesces_with_raf():
+    content = (REPO_ROOT / "assets" / "a11y.js").read_text(encoding="utf-8")
+    assert "requestAnimationFrame" in content
+    assert "setTimeout" in content
+    for ignored_selector in (
+        ".js-plotly-plot",
+        ".hoverlayer",
+        "svg",
+        ".tooltip",
+        '[role="tooltip"]',
+        ".rc-slider-tooltip",
+    ):
+        assert ignored_selector in content
