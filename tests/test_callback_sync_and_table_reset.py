@@ -441,3 +441,89 @@ def test_http_callbacks_for_table_reset_and_sorted_active_jurisdiction():
         assert active_resp.get_json()["response"]["active-jurisdiction-store"]["data"] == expected
     finally:
         server.testing = prev_testing
+
+
+def test_unpack_shared_filter_state_valid_full_dict():
+    full_state = {
+        "statuses": ["Active Pilot"],
+        "demos": ["Families"],
+        "funding": ["Public ARPA"],
+        "donut_funding": "Public ARPA",
+        "payment_range": [500, 1000],
+        "include_unspecified": False,
+        "cohort_range": [50, 200],
+        "launch_year_range": [2021, 2024],
+        "evaluated_only": True,
+        "outcome_themes": ["Housing Stability"],
+    }
+    assert gbi_app._unpack_shared_filter_state(full_state) == full_state
+
+
+def test_unpack_shared_filter_state_partial_and_empty_dict_defaults():
+    expected_defaults = {
+        "statuses": gbi_app.ALL_STATUSES,
+        "demos": gbi_app.ALL_DEMOS,
+        "funding": gbi_app.ALL_FUNDING,
+        "donut_funding": None,
+        "payment_range": gbi_app.DEFAULT_PAYMENT_RANGE,
+        "include_unspecified": True,
+        "cohort_range": gbi_app.DEFAULT_COHORT_RANGE,
+        "launch_year_range": gbi_app.DEFAULT_LAUNCH_YEAR_RANGE,
+        "evaluated_only": False,
+        "outcome_themes": [],
+    }
+    assert gbi_app._unpack_shared_filter_state({}) == expected_defaults
+
+    partial = {
+        "statuses": ["Active Pilot"],
+        "evaluated_only": True,
+        "outcome_themes": ["Employment"],
+    }
+    unpacked = gbi_app._unpack_shared_filter_state(partial)
+    assert unpacked == {**expected_defaults, **partial}
+
+
+def test_unpack_shared_filter_state_preserves_explicit_none_and_empty_values():
+    explicit_state = {
+        "statuses": None,
+        "demos": [],
+        "funding": [],
+        "donut_funding": None,
+        "payment_range": None,
+        "include_unspecified": None,
+        "cohort_range": None,
+        "launch_year_range": None,
+        "evaluated_only": None,
+        "outcome_themes": None,
+    }
+    unpacked = gbi_app._unpack_shared_filter_state(explicit_state)
+    assert unpacked == explicit_state
+
+    empty_themes_state = {"outcome_themes": []}
+    unpacked_empty = gbi_app._unpack_shared_filter_state(empty_themes_state)
+    assert unpacked_empty["outcome_themes"] == []
+    assert unpacked_empty["outcome_themes"] is empty_themes_state["outcome_themes"]
+
+
+def test_unpack_shared_filter_state_non_dict_inputs_and_fresh_outcome_themes():
+    expected_defaults = {
+        "statuses": gbi_app.ALL_STATUSES,
+        "demos": gbi_app.ALL_DEMOS,
+        "funding": gbi_app.ALL_FUNDING,
+        "donut_funding": None,
+        "payment_range": gbi_app.DEFAULT_PAYMENT_RANGE,
+        "include_unspecified": True,
+        "cohort_range": gbi_app.DEFAULT_COHORT_RANGE,
+        "launch_year_range": gbi_app.DEFAULT_LAUNCH_YEAR_RANGE,
+        "evaluated_only": False,
+        "outcome_themes": [],
+    }
+    for invalid_input in (None, [], ["Active Pilot"], "invalid", 123):
+        assert gbi_app._unpack_shared_filter_state(invalid_input) == expected_defaults
+
+    first = gbi_app._unpack_shared_filter_state(None)
+    second = gbi_app._unpack_shared_filter_state({})
+    assert first["outcome_themes"] is not second["outcome_themes"]
+    first["outcome_themes"].append("Mutated")
+    assert second["outcome_themes"] == []
+    assert gbi_app._unpack_shared_filter_state(None)["outcome_themes"] == []

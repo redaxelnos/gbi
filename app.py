@@ -4789,6 +4789,23 @@ def sync_shared_filter_state(
     }
 
 
+def _unpack_shared_filter_state(filter_state):
+    """Return all ten shared-filter-store keys with defaults matching the store schema."""
+    state = filter_state if isinstance(filter_state, dict) else {}
+    return {
+        "statuses": state.get("statuses", ALL_STATUSES),
+        "demos": state.get("demos", ALL_DEMOS),
+        "funding": state.get("funding", ALL_FUNDING),
+        "donut_funding": state.get("donut_funding"),
+        "payment_range": state.get("payment_range", DEFAULT_PAYMENT_RANGE),
+        "include_unspecified": state.get("include_unspecified", True),
+        "cohort_range": state.get("cohort_range", DEFAULT_COHORT_RANGE),
+        "launch_year_range": state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE),
+        "evaluated_only": state.get("evaluated_only", False),
+        "outcome_themes": state.get("outcome_themes", []),
+    }
+
+
 @app.callback(
     [
         Output("kpi-summary-strip", "children"),
@@ -4961,31 +4978,20 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
     header = [html.I(className=cfg["icon"], **{"aria-hidden": "true"}), cfg["header"]]
     subtitle = cfg["subtitle"]
 
-    state = filter_state if isinstance(filter_state, dict) else {}
-    statuses = state.get("statuses", ALL_STATUSES)
-    demos = state.get("demos", ALL_DEMOS)
-    funding = state.get("funding", ALL_FUNDING)
-    donut_funding = state.get("donut_funding")
-    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
-    include_unspecified = state.get("include_unspecified", True)
-    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
-    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
-    evaluated_only = state.get("evaluated_only", False)
-    outcome_themes = state.get("outcome_themes", [])
-
+    filters = _unpack_shared_filter_state(filter_state)
     fig, status_msg, alert_msg = render_vendor_chart(
         active_tab,
-        statuses,
-        demos,
-        funding,
-        donut_funding=donut_funding,
+        filters["statuses"],
+        filters["demos"],
+        filters["funding"],
+        donut_funding=filters["donut_funding"],
         partner_column=layer,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-        evaluated_only=evaluated_only,
-        selected_themes=outcome_themes,
+        payment_range=filters["payment_range"],
+        include_unspecified=filters["include_unspecified"],
+        cohort_range=filters["cohort_range"],
+        launch_year_range=filters["launch_year_range"],
+        evaluated_only=filters["evaluated_only"],
+        selected_themes=filters["outcome_themes"],
     )
     return fig, header, subtitle, status_msg, alert_msg
 
@@ -5005,28 +5011,18 @@ def _update_vendor_a11y_summary_callback(active_tab, partner_layer, filter_state
     if active_tab != "tab-market":
         return dash.no_update, dash.no_update
     layer = partner_layer if partner_layer in PARTNER_LAYER_CONFIG else "Intake_Partner"
-    state = filter_state if isinstance(filter_state, dict) else {}
-    statuses = state.get("statuses", ALL_STATUSES)
-    demos = state.get("demos", ALL_DEMOS)
-    funding = state.get("funding", ALL_FUNDING)
-    donut_funding = state.get("donut_funding")
-    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
-    include_unspecified = state.get("include_unspecified", True)
-    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
-    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
-    evaluated_only = state.get("evaluated_only", False)
-    outcome_themes = state.get("outcome_themes", [])
+    filters = _unpack_shared_filter_state(filter_state)
     filtered_df = filter_dataframe(
-        statuses,
-        demos,
-        funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-        evaluated_only=evaluated_only,
-        selected_themes=outcome_themes,
+        filters["statuses"],
+        filters["demos"],
+        filters["funding"],
+        filters["donut_funding"],
+        payment_range=filters["payment_range"],
+        include_unspecified=filters["include_unspecified"],
+        cohort_range=filters["cohort_range"],
+        launch_year_range=filters["launch_year_range"],
+        evaluated_only=filters["evaluated_only"],
+        selected_themes=filters["outcome_themes"],
     )
     return build_vendor_a11y_summary(filtered_df, layer)
 
@@ -5073,41 +5069,31 @@ def update_directory_table(
 def sync_directory_from_filter_store(filter_state, active_tab="tab-2"):
     if active_tab != "tab-2":
         return dash.no_update, dash.no_update, dash.no_update, dash.no_update
-    state = filter_state if isinstance(filter_state, dict) else {}
-    statuses = state.get("statuses", ALL_STATUSES)
-    demos = state.get("demos", ALL_DEMOS)
-    funding = state.get("funding", ALL_FUNDING)
-    donut_funding = state.get("donut_funding")
-    payment_range = state.get("payment_range", DEFAULT_PAYMENT_RANGE)
-    include_unspecified = state.get("include_unspecified", True)
-    cohort_range = state.get("cohort_range", DEFAULT_COHORT_RANGE)
-    launch_year_range = state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE)
-    evaluated_only = state.get("evaluated_only", False)
-    outcome_themes = state.get("outcome_themes", [])
+    filters = _unpack_shared_filter_state(filter_state)
     records, page = update_directory_table(
-        statuses,
-        demos,
-        funding,
-        donut_funding,
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-        evaluated_only=evaluated_only,
-        selected_themes=outcome_themes,
+        filters["statuses"],
+        filters["demos"],
+        filters["funding"],
+        filters["donut_funding"],
+        payment_range=filters["payment_range"],
+        include_unspecified=filters["include_unspecified"],
+        cohort_range=filters["cohort_range"],
+        launch_year_range=filters["launch_year_range"],
+        evaluated_only=filters["evaluated_only"],
+        selected_themes=filters["outcome_themes"],
     )
     badge_text, badge_color = build_active_filter_badge(
-        statuses,
-        demos,
-        funding,
-        donut_funding,
+        filters["statuses"],
+        filters["demos"],
+        filters["funding"],
+        filters["donut_funding"],
         len(records),
-        payment_range=payment_range,
-        include_unspecified=include_unspecified,
-        cohort_range=cohort_range,
-        launch_year_range=launch_year_range,
-        evaluated_only=evaluated_only,
-        selected_themes=outcome_themes,
+        payment_range=filters["payment_range"],
+        include_unspecified=filters["include_unspecified"],
+        cohort_range=filters["cohort_range"],
+        launch_year_range=filters["launch_year_range"],
+        evaluated_only=filters["evaluated_only"],
+        selected_themes=filters["outcome_themes"],
     )
     return records, page, badge_text, badge_color
 
@@ -6898,18 +6884,18 @@ def download_comparison_csv(n_clicks, pinned_pilots):
 def download_full_directory_csv(n_clicks, filter_state):
     if not n_clicks:
         return dash.no_update
-    state = filter_state if isinstance(filter_state, dict) else {}
+    filters = _unpack_shared_filter_state(filter_state)
     filtered_df = filter_dataframe(
-        state.get("statuses", ALL_STATUSES),
-        state.get("demos", ALL_DEMOS),
-        state.get("funding", ALL_FUNDING),
-        state.get("donut_funding"),
-        payment_range=state.get("payment_range", DEFAULT_PAYMENT_RANGE),
-        include_unspecified=state.get("include_unspecified", True),
-        cohort_range=state.get("cohort_range", DEFAULT_COHORT_RANGE),
-        launch_year_range=state.get("launch_year_range", DEFAULT_LAUNCH_YEAR_RANGE),
-        evaluated_only=state.get("evaluated_only", False),
-        selected_themes=state.get("outcome_themes", []),
+        filters["statuses"],
+        filters["demos"],
+        filters["funding"],
+        filters["donut_funding"],
+        payment_range=filters["payment_range"],
+        include_unspecified=filters["include_unspecified"],
+        cohort_range=filters["cohort_range"],
+        launch_year_range=filters["launch_year_range"],
+        evaluated_only=filters["evaluated_only"],
+        selected_themes=filters["outcome_themes"],
     )
     csv_text = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS)
     return dcc.send_string(csv_text, "gbi_full_cited_directory_27cols.csv")
