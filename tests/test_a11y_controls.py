@@ -1,12 +1,16 @@
 """Tests for keyboard program selection, DataTable drawer activation, and funding filter sync."""
 
+import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
 import dash
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -235,3 +239,251 @@ def test_a11y_js_wires_range_slider_and_datatable_control_labels():
     assert '".current-page"' in a11y_js
     assert '"Current page number"' in a11y_js
     assert "characterData: true" in a11y_js
+
+
+def test_a11y_js_filters_hover_mutations_and_coalesces_raf():
+    node_bin = shutil.which("node")
+    if not node_bin:
+        pytest.skip("node executable not available")
+
+    a11y_js_path = REPO_ROOT / "assets" / "a11y.js"
+    harness = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+const code = fs.readFileSync(process.argv[1], "utf8");
+
+function selectorMatchesEl(el, selector) {
+  return selector.split(",").some((raw) => {
+    const part = raw.trim();
+    if (!part) return false;
+    if (part.startsWith("#")) return el.id === part.slice(1);
+    if (part.startsWith(".")) return (el.classes || []).includes(part.slice(1));
+    if (part === '[role="tooltip"]') return el.role === "tooltip";
+    return (el.tagName || "").toLowerCase() === part.toLowerCase();
+  });
+}
+
+function makeEl({ id = "", classes = [], tagName = "DIV", role = "", parent = null, descendants = [] } = {}) {
+  const el = {
+    nodeType: 1,
+    id,
+    classes,
+    tagName,
+    role,
+    parentElement: parent,
+    parentNode: parent,
+    matches(sel) {
+      return selectorMatchesEl(el, sel);
+    },
+    closest(sel) {
+      let cur = el;
+      while (cur) {
+        if (cur.nodeType === 1 && selectorMatchesEl(cur, sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    },
+    querySelector(sel) {
+      for (const child of descendants) {
+        if (child.matches(sel)) return child;
+        const nested = child.querySelector(sel);
+        if (nested) return nested;
+      }
+      return null;
+    },
+  };
+  return el;
+}
+
+function createHarness({ withRaf = true } = {}) {
+  let observerCb = null;
+  const queriedIds = [];
+  const rafQueue = [];
+  const timeoutQueue = [];
+
+  const body = makeEl({ tagName: "BODY" });
+  const doc = {
+    readyState: "complete",
+    body,
+    getElementById(id) {
+      queriedIds.push(id);
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    },
+    addEventListener() {},
+  };
+
+  const win = {
+    location: { origin: "https://example.org", pathname: "/", search: "" },
+    dash_clientside: {},
+  };
+  if (withRaf) {
+    win.requestAnimationFrame = (fn) => {
+      rafQueue.push(fn);
+      return rafQueue.length;
+    };
+  }
+
+  const sandbox = {
+    window: win,
+    document: doc,
+    navigator: {},
+    setTimeout(fn) {
+      timeoutQueue.push(fn);
+      return timeoutQueue.length;
+    },
+    MutationObserver: class {
+      constructor(cb) {
+        observerCb = cb;
+      }
+      observe() {}
+    },
+  };
+  if (withRaf) {
+    sandbox.requestAnimationFrame = win.requestAnimationFrame;
+  }
+
+  vm.runInNewContext(code, sandbox);
+  queriedIds.length = 0;
+
+  return { body, observerCb, queriedIds, rafQueue, timeoutQueue };
+}
+
+const results = {};
+
+// 1. Burst Plotly/SVG/tooltip mutations trigger zero rescans and zero rAF calls
+{
+  const { body, observerCb, queriedIds, rafQueue } = createHarness({ withRaf: true });
+  const plot = makeEl({ classes: ["js-plotly-plot"], parent: body });
+  const hover = makeEl({ classes: ["hoverlayer"], parent: plot });
+  const svgEl = makeEl({ tagName: "SVG", parent: plot });
+  const svgText = { nodeType: 3, parentElement: svgEl };
+  const bsTooltip = makeEl({ classes: ["tooltip"], role: "tooltip", parent: body });
+  const slider = makeEl({ id: "monthly-payment-filter", parent: body });
+  const sliderTooltip = makeEl({ classes: ["rc-slider-tooltip"], parent: slider });
+
+  for (let i = 0; i < 200; i++) {
+    observerCb([
+      { type: "childList", target: hover, addedNodes: [hover], removedNodes: [] },
+      { type: "characterData", target: svgText, addedNodes: [], removedNodes: [] },
+      { type: "childList", target: body, addedNodes: [bsTooltip], removedNodes: [] },
+      { type: "childList", target: slider, addedNodes: [sliderTooltip], removedNodes: [] },
+    ]);
+  }
+  results.burstHover = { rafCount: rafQueue.length, queriedCount: queriedIds.length };
+}
+
+// 2. characterData outside DataTable/Offcanvas is ignored; inside DataTable/Offcanvas runs only that section
+{
+  const { body, observerCb, queriedIds, rafQueue } = createHarness({ withRaf: true });
+  const unrelated = makeEl({ id: "kpi-card", parent: body });
+  observerCb([{ type: "characterData", target: { nodeType: 3, parentElement: unrelated } }]);
+  const unrelatedRaf = rafQueue.length;
+
+  const dt = makeEl({ id: "datatable-interactivity", parent: body });
+  const dtCell = makeEl({ tagName: "TD", parent: dt });
+  observerCb([{ type: "characterData", target: { nodeType: 3, parentElement: dtCell } }]);
+  const dtRaf = rafQueue.length;
+  while (rafQueue.length) rafQueue.shift()();
+  const dtQueried = queriedIds.slice();
+  queriedIds.length = 0;
+
+  const offcanvas = makeEl({ id: "offcanvas-details", parent: body });
+  const offTitle = makeEl({ classes: ["offcanvas-title"], parent: offcanvas });
+  observerCb([{ type: "characterData", target: { nodeType: 3, parentElement: offTitle } }]);
+  const offRaf = rafQueue.length;
+  while (rafQueue.length) rafQueue.shift()();
+  const offQueried = queriedIds.slice();
+
+  results.charData = { unrelatedRaf, dtRaf, dtQueried, offRaf, offQueried };
+}
+
+// 3. Multiple relevant mutations coalesce into a single rAF flush
+{
+  const { body, observerCb, queriedIds, rafQueue } = createHarness({ withRaf: true });
+  const dropdown = makeEl({ id: "jurisdiction-search", parent: body });
+  const slider = makeEl({ id: "cohort-size-filter", parent: body });
+  const childA = makeEl({ tagName: "INPUT", parent: dropdown });
+  const childB = makeEl({ tagName: "DIV", parent: slider });
+
+  observerCb([{ type: "childList", target: dropdown, addedNodes: [childA], removedNodes: [] }]);
+  observerCb([{ type: "childList", target: slider, addedNodes: [childB], removedNodes: [] }]);
+  const rafBeforeFlush = rafQueue.length;
+  while (rafQueue.length) rafQueue.shift()();
+
+  results.coalesced = {
+    rafBeforeFlush,
+    queriedIds: queriedIds.slice(),
+  };
+}
+
+// 4. Ancestor mount containing a managed ID marks all sections dirty as a safe fallback
+{
+  const { body, observerCb, queriedIds, rafQueue } = createHarness({ withRaf: true });
+  const dt = makeEl({ id: "datatable-interactivity" });
+  const tabWrapper = makeEl({ id: "tab-2-panel", descendants: [dt] });
+
+  observerCb([{ type: "childList", target: body, addedNodes: [tabWrapper], removedNodes: [] }]);
+  const rafCount = rafQueue.length;
+  while (rafQueue.length) rafQueue.shift()();
+
+  results.ancestorMount = {
+    rafCount,
+    hasDropdown: queriedIds.includes("jurisdiction-search"),
+    hasSlider: queriedIds.includes("monthly-payment-filter"),
+    hasTabs: queriedIds.includes("tabs"),
+    hasDataTable: queriedIds.includes("datatable-interactivity"),
+    hasOffcanvas: queriedIds.includes("offcanvas-details"),
+  };
+}
+
+// 5. Fallback to setTimeout when requestAnimationFrame is unavailable
+{
+  const { body, observerCb, queriedIds, timeoutQueue } = createHarness({ withRaf: false });
+  const offcanvas = makeEl({ id: "offcanvas-details", parent: body });
+  const title = makeEl({ classes: ["offcanvas-title"], parent: offcanvas });
+  observerCb([{ type: "childList", target: offcanvas, addedNodes: [title], removedNodes: [] }]);
+  const timeoutCount = timeoutQueue.length;
+  while (timeoutQueue.length) timeoutQueue.shift()();
+
+  results.setTimeoutFallback = { timeoutCount, queriedIds: queriedIds.slice() };
+}
+
+process.stdout.write(JSON.stringify(results));
+"""
+    proc = subprocess.run(
+        [node_bin, "-e", harness, str(a11y_js_path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    results = json.loads(proc.stdout)
+
+    assert results["burstHover"] == {"rafCount": 0, "queriedCount": 0}
+
+    assert results["charData"]["unrelatedRaf"] == 0
+    assert results["charData"]["dtRaf"] == 1
+    assert results["charData"]["dtQueried"] == ["datatable-interactivity"]
+    assert results["charData"]["offRaf"] == 1
+    assert results["charData"]["offQueried"] == ["offcanvas-details"]
+
+    assert results["coalesced"]["rafBeforeFlush"] == 1
+    assert "jurisdiction-search" in results["coalesced"]["queriedIds"]
+    assert "cohort-size-filter" in results["coalesced"]["queriedIds"]
+    assert "datatable-interactivity" not in results["coalesced"]["queriedIds"]
+    assert "offcanvas-details" not in results["coalesced"]["queriedIds"]
+
+    assert results["ancestorMount"] == {
+        "rafCount": 1,
+        "hasDropdown": True,
+        "hasSlider": True,
+        "hasTabs": True,
+        "hasDataTable": True,
+        "hasOffcanvas": True,
+    }
+
+    assert results["setTimeoutFallback"]["timeoutCount"] == 1
+    assert results["setTimeoutFallback"]["queriedIds"] == ["offcanvas-details"]

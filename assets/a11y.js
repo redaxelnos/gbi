@@ -265,6 +265,43 @@
     });
   }
 
+  const IGNORED_MUTATION_SELECTOR =
+    '.js-plotly-plot, .hoverlayer, svg, .tooltip, [role="tooltip"], .rc-slider-tooltip';
+
+  const DROPDOWN_SECTION_SELECTOR = DROPDOWN_LABEL_MAP.flatMap(({ containerId, labelId }) => [
+    `#${containerId}`,
+    `#${labelId}`,
+  ])
+    .concat(["#status-filter", "#status-filter-legend"])
+    .join(", ");
+
+  const RANGE_SLIDER_SECTION_SELECTOR = RANGE_SLIDER_LABEL_MAP.flatMap(
+    ({ containerId, labelId }) => [`#${containerId}`, `#${labelId}`]
+  ).join(", ");
+
+  const TABS_SECTION_SELECTOR = "#tabs";
+  const TAB_PANEL_SELECTOR = TAB_PANEL_IDS.map((id) => `#${id}`).join(", ");
+  const DATATABLE_SECTION_SELECTOR = "#datatable-interactivity, #directory-table-heading";
+  const OFFCANVAS_SECTION_SELECTOR = "#offcanvas-details";
+  const MANAGED_SECTION_SELECTOR = [
+    DROPDOWN_SECTION_SELECTOR,
+    RANGE_SLIDER_SECTION_SELECTOR,
+    TABS_SECTION_SELECTOR,
+    TAB_PANEL_SELECTOR,
+    DATATABLE_SECTION_SELECTOR,
+    OFFCANVAS_SECTION_SELECTOR,
+  ].join(", ");
+
+  const dirtySections = {
+    dropdowns: false,
+    sliders: false,
+    tabs: false,
+    datatable: false,
+    offcanvas: false,
+  };
+
+  let scheduledFlush = false;
+
   function applyA11yAttributes() {
     applyDropdownLabels();
     applyRangeSliderLabels();
@@ -273,13 +310,217 @@
     applyOffcanvasLabel();
   }
 
+  function hasDirtySections() {
+    return (
+      dirtySections.dropdowns ||
+      dirtySections.sliders ||
+      dirtySections.tabs ||
+      dirtySections.datatable ||
+      dirtySections.offcanvas
+    );
+  }
+
+  function markAllDirty() {
+    dirtySections.dropdowns = true;
+    dirtySections.sliders = true;
+    dirtySections.tabs = true;
+    dirtySections.datatable = true;
+    dirtySections.offcanvas = true;
+  }
+
+  function resolveTargetElement(node) {
+    if (!node) {
+      return null;
+    }
+    if (node.nodeType === 1) {
+      return node;
+    }
+    if (node.parentElement) {
+      return node.parentElement;
+    }
+    if (node.parentNode && node.parentNode.nodeType === 1) {
+      return node.parentNode;
+    }
+    return null;
+  }
+
+  function isIgnoredMutationElement(node) {
+    if (!node || node.nodeType !== 1 || typeof node.closest !== "function") {
+      return false;
+    }
+    return Boolean(node.closest(IGNORED_MUTATION_SELECTOR));
+  }
+
+  function isOnlyIgnoredChildListNodes(record) {
+    const added = record.addedNodes;
+    const removed = record.removedNodes;
+    const addedLen = added ? added.length : 0;
+    const removedLen = removed ? removed.length : 0;
+    if (addedLen === 0 && removedLen === 0) {
+      return false;
+    }
+    for (let i = 0; i < addedLen; i += 1) {
+      if (!isIgnoredMutationElement(added[i])) {
+        return false;
+      }
+    }
+    for (let i = 0; i < removedLen; i += 1) {
+      if (!isIgnoredMutationElement(removed[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function markDirtyForElement(el) {
+    if (!el || typeof el.closest !== "function") {
+      return false;
+    }
+    let matched = false;
+    if (el.closest(DROPDOWN_SECTION_SELECTOR)) {
+      dirtySections.dropdowns = true;
+      matched = true;
+    }
+    if (el.closest(RANGE_SLIDER_SECTION_SELECTOR)) {
+      dirtySections.sliders = true;
+      matched = true;
+    }
+    if (el.closest(TABS_SECTION_SELECTOR)) {
+      dirtySections.tabs = true;
+      matched = true;
+    }
+    if (el.closest(DATATABLE_SECTION_SELECTOR)) {
+      dirtySections.datatable = true;
+      matched = true;
+    }
+    if (el.closest(OFFCANVAS_SECTION_SELECTOR)) {
+      dirtySections.offcanvas = true;
+      matched = true;
+    }
+    return matched;
+  }
+
+  function inspectAddedNodes(addedNodes) {
+    if (!addedNodes || !addedNodes.length) {
+      return;
+    }
+    for (let i = 0; i < addedNodes.length; i += 1) {
+      const node = addedNodes[i];
+      if (!node || node.nodeType !== 1 || isIgnoredMutationElement(node)) {
+        continue;
+      }
+      if (markDirtyForElement(node)) {
+        continue;
+      }
+      if (typeof node.matches === "function" && node.matches(TAB_PANEL_SELECTOR)) {
+        dirtySections.tabs = true;
+      }
+      if (
+        typeof node.querySelector === "function" &&
+        node.querySelector(MANAGED_SECTION_SELECTOR)
+      ) {
+        markAllDirty();
+        return;
+      }
+    }
+  }
+
+  function flushDirtyA11yAttributes() {
+    scheduledFlush = false;
+
+    const runDropdowns = dirtySections.dropdowns;
+    const runSliders = dirtySections.sliders;
+    const runTabs = dirtySections.tabs;
+    const runDataTable = dirtySections.datatable;
+    const runOffcanvas = dirtySections.offcanvas;
+
+    dirtySections.dropdowns = false;
+    dirtySections.sliders = false;
+    dirtySections.tabs = false;
+    dirtySections.datatable = false;
+    dirtySections.offcanvas = false;
+
+    if (runDropdowns && runSliders && runTabs && runDataTable && runOffcanvas) {
+      applyA11yAttributes();
+      return;
+    }
+    if (runDropdowns) {
+      applyDropdownLabels();
+    }
+    if (runSliders) {
+      applyRangeSliderLabels();
+    }
+    if (runTabs) {
+      applyTabPanelControls();
+    }
+    if (runDataTable) {
+      applyDataTableLabels();
+    }
+    if (runOffcanvas) {
+      applyOffcanvasLabel();
+    }
+  }
+
+  function scheduleA11yFlush() {
+    if (scheduledFlush || !hasDirtySections()) {
+      return;
+    }
+    scheduledFlush = true;
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(flushDirtyA11yAttributes);
+    } else if (window && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(flushDirtyA11yAttributes);
+    } else if (typeof setTimeout === "function") {
+      setTimeout(flushDirtyA11yAttributes, 0);
+    } else {
+      flushDirtyA11yAttributes();
+    }
+  }
+
+  function handleMutations(mutations) {
+    if (!mutations || !mutations.length) {
+      return;
+    }
+    for (let i = 0; i < mutations.length; i += 1) {
+      const record = mutations[i];
+      if (!record) {
+        continue;
+      }
+      const targetEl = resolveTargetElement(record.target);
+      if (!targetEl || isIgnoredMutationElement(targetEl)) {
+        continue;
+      }
+
+      if (record.type === "characterData") {
+        if (typeof targetEl.closest === "function") {
+          if (targetEl.closest("#datatable-interactivity")) {
+            dirtySections.datatable = true;
+          }
+          if (targetEl.closest("#offcanvas-details")) {
+            dirtySections.offcanvas = true;
+          }
+        }
+        continue;
+      }
+
+      if (record.type === "childList") {
+        if (isOnlyIgnoredChildListNodes(record)) {
+          continue;
+        }
+        if (!markDirtyForElement(targetEl)) {
+          inspectAddedNodes(record.addedNodes);
+        }
+      }
+    }
+
+    scheduleA11yFlush();
+  }
+
   function init() {
     applyA11yAttributes();
     registerTooltipEscapeDismissal();
 
-    const observer = new MutationObserver(() => {
-      applyA11yAttributes();
-    });
+    const observer = new MutationObserver(handleMutations);
 
     if (document.body) {
       observer.observe(document.body, {
