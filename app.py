@@ -1314,9 +1314,7 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
             "Primary Source",
             lambda r: _fmt_external_link(
                 r.get("Source_URL"),
-                str(r.get("Source_URL")).strip()
-                if _is_populated(r.get("Source_URL"))
-                else "Source",
+                "Open primary source",
                 fallback="N/A",
                 aria_label=f"Open primary source for {r.get('Jurisdiction', 'pilot')}",
             ),
@@ -3676,11 +3674,12 @@ app.layout = dbc.Container(
                                                                 className="mb-3",
                                                             ),
                                                             html.Hr(className="my-2"),
-                                                            html.Div(
+                                                            html.Fieldset(
                                                                 [
-                                                                    html.Div(
+                                                                    html.Legend(
                                                                         "8. Evaluation & Outcomes:",
-                                                                        className="fw-bold mb-2 text-dark small",
+                                                                        id="evaluation-outcomes-legend",
+                                                                        className="fw-bold mb-2 text-dark small float-none w-auto px-0",
                                                                     ),
                                                                     dbc.Checkbox(
                                                                         id="evaluated-only-filter",
@@ -3709,6 +3708,7 @@ app.layout = dbc.Container(
                                                                         className="mb-3",
                                                                     ),
                                                                 ],
+                                                                className="border-0 p-0 m-0",
                                                             ),
                                                             dbc.Button(
                                                                 "Reset All Filters",
