@@ -11,6 +11,7 @@ import dash
 import dash_bootstrap_components as dbc
 import pytest
 from dash import html
+from dash.exceptions import PreventUpdate
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -315,3 +316,316 @@ def test_funding_donut_click_routes_exclusively_through_sync_funding_from_donut(
         gbi_app.sync_funding_from_donut({"points": [{"label": "Public ARPA"}]}, updated)
         is dash.no_update
     )
+
+
+# ---------------------------------------------------------------------------
+# 5. Tab 1 sub-view visibility guards (outcomes, timeline, map) & outcomes dedup
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("inactive_tab", ["tab-market", "tab-2", None])
+def test_outcomes_and_timeline_callbacks_gate_when_tab_inactive(inactive_tab):
+    with patch.object(gbi_app, "filter_dataframe", wraps=gbi_app.filter_dataframe) as spy:
+        with pytest.raises(PreventUpdate):
+            gbi_app.update_outcomes_synthesis_callback(
+                gbi_app.ALL_STATUSES,
+                gbi_app.ALL_DEMOS,
+                gbi_app.ALL_FUNDING,
+                None,
+                active_tab=inactive_tab,
+                primary_view="outcomes",
+            )
+        with pytest.raises(PreventUpdate):
+            gbi_app.update_pilot_timeline_callback(
+                gbi_app.ALL_STATUSES,
+                gbi_app.ALL_DEMOS,
+                gbi_app.ALL_FUNDING,
+                None,
+                active_tab=inactive_tab,
+                primary_view="timeline",
+            )
+
+    assert spy.call_count == 0
+
+
+def test_tab1_map_view_gates_outcomes_and_timeline_callbacks():
+    with patch.object(gbi_app, "filter_dataframe", wraps=gbi_app.filter_dataframe) as spy:
+        with pytest.raises(PreventUpdate):
+            gbi_app.update_outcomes_synthesis_callback(
+                ["Completed"],
+                gbi_app.ALL_DEMOS,
+                gbi_app.ALL_FUNDING,
+                None,
+                active_tab="tab-1",
+                primary_view="map",
+            )
+        with pytest.raises(PreventUpdate):
+            gbi_app.update_pilot_timeline_callback(
+                ["Completed"],
+                gbi_app.ALL_DEMOS,
+                gbi_app.ALL_FUNDING,
+                None,
+                active_tab="tab-1",
+                primary_view="map",
+            )
+
+    assert spy.call_count == 0
+
+
+@pytest.mark.parametrize("hidden_map_view", ["timeline", "outcomes"])
+def test_non_map_primary_view_skips_map_builders_but_updates_donut_and_matrix(hidden_map_view):
+    statuses = ["Completed"]
+    expected_df = gbi_app.filter_dataframe(statuses, gbi_app.ALL_DEMOS, gbi_app.ALL_FUNDING, None)
+
+    with (
+        patch.object(gbi_app, "_build_map_figure", wraps=gbi_app._build_map_figure) as map_fig_spy,
+        patch.object(
+            gbi_app, "_build_map_a11y_summary", wraps=gbi_app._build_map_a11y_summary
+        ) as map_a11y_spy,
+    ):
+        fig_map, fig_donut, fig_matrix, search_opts, status_msg, alert_msg = (
+            gbi_app._update_dashboards_callback(
+                gbi_app.DEFAULT_METRIC,
+                statuses,
+                gbi_app.ALL_DEMOS,
+                gbi_app.ALL_FUNDING,
+                0,
+                "tab-1",
+                primary_view=hidden_map_view,
+            )
+        )
+        (
+            map_summary,
+            map_table,
+            donut_summary,
+            donut_table,
+            matrix_summary,
+            matrix_table,
+        ) = gbi_app.update_dashboard_a11y_summaries(
+            gbi_app.DEFAULT_METRIC,
+            statuses,
+            gbi_app.ALL_DEMOS,
+            gbi_app.ALL_FUNDING,
+            None,
+            "tab-1",
+            primary_view=hidden_map_view,
+        )
+
+    assert map_fig_spy.call_count == 0
+    assert map_a11y_spy.call_count == 0
+
+    assert fig_map is dash.no_update
+    assert fig_donut is not dash.no_update
+    assert fig_matrix is not dash.no_update
+    assert len(search_opts) == len(expected_df)
+    assert f"showing {len(expected_df)} programs" in status_msg
+    assert alert_msg == ""
+
+    assert map_summary is dash.no_update
+    assert map_table is dash.no_update
+    assert isinstance(donut_summary, html.P)
+    assert isinstance(donut_table, dbc.Table)
+    assert isinstance(matrix_summary, html.P)
+    assert isinstance(matrix_table, dbc.Table)
+
+
+def test_switching_primary_view_refreshes_newly_visible_view_and_isolates_map_return():
+    statuses = ["Completed"]
+    demos = gbi_app.ALL_DEMOS
+    funding = gbi_app.ALL_FUNDING
+    expected_df = gbi_app.filter_dataframe(statuses, demos, funding, None)
+    fake_toggle_ctx = type("Ctx", (), {"triggered_id": "primary-view-toggle"})()
+
+    # Switching away from map skips all work in dashboard and a11y callbacks
+    with (
+        patch.object(gbi_app, "ctx", fake_toggle_ctx),
+        patch.object(gbi_app, "filter_dataframe", wraps=gbi_app.filter_dataframe) as filter_spy,
+    ):
+        dash_away = gbi_app._update_dashboards_callback(
+            gbi_app.DEFAULT_METRIC, statuses, demos, funding, 0, "tab-1", primary_view="timeline"
+        )
+        a11y_away = gbi_app.update_dashboard_a11y_summaries(
+            gbi_app.DEFAULT_METRIC, statuses, demos, funding, None, "tab-1", primary_view="timeline"
+        )
+    assert dash_away == (dash.no_update,) * 6
+    assert a11y_away == (dash.no_update,) * 6
+    assert filter_spy.call_count == 0
+
+    # Switching to timeline renders fresh timeline outputs while outcomes stays gated
+    fig_timeline, timeline_summary, timeline_table = gbi_app.update_pilot_timeline_callback(
+        statuses, demos, funding, None, active_tab="tab-1", primary_view="timeline"
+    )
+    assert len(fig_timeline.data) >= 1
+    assert isinstance(timeline_summary, html.P)
+    assert isinstance(timeline_table, dbc.Table)
+    with pytest.raises(PreventUpdate):
+        gbi_app.update_outcomes_synthesis_callback(
+            statuses, demos, funding, None, active_tab="tab-1", primary_view="timeline"
+        )
+
+    # Switching to outcomes renders fresh outcomes outputs while timeline stays gated
+    outcomes_out = gbi_app.update_outcomes_synthesis_callback(
+        statuses, demos, funding, None, active_tab="tab-1", primary_view="outcomes"
+    )
+    assert outcomes_out[0] is None
+    assert outcomes_out[1] == {"display": "block"}
+    assert len(outcomes_out[2].data) >= 1
+    assert len(outcomes_out[5].data) >= 1
+    with pytest.raises(PreventUpdate):
+        gbi_app.update_pilot_timeline_callback(
+            statuses, demos, funding, None, active_tab="tab-1", primary_view="outcomes"
+        )
+
+    # Returning to map updates only gbi-map, map-summary, and map-table
+    with (
+        patch.object(gbi_app, "ctx", fake_toggle_ctx),
+        patch.object(
+            gbi_app, "_build_donut_figure", wraps=gbi_app._build_donut_figure
+        ) as donut_spy,
+        patch.object(
+            gbi_app, "_build_risk_matrix_figure", wraps=gbi_app._build_risk_matrix_figure
+        ) as matrix_spy,
+    ):
+        fig_map, fig_donut, fig_matrix, search_opts, status_msg, alert_msg = (
+            gbi_app._update_dashboards_callback(
+                gbi_app.DEFAULT_METRIC, statuses, demos, funding, 0, "tab-1", primary_view="map"
+            )
+        )
+        (
+            map_summary,
+            map_table,
+            donut_summary,
+            donut_table,
+            matrix_summary,
+            matrix_table,
+        ) = gbi_app.update_dashboard_a11y_summaries(
+            gbi_app.DEFAULT_METRIC, statuses, demos, funding, None, "tab-1", primary_view="map"
+        )
+
+    assert fig_map is not dash.no_update
+    assert len(fig_map.data[-1].lat) == len(expected_df)
+    assert fig_donut is dash.no_update
+    assert fig_matrix is dash.no_update
+    assert search_opts is dash.no_update
+    assert status_msg is dash.no_update
+    assert alert_msg is dash.no_update
+    assert donut_spy.call_count == 0
+    assert matrix_spy.call_count == 0
+
+    assert isinstance(map_summary, html.P)
+    assert isinstance(map_table, dbc.Table)
+    assert donut_summary is dash.no_update
+    assert donut_table is dash.no_update
+    assert matrix_summary is dash.no_update
+    assert matrix_table is dash.no_update
+
+
+@pytest.mark.parametrize("hidden_map_view", ["timeline", "outcomes"])
+def test_metric_toggle_while_off_map_skips_map_figure_and_map_summary(hidden_map_view):
+    fake_metric_ctx = type("Ctx", (), {"triggered_id": "metric-toggle"})()
+
+    with (
+        patch.object(gbi_app, "ctx", fake_metric_ctx),
+        patch.object(gbi_app, "_build_map_figure", wraps=gbi_app._build_map_figure) as map_fig_spy,
+        patch.object(
+            gbi_app, "_build_map_a11y_summary", wraps=gbi_app._build_map_a11y_summary
+        ) as map_a11y_spy,
+    ):
+        fig_map, fig_donut, fig_matrix, search_opts, status_msg, alert_msg = (
+            gbi_app._update_dashboards_callback(
+                "Need_Index",
+                gbi_app.ALL_STATUSES,
+                gbi_app.ALL_DEMOS,
+                gbi_app.ALL_FUNDING,
+                0,
+                "tab-1",
+                primary_view=hidden_map_view,
+            )
+        )
+        a11y_out = gbi_app.update_dashboard_a11y_summaries(
+            "Need_Index",
+            gbi_app.ALL_STATUSES,
+            gbi_app.ALL_DEMOS,
+            gbi_app.ALL_FUNDING,
+            None,
+            "tab-1",
+            primary_view=hidden_map_view,
+        )
+
+    assert map_fig_spy.call_count == 0
+    assert map_a11y_spy.call_count == 0
+    assert fig_map is dash.no_update
+    assert fig_donut is dash.no_update
+    assert fig_matrix is dash.no_update
+    assert search_opts is dash.no_update
+    assert "Structural Need Index" in status_msg
+    assert alert_msg == ""
+    assert a11y_out == (dash.no_update,) * 6
+
+
+def test_tab1_callbacks_register_tab_and_primary_view_inputs_in_callback_map():
+    outcomes_key = next(
+        key for key in gbi_app.app.callback_map if "outcomes-theme-chart.figure" in key
+    )
+    outcomes_inputs = {
+        (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[outcomes_key]["inputs"]
+    }
+    assert ("tabs", "active_tab") in outcomes_inputs
+    assert ("primary-view-toggle", "value") in outcomes_inputs
+
+    timeline_key = next(
+        key for key in gbi_app.app.callback_map if "pilot-timeline-chart.figure" in key
+    )
+    timeline_inputs = {
+        (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[timeline_key]["inputs"]
+    }
+    assert ("tabs", "active_tab") in timeline_inputs
+    assert ("primary-view-toggle", "value") in timeline_inputs
+
+    dash_key = next(
+        key
+        for key in gbi_app.app.callback_map
+        if "gbi-map.figure" in key and "funding-donut.figure" in key
+    )
+    dash_inputs = {
+        (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[dash_key]["inputs"]
+    }
+    assert ("tabs", "active_tab") in dash_inputs
+    assert ("primary-view-toggle", "value") in dash_inputs
+
+    a11y_key = next(
+        key
+        for key in gbi_app.app.callback_map
+        if "map-summary.children" in key and "donut-summary.children" in key
+    )
+    a11y_inputs = {
+        (inp["id"], inp["property"]) for inp in gbi_app.app.callback_map[a11y_key]["inputs"]
+    }
+    assert ("tabs", "active_tab") in a11y_inputs
+    assert ("primary-view-toggle", "value") in a11y_inputs
+
+
+def test_outcomes_synthesis_callback_deduplicates_evaluated_subset_and_theme_counts():
+    with (
+        patch.object(
+            gbi_app, "_get_evaluated_subset", wraps=gbi_app._get_evaluated_subset
+        ) as eval_spy,
+        patch.object(
+            gbi_app,
+            "_compute_outcome_theme_counts",
+            wraps=gbi_app._compute_outcome_theme_counts,
+        ) as counts_spy,
+    ):
+        result = gbi_app.update_outcomes_synthesis_callback(
+            gbi_app.ALL_STATUSES,
+            gbi_app.ALL_DEMOS,
+            gbi_app.ALL_FUNDING,
+            None,
+            active_tab="tab-1",
+            primary_view="outcomes",
+        )
+
+    assert result[0] is None
+    assert result[1] == {"display": "block"}
+    assert eval_spy.call_count == 1
+    assert counts_spy.call_count == 1

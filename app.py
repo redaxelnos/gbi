@@ -15,6 +15,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 from dash import ALL, ClientsideFunction, Input, Output, State, ctx, dash_table, dcc, html
+from dash.exceptions import PreventUpdate
 from plotly.subplots import make_subplots
 
 from a11y_helpers import (
@@ -1900,9 +1901,14 @@ def _compute_outcome_theme_counts(evaluated_df: pd.DataFrame) -> pd.DataFrame:
     ).reset_index(drop=True)
 
 
-def build_outcomes_theme_figure(filtered_df: pd.DataFrame) -> go.Figure:
+def build_outcomes_theme_figure(
+    filtered_df: pd.DataFrame,
+    evaluated_df: pd.DataFrame | None = None,
+    counts_df: pd.DataFrame | None = None,
+) -> go.Figure:
     """Build a horizontal bar chart of standardized outcome themes across evaluated pilots."""
-    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df is None:
+        evaluated_df = _get_evaluated_subset(filtered_df)
     if evaluated_df.empty:
         return build_empty_figure(
             "Published Outcome Themes",
@@ -1912,7 +1918,8 @@ def build_outcomes_theme_figure(filtered_df: pd.DataFrame) -> go.Figure:
             ),
         )
 
-    counts_df = _compute_outcome_theme_counts(evaluated_df)
+    if counts_df is None:
+        counts_df = _compute_outcome_theme_counts(evaluated_df)
     nonzero_df = counts_df[counts_df["Pilots"] > 0].copy()
     if nonzero_df.empty:
         return build_empty_figure(
@@ -1957,9 +1964,14 @@ def build_outcomes_theme_figure(filtered_df: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def build_outcomes_theme_a11y_summary(filtered_df: pd.DataFrame):
+def build_outcomes_theme_a11y_summary(
+    filtered_df: pd.DataFrame,
+    evaluated_df: pd.DataFrame | None = None,
+    counts_df: pd.DataFrame | None = None,
+):
     """Build accessible text summary and companion table for the outcome themes chart."""
-    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df is None:
+        evaluated_df = _get_evaluated_subset(filtered_df)
     if evaluated_df.empty:
         summary = render_summary_text(
             "No matching pilots have published evaluations. Adjust filters or click 'Reset All Filters'."
@@ -1976,7 +1988,8 @@ def build_outcomes_theme_a11y_summary(filtered_df: pd.DataFrame):
         )
         return summary, table
 
-    counts_df = _compute_outcome_theme_counts(evaluated_df)
+    if counts_df is None:
+        counts_df = _compute_outcome_theme_counts(evaluated_df)
     active_counts = counts_df[counts_df["Pilots"] > 0]
     top_row = active_counts.iloc[0] if not active_counts.empty else counts_df.iloc[0]
     summary = render_summary_text(
@@ -1997,9 +2010,13 @@ def build_outcomes_theme_a11y_summary(filtered_df: pd.DataFrame):
     return summary, table
 
 
-def build_outcomes_score_figure(filtered_df: pd.DataFrame) -> go.Figure:
+def build_outcomes_score_figure(
+    filtered_df: pd.DataFrame,
+    evaluated_df: pd.DataFrame | None = None,
+) -> go.Figure:
     """Build an effectiveness score comparison chart across matching evaluated pilots."""
-    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df is None:
+        evaluated_df = _get_evaluated_subset(filtered_df)
     if evaluated_df.empty:
         return build_empty_figure(
             "Effectiveness Score Comparison",
@@ -2062,9 +2079,13 @@ def build_outcomes_score_figure(filtered_df: pd.DataFrame) -> go.Figure:
     return fig
 
 
-def build_outcomes_score_a11y_summary(filtered_df: pd.DataFrame):
+def build_outcomes_score_a11y_summary(
+    filtered_df: pd.DataFrame,
+    evaluated_df: pd.DataFrame | None = None,
+):
     """Build accessible text summary and companion table for the effectiveness score chart."""
-    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df is None:
+        evaluated_df = _get_evaluated_subset(filtered_df)
     if evaluated_df.empty:
         summary = render_summary_text(
             "No matching pilots have published effectiveness scores. Adjust filters or click 'Reset All Filters'."
@@ -2132,9 +2153,13 @@ def build_outcomes_empty_state() -> dbc.Alert:
     )
 
 
-def build_outcomes_synthesis_table(filtered_df: pd.DataFrame):
+def build_outcomes_synthesis_table(
+    filtered_df: pd.DataFrame,
+    evaluated_df: pd.DataFrame | None = None,
+):
     """Build a filter-reactive table of evaluated pilots with themes, summaries, and safe report links."""
-    evaluated_df = _get_evaluated_subset(filtered_df)
+    if evaluated_df is None:
+        evaluated_df = _get_evaluated_subset(filtered_df)
     if evaluated_df.empty:
         return html.Div()
 
@@ -5018,11 +5043,10 @@ def _build_map_a11y_summary(filtered_df, selected_metric=DEFAULT_METRIC):
     return map_summary, map_table
 
 
-def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
-    """Build accessible text summaries and companion tables for Tab 1 charts."""
+def _build_donut_and_matrix_a11y_summaries(filtered_df):
+    """Build accessible text summaries and companion tables for Tab 1 donut and matrix charts."""
     count = len(filtered_df)
     table_max_rows = max(count, 50)
-    map_summary, map_table = _build_map_a11y_summary(filtered_df, selected_metric)
 
     funding_counts = filtered_df.groupby("Funding_Category").size().reset_index(name="Programs")
     donut_summary = html.P(
@@ -5052,6 +5076,15 @@ def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
             ("Cohort_Size", "Cohort Size"),
         ],
         max_rows=table_max_rows,
+    )
+    return donut_summary, donut_table, matrix_summary, matrix_table
+
+
+def build_dashboard_a11y_summaries(filtered_df, selected_metric=DEFAULT_METRIC):
+    """Build accessible text summaries and companion tables for Tab 1 charts."""
+    map_summary, map_table = _build_map_a11y_summary(filtered_df, selected_metric)
+    donut_summary, donut_table, matrix_summary, matrix_table = (
+        _build_donut_and_matrix_a11y_summaries(filtered_df)
     )
     return map_summary, map_table, donut_summary, donut_table, matrix_summary, matrix_table
 
@@ -5104,6 +5137,7 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
         Input("launch-year-filter", "value"),
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
+        Input("primary-view-toggle", "value"),
     ],
 )
 def update_dashboard_a11y_summaries(
@@ -5119,8 +5153,20 @@ def update_dashboard_a11y_summaries(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    primary_view="map",
 ):
     if active_tab is not None and active_tab != "tab-1":
+        return (
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
+    trigger_id = _get_triggered_id()
+    is_map_view = primary_view is None or primary_view == "map"
+    if trigger_id in {"primary-view-toggle", "metric-toggle"} and not is_map_view:
         return (
             dash.no_update,
             dash.no_update,
@@ -5142,7 +5188,7 @@ def update_dashboard_a11y_summaries(
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
     )
-    if _get_triggered_id() == "metric-toggle":
+    if trigger_id in {"metric-toggle", "primary-view-toggle"}:
         map_summary, map_table = _build_map_a11y_summary(filtered_df, safe_metric)
         return (
             map_summary,
@@ -5151,6 +5197,18 @@ def update_dashboard_a11y_summaries(
             dash.no_update,
             dash.no_update,
             dash.no_update,
+        )
+    if not is_map_view:
+        donut_summary, donut_table, matrix_summary, matrix_table = (
+            _build_donut_and_matrix_a11y_summaries(filtered_df)
+        )
+        return (
+            dash.no_update,
+            dash.no_update,
+            donut_summary,
+            donut_table,
+            matrix_summary,
+            matrix_table,
         )
     (
         map_summary,
@@ -5218,6 +5276,8 @@ def toggle_outcomes_view(selected_view):
         Input("launch-year-filter", "value"),
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
+        Input("tabs", "active_tab"),
+        Input("primary-view-toggle", "value"),
     ],
 )
 def update_outcomes_synthesis_callback(
@@ -5231,7 +5291,11 @@ def update_outcomes_synthesis_callback(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    active_tab="tab-1",
+    primary_view="outcomes",
 ):
+    if active_tab != "tab-1" or primary_view != "outcomes":
+        raise PreventUpdate
     filtered_df = filter_dataframe(
         selected_statuses,
         selected_demos,
@@ -5245,10 +5309,17 @@ def update_outcomes_synthesis_callback(
         selected_themes=selected_themes,
     )
     evaluated_df = _get_evaluated_subset(filtered_df)
-    theme_fig = build_outcomes_theme_figure(filtered_df)
-    theme_summary, theme_table = build_outcomes_theme_a11y_summary(filtered_df)
-    score_fig = build_outcomes_score_figure(filtered_df)
-    score_summary, score_table = build_outcomes_score_a11y_summary(filtered_df)
+    counts_df = _compute_outcome_theme_counts(evaluated_df) if not evaluated_df.empty else None
+    theme_fig = build_outcomes_theme_figure(
+        filtered_df, evaluated_df=evaluated_df, counts_df=counts_df
+    )
+    theme_summary, theme_table = build_outcomes_theme_a11y_summary(
+        filtered_df, evaluated_df=evaluated_df, counts_df=counts_df
+    )
+    score_fig = build_outcomes_score_figure(filtered_df, evaluated_df=evaluated_df)
+    score_summary, score_table = build_outcomes_score_a11y_summary(
+        filtered_df, evaluated_df=evaluated_df
+    )
     if evaluated_df.empty:
         return (
             build_outcomes_empty_state(),
@@ -5270,7 +5341,7 @@ def update_outcomes_synthesis_callback(
         score_fig,
         score_summary,
         score_table,
-        build_outcomes_synthesis_table(filtered_df),
+        build_outcomes_synthesis_table(filtered_df, evaluated_df=evaluated_df),
     )
 
 
@@ -5292,6 +5363,8 @@ def update_outcomes_synthesis_callback(
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
         Input("timeline-economic-overlay-toggle", "value"),
+        Input("tabs", "active_tab"),
+        Input("primary-view-toggle", "value"),
     ],
 )
 def update_pilot_timeline_callback(
@@ -5306,7 +5379,11 @@ def update_pilot_timeline_callback(
     evaluated_only=False,
     selected_themes=None,
     economic_overlay_value=None,
+    active_tab="tab-1",
+    primary_view="timeline",
 ):
+    if active_tab != "tab-1" or primary_view != "timeline":
+        raise PreventUpdate
     filtered_df = filter_dataframe(
         selected_statuses,
         selected_demos,
@@ -5612,6 +5689,7 @@ def _build_dashboard_live_messages(filtered_df, selected_metric):
         Input("launch-year-filter", "value"),
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
+        Input("primary-view-toggle", "value"),
     ],
 )
 def _update_dashboards_callback(
@@ -5627,6 +5705,7 @@ def _update_dashboards_callback(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    primary_view="map",
     donut_funding=None,
 ):
     if isinstance(reset_clicks, (str, dict)):
@@ -5635,6 +5714,18 @@ def _update_dashboards_callback(
         active_tab = "tab-1"
 
     if active_tab is not None and active_tab != "tab-1":
+        return (
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
+
+    trigger_id = _get_triggered_id()
+    is_map_view = primary_view is None or primary_view == "map"
+    if trigger_id == "primary-view-toggle" and not is_map_view:
         return (
             dash.no_update,
             dash.no_update,
@@ -5658,10 +5749,22 @@ def _update_dashboards_callback(
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
     )
-    status_msg, alert_msg = _build_dashboard_live_messages(filtered_df, safe_metric)
-    fig_map = _build_map_figure(filtered_df, safe_metric)
 
-    if _get_triggered_id() == "metric-toggle":
+    if trigger_id == "primary-view-toggle":
+        fig_map = _build_map_figure(filtered_df, safe_metric)
+        return (
+            fig_map,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+            dash.no_update,
+        )
+
+    status_msg, alert_msg = _build_dashboard_live_messages(filtered_df, safe_metric)
+    fig_map = _build_map_figure(filtered_df, safe_metric) if is_map_view else dash.no_update
+
+    if trigger_id == "metric-toggle":
         return (
             fig_map,
             dash.no_update,
