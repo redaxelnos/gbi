@@ -26,6 +26,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from scripts.validation_common import CSV_COLUMNS
 from theme_tokens import (
     ACCESSIBLE_CHART_PALETTE,
     ACCESSIBLE_PLASMA_SCALE,
@@ -241,35 +242,7 @@ REQUIRED_COLUMNS = (
     "Source_URL",
 )
 
-FULL_EXPORT_COLUMNS: tuple[str, ...] = (
-    "Jurisdiction",
-    "Lat",
-    "Lon",
-    "Status",
-    "Need_Index",
-    "Viability_Score",
-    "Funding_Category",
-    "Funding_Detail",
-    "Demographic",
-    "Intake_Partner",
-    "Disbursement_Partner",
-    "Vendor_Rationale",
-    "Cohort_Size",
-    "Disbursement_Monthly",
-    "Monthly_Amount_Min",
-    "Monthly_Amount_Max",
-    "Timeline",
-    "Need_Math",
-    "Viability_Math",
-    "Rationale",
-    "Deployment_Playbook",
-    "Effectiveness_Score",
-    "Eval_Summary",
-    "Eval_Link",
-    "Last_Verified_Date",
-    "Source_URL",
-    "Opportunity_Score",
-)
+FULL_EXPORT_COLUMNS: tuple[str, ...] = tuple(CSV_COLUMNS)
 
 TABLE_COLUMNS = [
     "Jurisdiction",
@@ -4814,7 +4787,7 @@ def render_comparison_dialog(
             )
         with e3:
             st.download_button(
-                "Cited CSV (27 cols)",
+                f"Cited CSV ({len(FULL_EXPORT_COLUMNS)} cols)",
                 data=csv_text.encode("utf-8"),
                 file_name="gbi_cited_comparison.csv",
                 mime="text/csv",
@@ -5940,9 +5913,9 @@ def main() -> None:
                 "utf-8"
             )
             st.download_button(
-                "Download Full Cited CSV (27 cols)",
+                f"Download Full Cited CSV ({len(FULL_EXPORT_COLUMNS)} cols)",
                 data=full_csv_bytes,
-                file_name="gbi_full_cited_directory_27cols.csv",
+                file_name=f"gbi_full_cited_directory_{len(FULL_EXPORT_COLUMNS)}cols.csv",
                 mime="text/csv",
                 type="primary",
                 width="stretch",

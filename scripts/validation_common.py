@@ -47,42 +47,6 @@ ALLOWED_WAIVER_EXPOSURES: set[str] = set(WAIVER_EXPOSURE_TIERS)
 US_STATE_RE = re.compile(r"^[A-Z]{2}$")
 JURISDICTION_STATE_RE = re.compile(r",\s*([A-Z]{2})\b")
 
-REQUIRED_FIELDS: set[str] = {
-    "Jurisdiction",
-    "State",
-    "Lat",
-    "Lon",
-    "Status",
-    "Need_Index",
-    "Viability_Score",
-    "Funding_Category",
-    "Funding_Detail",
-    "Demographic",
-    "Intake_Partner",
-    "Disbursement_Partner",
-    "Vendor_Rationale",
-    "Cohort_Size",
-    "Disbursement_Monthly",
-    "Monthly_Amount_Min",
-    "Monthly_Amount_Max",
-    "Timeline",
-    "Need_Math",
-    "Viability_Math",
-    "Preemption_Risk",
-    "Preemption_Penalty",
-    "Waiver_Exposure",
-    "Waiver_Penalty",
-    "Rationale",
-    "Deployment_Playbook",
-    "Effectiveness_Score",
-    "Eval_Summary",
-    "Eval_Link",
-    "Eval_Link_Status",
-    "Last_Verified_Date",
-    "Source_URL",
-    "Source_Link_Status",
-}
-
 CSV_COLUMNS: list[str] = [
     "Jurisdiction",
     "State",
@@ -119,6 +83,8 @@ CSV_COLUMNS: list[str] = [
     "Source_Link_Status",
     "Opportunity_Score",
 ]
+
+REQUIRED_FIELDS: set[str] = set(CSV_COLUMNS) - {"Opportunity_Score"}
 
 REQUIRED_NON_EMPTY_FIELDS: tuple[str, ...] = (
     "Jurisdiction",
