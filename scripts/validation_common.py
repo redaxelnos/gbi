@@ -30,8 +30,26 @@ ALLOWED_LINK_STATUSES: set[str] = {
     "unverified",
 }
 
+PREEMPTION_RISK_TIERS: tuple[str, ...] = (
+    "None",
+    "Moderate Scrutiny",
+    "Enjoined / Preempted",
+)
+ALLOWED_PREEMPTION_RISKS: set[str] = set(PREEMPTION_RISK_TIERS)
+
+WAIVER_EXPOSURE_TIERS: tuple[str, ...] = (
+    "None",
+    "Moderate",
+    "Elevated",
+)
+ALLOWED_WAIVER_EXPOSURES: set[str] = set(WAIVER_EXPOSURE_TIERS)
+
+US_STATE_RE = re.compile(r"^[A-Z]{2}$")
+JURISDICTION_STATE_RE = re.compile(r",\s*([A-Z]{2})\b")
+
 REQUIRED_FIELDS: set[str] = {
     "Jurisdiction",
+    "State",
     "Lat",
     "Lon",
     "Status",
@@ -50,6 +68,10 @@ REQUIRED_FIELDS: set[str] = {
     "Timeline",
     "Need_Math",
     "Viability_Math",
+    "Preemption_Risk",
+    "Preemption_Penalty",
+    "Waiver_Exposure",
+    "Waiver_Penalty",
     "Rationale",
     "Deployment_Playbook",
     "Effectiveness_Score",
@@ -63,6 +85,7 @@ REQUIRED_FIELDS: set[str] = {
 
 CSV_COLUMNS: list[str] = [
     "Jurisdiction",
+    "State",
     "Lat",
     "Lon",
     "Status",
@@ -81,6 +104,10 @@ CSV_COLUMNS: list[str] = [
     "Timeline",
     "Need_Math",
     "Viability_Math",
+    "Preemption_Risk",
+    "Preemption_Penalty",
+    "Waiver_Exposure",
+    "Waiver_Penalty",
     "Rationale",
     "Deployment_Playbook",
     "Effectiveness_Score",
@@ -95,6 +122,7 @@ CSV_COLUMNS: list[str] = [
 
 REQUIRED_NON_EMPTY_FIELDS: tuple[str, ...] = (
     "Jurisdiction",
+    "State",
     "Funding_Detail",
     "Demographic",
     "Intake_Partner",
@@ -104,6 +132,8 @@ REQUIRED_NON_EMPTY_FIELDS: tuple[str, ...] = (
     "Timeline",
     "Need_Math",
     "Viability_Math",
+    "Preemption_Risk",
+    "Waiver_Exposure",
     "Rationale",
     "Last_Verified_Date",
     "Source_URL",
@@ -263,3 +293,87 @@ def check_disbursement_bounds(disbursement: Any, amt_min: Any, amt_max: Any) -> 
 def compute_opportunity_score(viability_score: int, need_index: int) -> float:
     """Compute the weighted Opportunity_Score from Viability_Score and Need_Index."""
     return round((viability_score * 0.6) + (need_index * 0.4), 1)
+
+
+def extract_state_from_jurisdiction(jurisdiction: str) -> str | None:
+    """Extract the 2-letter uppercase US state code from a Jurisdiction label."""
+    if not isinstance(jurisdiction, str):
+        return None
+    match = JURISDICTION_STATE_RE.search(jurisdiction)
+    return match.group(1) if match else None
+
+
+def parse_viability_penalties(viability_math: str) -> tuple[int, int]:
+    """Deterministically extract ``(preemption_penalty, waiver_penalty)`` from ``Viability_Math``.
+
+    Returns non-positive integers (0 when no penalty term is present).
+    """
+    if not isinstance(viability_math, str) or "=" not in viability_math:
+        return 0, 0
+    lhs = viability_math.split("=", 1)[0].strip()
+
+    tokens: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    i = 0
+    while i < len(lhs):
+        ch = lhs[i]
+        if ch == "(":
+            depth += 1
+            buf.append(ch)
+            i += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+            i += 1
+        elif depth == 0 and i + 2 < len(lhs) and lhs[i : i + 3] in {" + ", " - "}:
+            tokens.append("".join(buf).strip())
+            buf = []
+            i += 3
+        else:
+            buf.append(ch)
+            i += 1
+    if buf:
+        tokens.append("".join(buf).strip())
+
+    preemption_penalty = 0
+    waiver_penalty = 0
+    term_re = re.compile(r"^\s*([+-])?\s*([^()=]+?)\(\s*([+-]?\d+)\s*\)\s*$")
+    for token in tokens:
+        match = term_re.match(token)
+        if not match:
+            continue
+        label_lower = match.group(2).strip().lower()
+        val = int(match.group(3))
+        if any(
+            kw in label_lower
+            for kw in (
+                "preemption",
+                "state scrutiny",
+                "state opposition",
+                "injunction",
+            )
+        ):
+            preemption_penalty = val
+        elif "waiver" in label_lower:
+            waiver_penalty = val
+
+    return preemption_penalty, waiver_penalty
+
+
+def classify_preemption_risk(preemption_penalty: int) -> str:
+    """Classify a non-positive preemption penalty into one of the three canonical risk tiers."""
+    if preemption_penalty == 0:
+        return "None"
+    if preemption_penalty >= -20:
+        return "Moderate Scrutiny"
+    return "Enjoined / Preempted"
+
+
+def classify_waiver_exposure(waiver_penalty: int) -> str:
+    """Classify a non-positive waiver penalty into one of the three canonical exposure tiers."""
+    if waiver_penalty == 0:
+        return "None"
+    if waiver_penalty >= -12:
+        return "Moderate"
+    return "Elevated"

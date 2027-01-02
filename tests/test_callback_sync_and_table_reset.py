@@ -446,6 +446,9 @@ def test_http_callbacks_for_table_reset_and_sorted_active_jurisdiction():
 def test_unpack_shared_filter_state_valid_full_dict():
     full_state = {
         "statuses": ["Active Pilot"],
+        "states": ["NC", "VA"],
+        "preemption": ["Moderate Scrutiny"],
+        "waiver": ["Elevated"],
         "demos": ["Families"],
         "funding": ["Public ARPA"],
         "donut_funding": "Public ARPA",
@@ -462,6 +465,9 @@ def test_unpack_shared_filter_state_valid_full_dict():
 def test_unpack_shared_filter_state_partial_and_empty_dict_defaults():
     expected_defaults = {
         "statuses": gbi_app.ALL_STATUSES,
+        "states": [],
+        "preemption": [],
+        "waiver": [],
         "demos": gbi_app.ALL_DEMOS,
         "funding": gbi_app.ALL_FUNDING,
         "donut_funding": None,
@@ -486,6 +492,9 @@ def test_unpack_shared_filter_state_partial_and_empty_dict_defaults():
 def test_unpack_shared_filter_state_preserves_explicit_none_and_empty_values():
     explicit_state = {
         "statuses": None,
+        "states": None,
+        "preemption": None,
+        "waiver": None,
         "demos": [],
         "funding": [],
         "donut_funding": None,
@@ -508,6 +517,9 @@ def test_unpack_shared_filter_state_preserves_explicit_none_and_empty_values():
 def test_unpack_shared_filter_state_non_dict_inputs_and_fresh_outcome_themes():
     expected_defaults = {
         "statuses": gbi_app.ALL_STATUSES,
+        "states": [],
+        "preemption": [],
+        "waiver": [],
         "demos": gbi_app.ALL_DEMOS,
         "funding": gbi_app.ALL_FUNDING,
         "donut_funding": None,

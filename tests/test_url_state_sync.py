@@ -124,6 +124,9 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         launch_year_range=[2020, 2025],
         primary_view="timeline",
         partner_layer="Disbursement_Partner",
+        states=["NC", "VA"],
+        preemption=["Moderate Scrutiny"],
+        waiver=["Elevated"],
     )
     assert query.startswith("?")
 
@@ -132,7 +135,7 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         key = pair.split("=", 1)[0]
         if key not in keys_in_order:
             keys_in_order.append(key)
-    assert len(gbi_app.URL_PARAM_ORDER) == 16
+    assert len(gbi_app.URL_PARAM_ORDER) == 19
     assert keys_in_order == list(gbi_app.URL_PARAM_ORDER)
 
     parsed = gbi_app.parse_url_state(query)
@@ -140,6 +143,9 @@ def test_serialize_and_parse_roundtrip_all_parameters_and_canonical_order():
         "tab": "tab-2",
         "metric": "Need_Index",
         "statuses": status_subset,
+        "states": ["NC", "VA"],
+        "preemption": ["Moderate Scrutiny"],
+        "waiver": ["Elevated"],
         "demos": demo_subset,
         "funding": funding_subset,
         "evaluated_only": True,
@@ -293,6 +299,9 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
         next_launch_year_range,
         next_primary_view,
         next_partner_layer,
+        next_states,
+        next_preemption,
+        next_waiver,
     ) = result
 
     assert next_tab == "tab-market"
@@ -313,6 +322,9 @@ def test_hydrate_state_from_url_populates_controls_drawer_and_comparison_modal()
     assert next_launch_year_range == [2021, 2026]
     assert next_primary_view == "timeline"
     assert next_partner_layer == "Disbursement_Partner"
+    assert next_states is dash.no_update
+    assert next_preemption is dash.no_update
+    assert next_waiver is dash.no_update
 
     # Legacy ?donut= parameter hydrates into funding-filter when funding is omitted
     donut_only_result = gbi_app.hydrate_state_from_url(

@@ -1,6 +1,6 @@
 {
   "repository": "redaxelnos/gbi",
-  "generated_at": "2027-01-02T06:32:11.266290+00:00",
+  "generated_at": "2027-01-02T07:54:05.991043+00:00",
   "datasets_validated": 2,
   "datasets": [
     {
@@ -9,6 +9,7 @@
       "record_count": 40,
       "columns": [
         "Jurisdiction",
+        "State",
         "Lat",
         "Lon",
         "Status",
@@ -27,6 +28,10 @@
         "Timeline",
         "Need_Math",
         "Viability_Math",
+        "Preemption_Risk",
+        "Preemption_Penalty",
+        "Waiver_Exposure",
+        "Waiver_Penalty",
         "Rationale",
         "Deployment_Playbook",
         "Effectiveness_Score",
@@ -44,8 +49,8 @@
         "Banned / Blocked": 3,
         "Target Opportunity": 2
       },
-      "file_size_bytes": 30323,
-      "refreshed_at": "2027-01-02T06:32:11.266290+00:00",
+      "file_size_bytes": 31518,
+      "refreshed_at": "2027-01-02T07:54:05.991043+00:00",
       "status": "ok"
     },
     {
@@ -59,7 +64,7 @@
         "https://data.bls.gov/timeseries/CUSR0000SA0"
       ],
       "file_size_bytes": 6260,
-      "refreshed_at": "2027-01-02T06:32:11.266290+00:00",
+      "refreshed_at": "2027-01-02T07:54:05.991043+00:00",
       "status": "ok"
     }
   ]

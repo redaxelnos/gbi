@@ -15,33 +15,47 @@ try:
     from scripts.validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
         ALLOWED_LINK_STATUSES,
+        ALLOWED_PREEMPTION_RISKS,
         ALLOWED_STATUSES,
+        ALLOWED_WAIVER_EXPOSURES,
         CSV_COLUMNS,
         ISO_DATE_RE,
         REQUIRED_FIELDS,
         REQUIRED_NON_EMPTY_FIELDS,
+        US_STATE_RE,
         check_disbursement_bounds,
         check_math_expression,
         check_url,
+        classify_preemption_risk,
+        classify_waiver_exposure,
         compute_opportunity_score,
+        extract_state_from_jurisdiction,
         is_finite_number,
         parse_iso_date,
+        parse_viability_penalties,
     )
 except ImportError:
     from validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
         ALLOWED_LINK_STATUSES,
+        ALLOWED_PREEMPTION_RISKS,
         ALLOWED_STATUSES,
+        ALLOWED_WAIVER_EXPOSURES,
         CSV_COLUMNS,
         ISO_DATE_RE,
         REQUIRED_FIELDS,
         REQUIRED_NON_EMPTY_FIELDS,
+        US_STATE_RE,
         check_disbursement_bounds,
         check_math_expression,
         check_url,
+        classify_preemption_risk,
+        classify_waiver_exposure,
         compute_opportunity_score,
+        extract_state_from_jurisdiction,
         is_finite_number,
         parse_iso_date,
+        parse_viability_penalties,
     )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -265,6 +279,71 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
                     record["Viability_Math"], viability_score, require_base_100=True
                 )
             )
+
+        # Structured State, Preemption, and Waiver policy attributes
+        state_val = record["State"]
+        if isinstance(state_val, str):
+            if not US_STATE_RE.match(state_val):
+                errors.append(
+                    f"{label}: State must be a 2-letter uppercase US state code, got {state_val!r}"
+                )
+            elif isinstance(jurisdiction, str):
+                expected_state = extract_state_from_jurisdiction(jurisdiction)
+                if expected_state and state_val != expected_state:
+                    errors.append(
+                        f"{label}: State {state_val!r} does not match Jurisdiction state {expected_state!r}"
+                    )
+
+        preemption_risk = record["Preemption_Risk"]
+        if preemption_risk not in ALLOWED_PREEMPTION_RISKS:
+            errors.append(
+                f"{label}: Preemption_Risk {preemption_risk!r} not in {sorted(ALLOWED_PREEMPTION_RISKS)}"
+            )
+
+        preemption_penalty = record["Preemption_Penalty"]
+        if not _is_int(preemption_penalty) or preemption_penalty > 0:
+            errors.append(
+                f"{label}: Preemption_Penalty must be a non-positive integer, got {preemption_penalty!r}"
+            )
+
+        waiver_exposure = record["Waiver_Exposure"]
+        if waiver_exposure not in ALLOWED_WAIVER_EXPOSURES:
+            errors.append(
+                f"{label}: Waiver_Exposure {waiver_exposure!r} not in {sorted(ALLOWED_WAIVER_EXPOSURES)}"
+            )
+
+        waiver_penalty = record["Waiver_Penalty"]
+        if not _is_int(waiver_penalty) or waiver_penalty > 0:
+            errors.append(
+                f"{label}: Waiver_Penalty must be a non-positive integer, got {waiver_penalty!r}"
+            )
+
+        if isinstance(record["Viability_Math"], str) and "=" in record["Viability_Math"]:
+            expected_preempt, expected_waiver = parse_viability_penalties(record["Viability_Math"])
+            if _is_int(preemption_penalty) and preemption_penalty != expected_preempt:
+                errors.append(
+                    f"{label}: Preemption_Penalty ({preemption_penalty}) does not match "
+                    f"Viability_Math ({expected_preempt})"
+                )
+            if _is_int(waiver_penalty) and waiver_penalty != expected_waiver:
+                errors.append(
+                    f"{label}: Waiver_Penalty ({waiver_penalty}) does not match "
+                    f"Viability_Math ({expected_waiver})"
+                )
+        if _is_int(preemption_penalty) and preemption_risk in ALLOWED_PREEMPTION_RISKS:
+            expected_preempt_tier = classify_preemption_risk(preemption_penalty)
+            if preemption_risk != expected_preempt_tier:
+                errors.append(
+                    f"{label}: Preemption_Risk ({preemption_risk!r}) does not match "
+                    f"Preemption_Penalty ({preemption_penalty} -> {expected_preempt_tier!r})"
+                )
+        if _is_int(waiver_penalty) and waiver_exposure in ALLOWED_WAIVER_EXPOSURES:
+            expected_waiver_tier = classify_waiver_exposure(waiver_penalty)
+            if waiver_exposure != expected_waiver_tier:
+                errors.append(
+                    f"{label}: Waiver_Exposure ({waiver_exposure!r}) does not match "
+                    f"Waiver_Penalty ({waiver_penalty} -> {expected_waiver_tier!r})"
+                )
 
     if errors:
         raise ValidationError(errors)

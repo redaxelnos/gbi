@@ -4,6 +4,7 @@
   const DROPDOWN_LABEL_MAP = [
     { containerId: "jurisdiction-search", labelId: "jurisdiction-search-label" },
     { containerId: "metric-toggle", labelId: "metric-toggle-label" },
+    { containerId: "state-filter", labelId: "state-filter-label" },
     { containerId: "demo-filter", labelId: "demo-filter-label" },
     { containerId: "funding-filter", labelId: "funding-filter-label" },
     { containerId: "outcome-themes-filter", labelId: "outcome-themes-filter-label" },

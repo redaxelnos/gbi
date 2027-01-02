@@ -560,11 +560,11 @@ def test_section_8_evaluation_outcomes_uses_fieldset_and_legend():
     for comp in _walk_components(gbi_app.app.layout):
         if isinstance(comp, html.Fieldset):
             legends = [c for c in _walk_components(comp) if isinstance(c, html.Legend)]
-            if any("8. Evaluation & Outcomes:" in _extract_text(leg) for leg in legends):
+            if any("11. Evaluation & Outcomes:" in _extract_text(leg) for leg in legends):
                 matching_fieldsets.append(comp)
 
     assert len(matching_fieldsets) == 1, (
-        "Section '8. Evaluation & Outcomes:' must be wrapped in a single html.Fieldset with html.Legend"
+        "Section '11. Evaluation & Outcomes:' must be wrapped in a single html.Fieldset with html.Legend"
     )
     fieldset_ids = set(_collect_layout_ids(matching_fieldsets[0]))
     assert "evaluated-only-filter" in fieldset_ids

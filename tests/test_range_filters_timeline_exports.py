@@ -290,7 +290,7 @@ def test_comparison_modal_includes_citations_and_exports_md_and_csv():
     rows = list(csv.DictReader(io.StringIO(csv_payload["content"])))
     assert len(rows) == 2
     assert list(rows[0].keys()) == list(gbi_app.FULL_EXPORT_COLUMNS)
-    assert len(rows[0].keys()) == 29
+    assert len(rows[0].keys()) == 34
     for citation_col in (
         "Eval_Summary",
         "Eval_Link",
@@ -329,9 +329,9 @@ def test_comparison_modal_and_markdown_export_indicate_archived_and_unverified_l
     assert "(Unverified link)" in md
 
 
-def test_tab3_full_cited_csv_exports_29_columns_for_filtered_rows():
-    # Visible DataTable remains 11 columns
-    assert len(gbi_app.TABLE_COLUMNS) == 11
+def test_tab3_full_cited_csv_exports_34_columns_for_filtered_rows():
+    # Visible DataTable has 14 columns including State, Preemption_Risk, and Waiver_Exposure
+    assert len(gbi_app.TABLE_COLUMNS) == 14
 
     filtered_state = gbi_app.sync_shared_filter_state(
         ["Completed"],
@@ -355,11 +355,11 @@ def test_tab3_full_cited_csv_exports_29_columns_for_filtered_rows():
     )
 
     payload = gbi_app.download_full_directory_csv(1, filtered_state)
-    assert payload["filename"] == "gbi_full_cited_directory_29cols.csv"
+    assert payload["filename"] == "gbi_full_cited_directory_34cols.csv"
     parsed_rows = list(csv.DictReader(io.StringIO(payload["content"])))
     assert len(parsed_rows) == len(expected_df)
     assert list(parsed_rows[0].keys()) == list(gbi_app.FULL_EXPORT_COLUMNS)
-    assert len(parsed_rows[0].keys()) == 29
+    assert len(parsed_rows[0].keys()) == 34
     for citation_col in (
         "Eval_Summary",
         "Eval_Link",

@@ -294,8 +294,8 @@ def test_map_dynamic_tooltips_and_risk_matrix_cohort_size():
         assert "Status: %{customdata[0]}" in map_hover
         assert "%{customdata[1]:,}" in map_hover
         assert "Opportunity Score:" in map_hover
-        # All 6 fields passed in map customdata: Status, Cohort_Size, Opportunity_Score, Need_Index, Viability_Score, Effectiveness_Score
-        assert len(primary_map_trace.customdata[0]) == 6
+        # All 10 fields passed in map customdata including Preemption_Risk/Penalty and Waiver_Exposure/Penalty
+        assert len(primary_map_trace.customdata[0]) == 10
 
         # Risk matrix must use true Cohort_Size, Status, and Opportunity_Score in customdata and never %{marker.size}
         for trace in fig_matrix.data:
@@ -457,6 +457,9 @@ def test_shared_filter_store_and_directory_filter_badge_and_reset():
     )
     assert state == {
         "statuses": ["Active Pilot"],
+        "states": [],
+        "preemption": [],
+        "waiver": [],
         "demos": ["Maternal Health"],
         "funding": gbi_app.ALL_FUNDING,
         "donut_funding": None,
