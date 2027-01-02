@@ -89,14 +89,12 @@ jobs:
           fi
 
           if [ "${DRY_RUN}" = "true" ]; then
-            echo "DRY RUN — would delete:"
-            printf '  - %s
-' "${FOUND[@]}"
+            echo "DRY RUN - would delete:"
+            printf '  - %s\n' "${FOUND[@]}"
             {
               echo ""
               echo "#### Would Delete (Dry Run)"
-              printf -- '- `%s`
-' "${FOUND[@]}"
+              printf -- '- `%s`\n' "${FOUND[@]}"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -116,6 +114,5 @@ jobs:
           {
             echo ""
             echo "#### Deleted Files (${#FOUND[@]})"
-            printf -- '- `%s`
-' "${FOUND[@]}"
+            printf -- '- `%s`\n' "${FOUND[@]}"
           } >> "$GITHUB_STEP_SUMMARY"
