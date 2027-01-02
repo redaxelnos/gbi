@@ -137,7 +137,9 @@ def extract_candidate_record(
         "candidate_evaluation": {
             "jurisdiction": jurisdiction,
             "evaluator": evaluator,
-            "study_design": "RCT" if "RCT" in study_designs else (sorted(study_designs)[0] if study_designs else None),
+            "study_design": "RCT"
+            if "RCT" in study_designs
+            else (sorted(study_designs)[0] if study_designs else None),
             "cohort_treatment": None,
             "cohort_control": None,
             "duration_months": max(set(durations), key=durations.count) if durations else None,
@@ -165,11 +167,19 @@ def extract_candidate_record(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Deterministically stage GBI evaluation metrics from a PDF report.")
-    parser.add_argument("--jurisdiction", required=True, help="Exact Jurisdiction key matching gbi_programs.json")
+    parser = argparse.ArgumentParser(
+        description="Deterministically stage GBI evaluation metrics from a PDF report."
+    )
+    parser.add_argument(
+        "--jurisdiction", required=True, help="Exact Jurisdiction key matching gbi_programs.json"
+    )
     parser.add_argument("--source", required=True, help="Local PDF path or direct HTTPS PDF URL")
-    parser.add_argument("--evaluator", default="Pending Verification", help="Evaluating research institution")
-    parser.add_argument("--report-url", default="", help="Canonical public URL to store in report_url")
+    parser.add_argument(
+        "--evaluator", default="Pending Verification", help="Evaluating research institution"
+    )
+    parser.add_argument(
+        "--report-url", default="", help="Canonical public URL to store in report_url"
+    )
     args = parser.parse_args()
 
     os.makedirs(STAGING_DIR, exist_ok=True)
@@ -184,7 +194,9 @@ def main() -> int:
         fh.write("\n")
 
     print(f"[OK] Staged {len(pages)} pages -> {out_path}")
-    print("[NEXT] Audit verbatim excerpts in evidence_citations, populate verified numeric metrics, and merge into data/pilot_evaluations.json.")
+    print(
+        "[NEXT] Audit verbatim excerpts in evidence_citations, populate verified numeric metrics, and merge into data/pilot_evaluations.json."
+    )
     return 0
 
 
