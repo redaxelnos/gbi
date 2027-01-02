@@ -21,8 +21,8 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 import streamlit as st
+from plotly.subplots import make_subplots
 
 from theme_tokens import (
     ACCESSIBLE_CHART_PALETTE,
@@ -2150,8 +2150,8 @@ def build_blueprint_markdown(bp: dict, legal_risk_data: dict) -> str:
         f"| Monthly Transfer | ${bp['monthly_payment']:,} / month |",
         f"| Program Duration | {bp['duration_months']} months |",
         f"| Direct Cash Transfers (100% to recipients) | ${bp['direct_transfer_usd']:,} |",
-        f"| Estimated Admin / Tech / Evaluation Overhead (10%–15% benchmark) | ${bp['admin_low_usd']:,} – ${bp['admin_high_usd']:,} |",
-        f"| **Estimated Total Program Capital** | **${bp['total_low_usd']:,} – ${bp['total_high_usd']:,}** |",
+        f"| Estimated Admin / Tech / Evaluation Overhead (10%\u201315% benchmark) | ${bp['admin_low_usd']:,} \u2013 ${bp['admin_high_usd']:,} |",
+        f"| **Estimated Total Program Capital** | **${bp['total_low_usd']:,} \u2013 ${bp['total_high_usd']:,}** |",
         "",
     ]
 
@@ -2184,7 +2184,7 @@ def build_blueprint_markdown(bp: dict, legal_risk_data: dict) -> str:
             ("HUD 2-Bedroom Fair Market Rent", "HUD_FMR_2BR", "${:,.0f}/mo", "HUD User FMR API"),
             ("HUD Area Median Income (AMI)", "HUD_AMI_Median", "${:,.0f}", "HUD User Income Limits API"),
             ("HUD Very Low-Income Limit (50% AMI, 4-Person)", "HUD_IL50_4Person", "${:,.0f}", "HUD User Income Limits API"),
-            ("Adults Uninsured (18–64)", "CDC_Uninsured_18_64_Pct", "{:.1f}%", "CDC PLACES 2025"),
+            ("Adults Uninsured (18\u201364)", "CDC_Uninsured_18_64_Pct", "{:.1f}%", "CDC PLACES 2025"),
             ("Frequent Mental Distress (Adults)", "CDC_Mental_Distress_Pct", "{:.1f}%", "CDC PLACES 2025"),
             ("Computed Need / Viability / Opportunity", "Active_Opportunity_Score", "{:.1f} / 100", "GBI Deterministic Model"),
         ):
@@ -2705,8 +2705,8 @@ def render_program_details(base_df: pd.DataFrame, loc_name: str, key_prefix: str
             need_math = str(row["Need_Math"]) if _is_populated(row.get("Need_Math")) else "N/A"
             viab_math = str(row["Viability_Math"]) if _is_populated(row.get("Viability_Math")) else "N/A"
             opp_math = (
-                f"Viability ({_format_score(row['Viability_Score'])} × 0.6) + "
-                f"Need ({_format_score(row['Need_Index'])} × 0.4) = "
+                f"Viability ({_format_score(row['Viability_Score'])} \u00d7 0.6) + "
+                f"Need ({_format_score(row['Need_Index'])} \u00d7 0.4) = "
                 f"{_format_score(row['Opportunity_Score'])}"
             )
             st.markdown(
@@ -2783,7 +2783,7 @@ def main() -> None:
 
         st.divider()
         st.slider(
-            "5. Monthly Payment ($350 – $1,000)",
+            "5. Monthly Payment ($350 \u2013 $1,000)",
             min_value=PAYMENT_RANGE_MIN,
             max_value=PAYMENT_RANGE_MAX,
             step=25,
@@ -2795,14 +2795,14 @@ def main() -> None:
             key="include_unspecified",
         )
         st.slider(
-            "6. Cohort Size (25 – 5,000)",
+            "6. Cohort Size (25 \u2013 5,000)",
             min_value=COHORT_RANGE_MIN,
             max_value=COHORT_RANGE_MAX,
             step=25,
             key="cohort_range",
         )
         st.slider(
-            "7. Launch Year (2018 – 2027)",
+            "7. Launch Year (2018 \u2013 2027)",
             min_value=LAUNCH_YEAR_MIN,
             max_value=LAUNCH_YEAR_MAX,
             step=1,
@@ -3050,7 +3050,7 @@ def main() -> None:
                     key="show_econ_overlay",
                 )
             with ov_note:
-                st.caption("BLS LNS14000000 & CUSR0000SA0 (2018–2026) with COVID-19 & ARPA milestones")
+                st.caption("BLS LNS14000000 & CUSR0000SA0 (2018\u20132026) with COVID-19 & ARPA milestones")
 
             fig_timeline = build_pilot_timeline_figure(
                 filtered_df,
@@ -3072,7 +3072,7 @@ def main() -> None:
             with st.expander("Accessible Pilot Timelines Summary & Data Table"):
                 counts = filtered_df["Timeline_Category"].value_counts().to_dict()
                 breakdown = ", ".join(f"{cnt} {cat}" for cat, cnt in counts.items())
-                st.write(f"Pilot timelines across 2018–2027 covering {len(filtered_df)} programs ({breakdown}).")
+                st.write(f"Pilot timelines across 2018\u20132027 covering {len(filtered_df)} programs ({breakdown}).")
                 st.dataframe(
                     filtered_df[
                         ["Jurisdiction", "Status", "Timeline", "Timeline_Category", "Disbursement_Monthly", "Cohort_Size"]
@@ -3562,12 +3562,12 @@ def main() -> None:
         bm1, bm2, bm3, bm4 = st.columns(4)
         bm1.metric("Direct Transfers (100% Cash)", f"${blueprint['direct_transfer_usd']:,}")
         bm2.metric(
-            "Est. Admin & Tech (10–15%)",
-            f"${blueprint['admin_low_usd']:,}–${blueprint['admin_high_usd']:,}",
+            "Est. Admin & Tech (10\u201315%)",
+            f"${blueprint['admin_low_usd']:,}\u2013${blueprint['admin_high_usd']:,}",
         )
         bm3.metric(
             "Total Capital Required",
-            f"${blueprint['total_low_usd']:,}–${blueprint['total_high_usd']:,}",
+            f"${blueprint['total_low_usd']:,}\u2013${blueprint['total_high_usd']:,}",
         )
         bm4.metric("State Legal Risk", blueprint["legal_status"], f"Severity: {blueprint['legal_severity']}", delta_color="off")
 
