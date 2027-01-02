@@ -187,7 +187,7 @@ def fetch_bls_economic_context(
             "source": "U.S. Bureau of Labor Statistics (BLS)",
             "frequency": "quarterly",
             "coverage": f"{series_rows[0]['quarter']} - {series_rows[-1]['quarter']}",
-            "last_refreshed_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "last_refreshed_utc": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "unemployment_series_id": "LNS14000000",
             "cpi_series_id": "CUSR0000SA0",
         }
@@ -507,7 +507,7 @@ def fetch_hud_fmr_and_il(
                 states_ok += 1
         except RuntimeError:
             raise
-        except Exception as exc:
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
             print(f"[WARN] HUD FMR fetch skipped for {st}: {exc}")
 
         # 2. Income Limits (statedata)
@@ -532,7 +532,7 @@ def fetch_hud_fmr_and_il(
                         }
                         for fips5, norm_name in _parse_hud_area_counties(area, st):
                             _merge(fips5, norm_name, st, vals)
-        except Exception as exc:
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
             print(f"[WARN] HUD IL fetch skipped for {st}: {exc}")
 
         time.sleep(0.1)
@@ -564,7 +564,7 @@ def _is_within_legiscan_cooldown(existing: dict[str, Any], now_utc: datetime.dat
         return False
     try:
         parsed = datetime.datetime.strptime(last_ts.strip(), "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=datetime.timezone.utc
+            tzinfo=datetime.UTC
         )
         return (now_utc - parsed).total_seconds() < LEGISCAN_COOLDOWN_SECONDS
     except ValueError:
@@ -578,7 +578,7 @@ def build_state_legal_risk(
     force_legiscan: bool = False,
 ) -> dict[str, Any]:
     """Merge verified statutory baseline with compliant LegiScan getSearch polling & change_hash caching."""
-    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    now_utc = datetime.datetime.now(datetime.UTC)
     now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     existing = _load_existing_legal_risk(existing_path)
 
@@ -824,7 +824,7 @@ def main() -> int:
                 json.dump(econ_payload, fh, indent=2)
                 fh.write("\n")
             print(f"[OK] Updated {ECONOMIC_CONTEXT_PATH} ({len(econ_payload['series'])} quarters).")
-    except Exception as exc:
+    except (requests.RequestException, RuntimeError, OSError, ValueError, KeyError) as exc:
         print(f"[WARN] BLS refresh failed (keeping existing snapshot): {exc}")
 
     # 2. Refresh State Legal Risk (LegiScan compliant with change_hash & status checks)
@@ -837,7 +837,7 @@ def main() -> int:
             f"[OK] Wrote {STATE_LEGAL_RISK_PATH} "
             f"(LegiScan={legal_risk['legiscan_status']}, queries={legal_risk['legiscan_queries_spent_last_run']})."
         )
-    except Exception as exc:
+    except (requests.RequestException, RuntimeError, OSError, ValueError, KeyError) as exc:
         print(f"[WARN] LegiScan refresh failed (falling back to cached/baseline risk): {exc}")
         legal_risk = _load_existing_legal_risk() or build_state_legal_risk(None)
 
@@ -854,15 +854,15 @@ def main() -> int:
     cdc_df: pd.DataFrame | None = None
     try:
         qct_counts = fetch_arcgis_county_tract_counts(qct_url, "HUD QCT")
-    except Exception as exc:
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         print(f"[WARN] QCT ArcGIS fetch skipped: {exc}")
     try:
         oz_counts = fetch_arcgis_county_tract_counts(oz_url, "HUD Opportunity Zones")
-    except Exception as exc:
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         print(f"[WARN] Opportunity Zones ArcGIS fetch skipped: {exc}")
     try:
         cdc_df = fetch_cdc_places_county_context(cdc_url)
-    except Exception as exc:
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         print(f"[WARN] CDC PLACES fetch skipped: {exc}")
 
     hud_by_fips: dict[str, dict[str, float]] = {}
@@ -871,7 +871,7 @@ def main() -> int:
         try:
             avail_states = [s for s in county_df["State_Abbr"].dropna().unique().tolist() if s]
             hud_by_fips, hud_by_name = fetch_hud_fmr_and_il(hud_token, avail_states)
-        except Exception as exc:
+        except (requests.RequestException, RuntimeError, ValueError, KeyError, TypeError) as exc:
             print(f"[WARN] HUD User FMR & IL fetch skipped: {exc}")
 
     scored_df = score_county_candidates(

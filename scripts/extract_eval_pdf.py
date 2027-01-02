@@ -20,7 +20,6 @@ import io
 import json
 import os
 import re
-import sys
 from typing import Any
 
 import requests
@@ -133,7 +132,7 @@ def extract_candidate_record(
     unique_monthly = sorted(set(monthly_vals))
     return {
         "review_status": "PENDING_HUMAN_AUDIT",
-        "extracted_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "extracted_at_utc": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source_pages_scanned": len(pages),
         "candidate_evaluation": {
             "jurisdiction": jurisdiction,
