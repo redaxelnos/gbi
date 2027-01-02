@@ -248,7 +248,7 @@
         "public_cost_offset_usd": null
       },
       "spending_excludes_cash_transactions": null,
-      "qualitative_findings": "Final Sept 2025 report found statistically significant gains in affording food, housing, utilities, healthcare, and childcare; lower psychological distress through 20 months with stable 84% employment.",
+      "qualitative_findings": "Sep 2025 evaluation found rent-payment struggles fell from 60% to 37%, late utility payments dropped 14 pp, psychological distress fell 20 pp, and 96% felt respected.",
       "report_url": "https://bouldercolorado.gov/media/18523/download?inline=",
       "last_verified_date": "2027-01-02"
     },
@@ -341,6 +341,31 @@
       "metrics": {
         "full_time_employment_delta_pp": null,
         "housing_stability_pct": null,
+        "food_insecurity_delta_pp": -16.0,
+        "income_volatility_cushion_pct": null,
+        "food_spending_share_pct": null,
+        "recidivism_rate_pct": null,
+        "public_cost_offset_usd": null
+      },
+      "spending_excludes_cash_transactions": null,
+      "qualitative_findings": "Oct 2025 final RCT report (130 treatment young parents @ $1,000/mo) found food insecurity 16 pp lower at 18 months (persisting post-pilot), 9 fewer missed work hours/mo at 24 months, and 2x postsecondary enrollment.",
+      "report_url": "https://www.baltimorecity.gov/mayor/news-media/press-releases/2025-10-22-baltimores-young-families-success-fund-final-report-shows-increased-financial-stability-greater-food-security-less-household-chaos-and-higher-enrollment-in-school",
+      "last_verified_date": "2027-01-02"
+    },
+    {
+      "jurisdiction": "Santa Fe, NM (Santa Fe LEAP)",
+      "evaluator": "UPenn Center for Guaranteed Income Research (CGIR)",
+      "study_design": "RCT",
+      "cohort_treatment": 100,
+      "cohort_control": null,
+      "duration_months": 12,
+      "payment_structure": "Flat Monthly ($400/mo)",
+      "monthly_usd_min": 400,
+      "monthly_usd_max": 400,
+      "lump_sum_usd": 0,
+      "metrics": {
+        "full_time_employment_delta_pp": 19.0,
+        "housing_stability_pct": null,
         "food_insecurity_delta_pp": null,
         "income_volatility_cushion_pct": null,
         "food_spending_share_pct": null,
@@ -348,8 +373,108 @@
         "public_cost_offset_usd": null
       },
       "spending_excludes_cash_transactions": null,
-      "qualitative_findings": "Oct 2025 Final Report showed increased financial stability, greater food security, fewer childcare work disruptions, higher post-secondary enrollment, and reduced stress.",
-      "report_url": "https://www.baltimorecity.gov/mayor/news-media/press-releases/2025-10-22-baltimores-young-families-success-fund-final-report-shows-increased-financial-stability-greater-food-security-less-household-chaos-and-higher-enrollment-in-school",
+      "qualitative_findings": "UPenn CGIR evaluation found +19 pp full-time employment, unemployment dropping 9% to 3%, $400 emergency readiness rising 22% to 37% 6 mo post-pilot, better-home share rising 54% to 76%, and 30% SFCC graduation.",
+      "report_url": "https://www.guaranteedincomeworks.org/data-from-santa-fe-nm",
+      "last_verified_date": "2027-01-02"
+    },
+    {
+      "jurisdiction": "Paterson, NJ (Guaranteed Income)",
+      "evaluator": "UPenn Center for Guaranteed Income Research (CGIR)",
+      "study_design": "RCT",
+      "cohort_treatment": 200,
+      "cohort_control": 250,
+      "duration_months": 12,
+      "payment_structure": "Flat Monthly ($400/mo)",
+      "monthly_usd_min": 400,
+      "monthly_usd_max": 400,
+      "lump_sum_usd": 0,
+      "metrics": {
+        "full_time_employment_delta_pp": null,
+        "housing_stability_pct": null,
+        "food_insecurity_delta_pp": null,
+        "income_volatility_cushion_pct": null,
+        "food_spending_share_pct": 37.7,
+        "recidivism_rate_pct": null,
+        "public_cost_offset_usd": null
+      },
+      "spending_excludes_cash_transactions": true,
+      "qualitative_findings": "UPenn CGIR Dec 2023 RCT found recipients 2x less likely to cut food intake, 5x more likely to cover a $400 emergency, >2x as likely to hold $500+ savings, and 2x as likely to be employed post-pilot.",
+      "report_url": "https://guaranteedincome.us/images/paterson-report.pdf",
+      "last_verified_date": "2027-01-02"
+    },
+    {
+      "jurisdiction": "St. Louis, MO (STL GBI)",
+      "evaluator": "Washington University Brown School / Clark-Fox Policy Institute",
+      "study_design": "Longitudinal Cohort",
+      "cohort_treatment": 500,
+      "cohort_control": null,
+      "duration_months": 18,
+      "payment_structure": "Flat Monthly ($500/mo)",
+      "monthly_usd_min": 500,
+      "monthly_usd_max": 500,
+      "lump_sum_usd": 0,
+      "metrics": {
+        "full_time_employment_delta_pp": null,
+        "housing_stability_pct": null,
+        "food_insecurity_delta_pp": null,
+        "income_volatility_cushion_pct": null,
+        "food_spending_share_pct": null,
+        "recidivism_rate_pct": null,
+        "public_cost_offset_usd": null
+      },
+      "spending_excludes_cash_transactions": null,
+      "qualitative_findings": "WashU Brown School Dec 2025 evaluation of 500+ families found an average +12-point credit score gain driven by fewer missed bill payments and improved emergency savings.",
+      "report_url": "https://source.washu.edu/2025/12/st-louis-guaranteed-basic-income-pilot-improved-financial-stability-study-finds/",
+      "last_verified_date": "2027-01-02"
+    },
+    {
+      "jurisdiction": "Los Angeles, CA (BIG:LEAP)",
+      "evaluator": "UPenn Center for Guaranteed Income Research (CGIR)",
+      "study_design": "RCT",
+      "cohort_treatment": 3200,
+      "cohort_control": null,
+      "duration_months": 12,
+      "payment_structure": "Flat Monthly ($1,000/mo)",
+      "monthly_usd_min": 1000,
+      "monthly_usd_max": 1000,
+      "lump_sum_usd": 0,
+      "metrics": {
+        "full_time_employment_delta_pp": null,
+        "housing_stability_pct": null,
+        "food_insecurity_delta_pp": null,
+        "income_volatility_cushion_pct": null,
+        "food_spending_share_pct": 32.9,
+        "recidivism_rate_pct": null,
+        "public_cost_offset_usd": null
+      },
+      "spending_excludes_cash_transactions": true,
+      "qualitative_findings": "UPenn CGIR RCT found reduced food insecurity (43% vs. 57% control unable to eat preferred foods at 6 mo), reduced intimate partner violence, improved $400 emergency readiness, and higher full-time employment.",
+      "report_url": "https://guaranteedincome.us/images/los-angeles-report.pdf",
+      "last_verified_date": "2027-01-02"
+    },
+    {
+      "jurisdiction": "Cook County, IL (Promise Pilot)",
+      "evaluator": "University of Chicago Inclusive Economy Lab",
+      "study_design": "RCT + Process Evaluation",
+      "cohort_treatment": 3250,
+      "cohort_control": null,
+      "duration_months": 24,
+      "payment_structure": "Flat Monthly ($500/mo)",
+      "monthly_usd_min": 500,
+      "monthly_usd_max": 500,
+      "lump_sum_usd": 0,
+      "metrics": {
+        "full_time_employment_delta_pp": null,
+        "housing_stability_pct": null,
+        "food_insecurity_delta_pp": null,
+        "income_volatility_cushion_pct": null,
+        "food_spending_share_pct": null,
+        "recidivism_rate_pct": null,
+        "public_cost_offset_usd": null
+      },
+      "spending_excludes_cash_transactions": null,
+      "qualitative_findings": "75% reported greater financial security, 94% used funds to handle unexpected emergencies, and 70% reported positive mental health impact (UChicago IEL 2025).",
+      "report_url": "https://urbanlabs.uchicago.edu/attachments/ce87ab8dc77b106377a3cb595005c561203ca41b/store/a7fabd2398d45d7ed53f684a896d1755a1582703d67ce35d81e518ed08fc/IEL+Unlocking+Potential+2025+FINAL.pdf",
       "last_verified_date": "2027-01-02"
     }
   ]
