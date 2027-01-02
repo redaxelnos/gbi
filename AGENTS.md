@@ -68,15 +68,16 @@ print('All gbi dependencies and app module imported successfully')
 "
 ```
 
-### 5. Dataset Validation & Unit Test Suite
+### 5. Dataset Validation, Workflow Timeout & Unit Test Suite
 
-Install the exact-pinned `pytest` version used in `.github/workflows/validate-data.yml` and run the dataset checks and full test suite:
+Install the exact-pinned `pytest` version used in `.github/workflows/ci.yml` and `.github/workflows/validate-data.yml` and run the dataset checks, workflow timeout enforcement test, and full test suite:
 
 ```bash
 python scripts/build_csv.py --check
 python scripts/validate_data.py
 python scripts/refresh_data.py --check
 pip install pytest==9.2.0
+python -m pytest -v tests/test_workflow_timeouts.py
 pytest -v
 ```
 
