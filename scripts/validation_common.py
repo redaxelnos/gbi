@@ -23,6 +23,13 @@ ALLOWED_FUNDING_CATEGORIES: set[str] = {
     "Pending / Seeking Funds",
 }
 
+ALLOWED_LINK_STATUSES: set[str] = {
+    "verified",
+    "archived",
+    "waf_protected",
+    "unverified",
+}
+
 REQUIRED_FIELDS: set[str] = {
     "Jurisdiction",
     "Lat",
@@ -48,8 +55,10 @@ REQUIRED_FIELDS: set[str] = {
     "Effectiveness_Score",
     "Eval_Summary",
     "Eval_Link",
+    "Eval_Link_Status",
     "Last_Verified_Date",
     "Source_URL",
+    "Source_Link_Status",
 }
 
 CSV_COLUMNS: list[str] = [
@@ -77,8 +86,10 @@ CSV_COLUMNS: list[str] = [
     "Effectiveness_Score",
     "Eval_Summary",
     "Eval_Link",
+    "Eval_Link_Status",
     "Last_Verified_Date",
     "Source_URL",
+    "Source_Link_Status",
     "Opportunity_Score",
 ]
 
@@ -96,6 +107,7 @@ REQUIRED_NON_EMPTY_FIELDS: tuple[str, ...] = (
     "Rationale",
     "Last_Verified_Date",
     "Source_URL",
+    "Source_Link_Status",
 )
 
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

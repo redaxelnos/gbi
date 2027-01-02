@@ -260,10 +260,7 @@ def test_outcomes_synthesis_mode_charts_table_links_and_empty_state():
 
     synth_text = _extract_text(synthesis_table)
     assert "Stockton, CA (SEED)" in synth_text
-    assert (
-        "https://sbilab.stanford.edu/research/stockton-economic-empowerment-demonstration-seed"
-        in synth_text
-    )
+    assert "https://www.penncgir.org/seed-stockton-ca" in synth_text
     links = _find_all_components(synthesis_table, lambda node: node.get("type") == "A")
     assert len(links) == 20
     assert all(
@@ -272,6 +269,13 @@ def test_outcomes_synthesis_mode_charts_table_links_and_empty_state():
         and link["props"]["target"] == "_blank"
         for link in links
     )
+
+    # Archived / Wayback Eval_Link renders an Archived badge alongside the report link
+    archived_df = gbi_app.df[gbi_app.df["Effectiveness_Score"].notna()].head(1).copy()
+    archived_df["Eval_Link"] = "https://web.archive.org/web/20240101000000/https://example.org/eval"
+    archived_df["Eval_Link_Status"] = "archived"
+    archived_table = gbi_app.build_outcomes_synthesis_table(archived_df)
+    assert '"Archived"' in _extract_text(archived_table)
 
     # Unsafe Eval_Link URLs are never rendered as anchor hrefs
     unsafe_df = gbi_app.df[gbi_app.df["Effectiveness_Score"].notna()].head(1).copy()

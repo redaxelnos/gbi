@@ -19,6 +19,7 @@ from collections.abc import Sequence
 try:
     from scripts.validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_LINK_STATUSES,
         ALLOWED_STATUSES,
         CSV_COLUMNS,
         REQUIRED_NON_EMPTY_FIELDS,
@@ -34,6 +35,7 @@ try:
 except ImportError:
     from validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_LINK_STATUSES,
         ALLOWED_STATUSES,
         CSV_COLUMNS,
         REQUIRED_NON_EMPTY_FIELDS,
@@ -352,7 +354,7 @@ def validate_csv(
                         f"is stale ({age_days} days old > {max_stale_days} days threshold)."
                     )
 
-        # Source_URL and Eval_Link
+        # Source_URL, Eval_Link, and per-link verification status metadata
         source_url = (row.get("Source_URL") or "").strip()
         if source_url:
             url_err = validate_url(
@@ -361,13 +363,31 @@ def validate_csv(
             if url_err:
                 errors.append(url_err)
 
+        source_link_status = (row.get("Source_Link_Status") or "").strip()
+        if source_link_status and source_link_status not in ALLOWED_LINK_STATUSES:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Source_Link_Status' {source_link_status!r} "
+                f"not in {sorted(ALLOWED_LINK_STATUSES)}."
+            )
+
         eval_link = (row.get("Eval_Link") or "").strip()
+        eval_link_status = (row.get("Eval_Link_Status") or "").strip()
         if eval_link:
             url_err = validate_url(
                 eval_link, "Eval_Link", idx, jurisdiction, require_non_root_path=True
             )
             if url_err:
                 errors.append(url_err)
+            if eval_link_status not in ALLOWED_LINK_STATUSES:
+                errors.append(
+                    f"Line {idx} ({jurisdiction}): 'Eval_Link_Status' {eval_link_status!r} "
+                    f"not in {sorted(ALLOWED_LINK_STATUSES)}."
+                )
+        elif eval_link_status:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Eval_Link_Status' must be empty when 'Eval_Link' is empty "
+                f"(got {eval_link_status!r})."
+            )
 
     return errors, rows
 
