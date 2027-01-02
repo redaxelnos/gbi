@@ -94,8 +94,10 @@ FULL_EXPORT_COLUMNS: tuple[str, ...] = (
     "Effectiveness_Score",
     "Eval_Summary",
     "Eval_Link",
+    "Eval_Link_Status",
     "Last_Verified_Date",
     "Source_URL",
+    "Source_Link_Status",
     "Opportunity_Score",
 )
 
@@ -1264,12 +1266,12 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
             return fallback
         return f"{_format_score(val)} / 100"
 
-    def _fmt_external_link(url, label_text, fallback="N/A", aria_label=None):
+    def _fmt_external_link(url, label_text, fallback="N/A", aria_label=None, link_status=None):
         if not _is_safe_http_url(url):
             return fallback
         href = str(url).strip()
         extra_props = {"aria-label": aria_label} if aria_label else {}
-        return html.A(
+        anchor = html.A(
             [
                 label_text,
                 decorative_icon("bi bi-box-arrow-up-right ms-1"),
@@ -1280,6 +1282,25 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
             className="text-break",
             **extra_props,
         )
+        if _is_archived_link(href, link_status):
+            return html.Span([anchor, _build_archived_badge(class_name="ms-1")])
+        return anchor
+
+    def _fmt_verified_date(row):
+        date_text = _fmt_text(row.get("Last_Verified_Date"), fallback="Unknown")
+        if _record_has_unverified_link(row):
+            return html.Span(
+                [
+                    date_text,
+                    dbc.Badge(
+                        "Unverified Link",
+                        color="warning",
+                        text_color="dark",
+                        className="ms-1",
+                    ),
+                ]
+            )
+        return date_text
 
     field_specs = [
         ("Status", lambda r: _status_badge(r.get("Status"))),
@@ -1308,6 +1329,7 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
                 "View Evaluation Report",
                 fallback="Not yet evaluated",
                 aria_label=f"View evaluation report for {r.get('Jurisdiction', 'pilot')}",
+                link_status=r.get("Eval_Link_Status"),
             ),
         ),
         (
@@ -1317,11 +1339,12 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
                 "Open primary source",
                 fallback="N/A",
                 aria_label=f"Open primary source for {r.get('Jurisdiction', 'pilot')}",
+                link_status=r.get("Source_Link_Status"),
             ),
         ),
         (
             "Last Verified Date",
-            lambda r: _fmt_text(r.get("Last_Verified_Date"), fallback="Unknown"),
+            _fmt_verified_date,
         ),
     ]
 
@@ -1429,17 +1452,23 @@ def build_cited_comparison_markdown(pinned_pilots: list[str] | None) -> str:
     for _, row in pinned_df.iterrows():
         jurisdiction = _cell(row["Jurisdiction"])
         eval_summary = _cell(row.get("Eval_Summary"), fallback="Not yet evaluated")
-        eval_link = (
-            str(row.get("Eval_Link")).strip()
-            if _is_safe_http_url(row.get("Eval_Link"))
-            else "Not yet evaluated"
-        )
-        source_url = (
-            str(row.get("Source_URL")).strip()
-            if _is_safe_http_url(row.get("Source_URL"))
-            else "N/A"
-        )
+        raw_eval_link = row.get("Eval_Link")
+        if _is_safe_http_url(raw_eval_link):
+            eval_link = str(raw_eval_link).strip()
+            if _is_archived_link(eval_link, row.get("Eval_Link_Status")):
+                eval_link = f"{eval_link} (Archived)"
+        else:
+            eval_link = "Not yet evaluated"
+        raw_source_url = row.get("Source_URL")
+        if _is_safe_http_url(raw_source_url):
+            source_url = str(raw_source_url).strip()
+            if _is_archived_link(source_url, row.get("Source_Link_Status")):
+                source_url = f"{source_url} (Archived)"
+        else:
+            source_url = "N/A"
         verified_date = _cell(row.get("Last_Verified_Date"), fallback="Unknown")
+        if _record_has_unverified_link(row):
+            verified_date = f"{verified_date} (Unverified link)"
         lines.extend(
             [
                 f"### {jurisdiction}",
@@ -1466,7 +1495,7 @@ def _dataframe_to_csv_string(frame: pd.DataFrame, columns: Sequence[str]) -> str
 
 
 def build_cited_comparison_csv(pinned_pilots: list[str] | None) -> str:
-    """Build a UTF-8 cited CSV containing all 27 canonical dataset columns for pinned pilots."""
+    """Build a UTF-8 cited CSV containing all 29 canonical dataset columns for pinned pilots."""
     pinned_df = _get_pinned_dataframe(pinned_pilots)
     if pinned_df.empty:
         return ""
@@ -1556,6 +1585,44 @@ def _is_safe_http_url(url):
         return parsed.scheme in ("http", "https") and bool(parsed.netloc)
     except ValueError:
         return False
+
+
+def _is_wayback_url(url) -> bool:
+    """Return True if url points to a Wayback Machine archive snapshot."""
+    if not _is_safe_http_url(url):
+        return False
+    parsed = urlparse(str(url).strip())
+    return parsed.netloc.lower() == "web.archive.org"
+
+
+def _normalize_link_status(value) -> str:
+    if not _is_populated(value):
+        return ""
+    return str(value).strip().lower()
+
+
+def _is_archived_link(url, link_status=None) -> bool:
+    """Return True when a citation is marked archived or points to web.archive.org."""
+    return _normalize_link_status(link_status) == "archived" or _is_wayback_url(url)
+
+
+def _record_has_unverified_link(record) -> bool:
+    """Return True when a record's Source_Link_Status or populated Eval_Link_Status is unverified."""
+    if _normalize_link_status(record.get("Source_Link_Status")) == "unverified":
+        return True
+    if _is_populated(record.get("Eval_Link")):
+        if _normalize_link_status(record.get("Eval_Link_Status")) == "unverified":
+            return True
+    return False
+
+
+def _build_archived_badge(class_name: str = "ms-1") -> dbc.Badge:
+    return dbc.Badge(
+        "Archived",
+        color="secondary",
+        className=class_name,
+        title="Archived snapshot (Wayback Machine)",
+    )
 
 
 def _format_score(value):
@@ -2317,7 +2384,7 @@ def build_outcomes_synthesis_table(
         )
         eval_link = row.get("Eval_Link")
         if _is_safe_http_url(eval_link):
-            report_cell = html.A(
+            report_anchor = html.A(
                 [
                     "Report ",
                     decorative_icon("bi bi-box-arrow-up-right"),
@@ -2330,6 +2397,13 @@ def build_outcomes_synthesis_table(
                     "aria-label": f"Read evaluation report for {jurisdiction} (opens in new tab)",
                 },
             )
+            if _is_archived_link(eval_link, row.get("Eval_Link_Status")):
+                report_cell = html.Span(
+                    [report_anchor, _build_archived_badge(class_name="ms-1")],
+                    className="text-nowrap",
+                )
+            else:
+                report_cell = report_anchor
         else:
             report_cell = html.Span("Unavailable", className="text-muted small")
 
@@ -2916,6 +2990,16 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
         )
     )
 
+    has_unverified_link = _record_has_unverified_link(loc_data)
+    if record_stale:
+        verification_badge = dbc.Badge("Stale", color="danger", className="ms-1")
+    elif has_unverified_link:
+        verification_badge = dbc.Badge(
+            "Unverified Link", color="warning", text_color="dark", className="ms-1"
+        )
+    else:
+        verification_badge = dbc.Badge("Current", color="success", className="ms-1")
+
     provenance_children = [
         semantic_heading(
             [
@@ -2931,26 +3015,27 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
                 html.B("Last Verified: "),
                 verified_date or "Unknown",
                 " ",
-                dbc.Badge("Stale", color="danger", className="ms-1")
-                if record_stale
-                else dbc.Badge("Current", color="success", className="ms-1"),
+                verification_badge,
             ],
             className="small text-dark mb-1",
         ),
     ]
     if _is_safe_http_url(source_url):
+        source_link_children: list = [
+            html.B("Primary Source: "),
+            html.A(
+                source_url,
+                href=source_url,
+                target="_blank",
+                rel="noopener noreferrer",
+                className="text-break",
+            ),
+        ]
+        if _is_archived_link(source_url, loc_data.get("Source_Link_Status")):
+            source_link_children.append(_build_archived_badge(class_name="ms-2"))
         provenance_children.append(
             html.P(
-                [
-                    html.B("Primary Source: "),
-                    html.A(
-                        source_url,
-                        href=source_url,
-                        target="_blank",
-                        rel="noopener noreferrer",
-                        className="text-break",
-                    ),
-                ],
+                source_link_children,
                 className="small mb-0",
             )
         )
@@ -3079,20 +3164,25 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
                 )
             )
         if has_safe_link:
-            eval_children.append(
-                html.A(
-                    [
-                        html.I(
-                            className="bi bi-box-arrow-up-right me-1", **{"aria-hidden": "true"}
-                        ),
-                        "View Official Evaluation Report",
-                    ],
-                    href=str(eval_link).strip(),
-                    target="_blank",
-                    rel="noopener noreferrer",
-                    className="btn btn-sm btn-outline-primary",
-                )
+            eval_anchor = html.A(
+                [
+                    html.I(className="bi bi-box-arrow-up-right me-1", **{"aria-hidden": "true"}),
+                    "View Official Evaluation Report",
+                ],
+                href=str(eval_link).strip(),
+                target="_blank",
+                rel="noopener noreferrer",
+                className="btn btn-sm btn-outline-primary",
             )
+            if _is_archived_link(eval_link, loc_data.get("Eval_Link_Status")):
+                eval_children.append(
+                    html.Div(
+                        [eval_anchor, _build_archived_badge(class_name="ms-2")],
+                        className="d-flex align-items-center flex-wrap gap-1",
+                    )
+                )
+            else:
+                eval_children.append(eval_anchor)
         content_elements.append(
             html.Div(eval_children, className="bg-light p-3 rounded border mb-3")
         )
@@ -4330,7 +4420,7 @@ app.layout = dbc.Container(
                                                                         decorative_icon(
                                                                             "bi bi-download me-1"
                                                                         ),
-                                                                        "Download Full Cited CSV (27 columns)",
+                                                                        "Download Full Cited CSV (29 columns)",
                                                                     ],
                                                                     id="download-full-csv-btn",
                                                                     color="primary",
@@ -6898,7 +6988,7 @@ def download_full_directory_csv(n_clicks, filter_state):
         selected_themes=filters["outcome_themes"],
     )
     csv_text = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS)
-    return dcc.send_string(csv_text, "gbi_full_cited_directory_27cols.csv")
+    return dcc.send_string(csv_text, "gbi_full_cited_directory_29cols.csv")
 
 
 def is_debug_enabled() -> bool:

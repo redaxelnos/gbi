@@ -258,7 +258,7 @@ def test_comparison_modal_includes_citations_and_exports_md_and_csv():
         assert label in text
     assert "UChicago Inclusive Economy Lab" in text
     assert "Not yet evaluated" in text
-    assert "2026-12-28" in text
+    assert "2027-01-01" in text
 
     anchors = _find_anchors(body)
     # Chicago has Eval_Link + Source_URL; Durham has Source_URL only
@@ -290,8 +290,15 @@ def test_comparison_modal_includes_citations_and_exports_md_and_csv():
     rows = list(csv.DictReader(io.StringIO(csv_payload["content"])))
     assert len(rows) == 2
     assert list(rows[0].keys()) == list(gbi_app.FULL_EXPORT_COLUMNS)
-    assert len(rows[0].keys()) == 27
-    for citation_col in ("Eval_Summary", "Eval_Link", "Source_URL", "Last_Verified_Date"):
+    assert len(rows[0].keys()) == 29
+    for citation_col in (
+        "Eval_Summary",
+        "Eval_Link",
+        "Eval_Link_Status",
+        "Source_URL",
+        "Source_Link_Status",
+        "Last_Verified_Date",
+    ):
         assert citation_col in rows[0]
 
     # < 2 pins disables export buttons and returns no_update
@@ -301,7 +308,28 @@ def test_comparison_modal_includes_citations_and_exports_md_and_csv():
     assert gbi_app.download_comparison_csv(1, [pinned[0]]) is dash.no_update
 
 
-def test_tab3_full_cited_csv_exports_27_columns_for_filtered_rows():
+def test_comparison_modal_and_markdown_export_indicate_archived_and_unverified_links(monkeypatch):
+    patched_df = gbi_app.df.copy()
+    mask_chi = patched_df["Jurisdiction"] == "Chicago, IL (Resilient Communities)"
+    mask_dur = patched_df["Jurisdiction"] == "Durham, NC"
+    patched_df.loc[mask_chi, "Eval_Link"] = (
+        "https://web.archive.org/web/20240601000000/https://example.org/chicago-eval"
+    )
+    patched_df.loc[mask_chi, "Eval_Link_Status"] = "archived"
+    patched_df.loc[mask_dur, "Source_Link_Status"] = "unverified"
+    monkeypatch.setattr(gbi_app, "df", patched_df)
+
+    pinned = ["Chicago, IL (Resilient Communities)", "Durham, NC"]
+    modal_text = _extract_text(gbi_app.build_comparison_modal_body(pinned))
+    assert '"Archived"' in modal_text
+    assert '"Unverified Link"' in modal_text
+
+    md = gbi_app.build_cited_comparison_markdown(pinned)
+    assert "(Archived)" in md
+    assert "(Unverified link)" in md
+
+
+def test_tab3_full_cited_csv_exports_29_columns_for_filtered_rows():
     # Visible DataTable remains 11 columns
     assert len(gbi_app.TABLE_COLUMNS) == 11
 
@@ -327,12 +355,19 @@ def test_tab3_full_cited_csv_exports_27_columns_for_filtered_rows():
     )
 
     payload = gbi_app.download_full_directory_csv(1, filtered_state)
-    assert payload["filename"] == "gbi_full_cited_directory_27cols.csv"
+    assert payload["filename"] == "gbi_full_cited_directory_29cols.csv"
     parsed_rows = list(csv.DictReader(io.StringIO(payload["content"])))
     assert len(parsed_rows) == len(expected_df)
     assert list(parsed_rows[0].keys()) == list(gbi_app.FULL_EXPORT_COLUMNS)
-    assert len(parsed_rows[0].keys()) == 27
-    for citation_col in ("Eval_Summary", "Eval_Link", "Source_URL", "Last_Verified_Date"):
+    assert len(parsed_rows[0].keys()) == 29
+    for citation_col in (
+        "Eval_Summary",
+        "Eval_Link",
+        "Eval_Link_Status",
+        "Source_URL",
+        "Source_Link_Status",
+        "Last_Verified_Date",
+    ):
         assert citation_col in parsed_rows[0]
 
 

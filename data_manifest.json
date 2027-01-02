@@ -1,7 +1,7 @@
 {
   "repository": "redaxelnos/gbi",
-  "generated_at": "2026-12-29T01:46:30.744526+00:00",
-  "datasets_validated": 1,
+  "generated_at": "2027-01-02T02:15:07.310812+00:00",
+  "datasets_validated": 2,
   "datasets": [
     {
       "source": "gbi_master_database",
@@ -32,8 +32,10 @@
         "Effectiveness_Score",
         "Eval_Summary",
         "Eval_Link",
+        "Eval_Link_Status",
         "Last_Verified_Date",
         "Source_URL",
+        "Source_Link_Status",
         "Opportunity_Score"
       ],
       "status_breakdown": {
@@ -42,8 +44,22 @@
         "Banned / Blocked": 3,
         "Target Opportunity": 2
       },
-      "file_size_bytes": 29749,
-      "refreshed_at": "2026-12-29T01:46:30.744526+00:00",
+      "file_size_bytes": 30323,
+      "refreshed_at": "2027-01-02T02:15:07.310812+00:00",
+      "status": "ok"
+    },
+    {
+      "source": "economic_context",
+      "file": "data/economic_context.json",
+      "record_count": 36,
+      "coverage": "2018 Q1 - 2026 Q4",
+      "frequency": "quarterly",
+      "source_urls": [
+        "https://data.bls.gov/timeseries/LNS14000000",
+        "https://data.bls.gov/timeseries/CUSR0000SA0"
+      ],
+      "file_size_bytes": 5130,
+      "refreshed_at": "2027-01-02T02:15:07.310812+00:00",
       "status": "ok"
     }
   ]

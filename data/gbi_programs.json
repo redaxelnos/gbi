@@ -26,8 +26,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.uwpc.org/grit"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.uwpc.org/resilient-pierce-county",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Tacoma, WA (GRIT 1.0 & 2.0)",
@@ -53,9 +55,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 91,
       "Eval_Summary": "Evaluated by CGIR. 100% of participants maintained or improved housing stability.",
-      "Eval_Link": "https://www.uwpc.org/grit",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.uwpc.org/grit"
+      "Eval_Link": "https://www.penncgir.org/grit-tacoma-wa",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.uwpc.org/resilient-pierce-county",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Providence, RI (Guaranteed Income)",
@@ -82,8 +86,10 @@
       "Effectiveness_Score": 92,
       "Eval_Summary": "Evaluated by UPenn CGIR. Demonstrated a 46% average increase in income volatility cushioning and high spending in food and retail.",
       "Eval_Link": "https://www.penncgir.org/providence-gi-providence-ri",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.penncgir.org/providence-gi-providence-ri"
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.penncgir.org/providence-gi-providence-ri",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "St. Louis, MO (STL GBI)",
@@ -110,8 +116,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.stlouis-mo.gov/government/departments/mayor/initiatives/guaranteed-basic-income/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.stlouis-mo.gov/government/departments/mayor/initiatives/guaranteed-basic-income/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Cook County, IL (Promise)",
@@ -138,8 +146,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.cookcountyil.gov/service/cook-county-promise-guaranteed-income-pilot"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.cookcountyil.gov/promise",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Chicago, IL (Resilient Communities)",
@@ -166,8 +176,10 @@
       "Effectiveness_Score": 89,
       "Eval_Summary": "Evaluated by the UChicago Inclusive Economy Lab. Food insecurity dropped by 14 percentage points.",
       "Eval_Link": "https://inclusiveeconomy.uchicago.edu/research/chicago-resilient-communities-pilot/",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.chicago.gov/city/en/sites/resilient-communities-pilot/home.html"
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.chicago.gov/city/en/sites/resilient-communities-pilot/home.html",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Evanston, IL (GI Pilot)",
@@ -193,9 +205,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 88,
       "Eval_Summary": "Demonstrated immediate reduction in financial stress and sustained utility payment compliance.",
-      "Eval_Link": "https://www.cityofevanston.org/government/departments/health-human-services/guaranteed-income",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.cityofevanston.org/government/departments/health-human-services/guaranteed-income"
+      "Eval_Link": "https://www.cityofevanston.org/residents/community_resources/guaranteed_income_program_2026.php",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.cityofevanston.org/residents/community_resources/guaranteed_income_program_2026.php",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Stockton, CA (SEED)",
@@ -221,9 +235,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 94,
       "Eval_Summary": "Evaluated by the Stanford Basic Income Lab. Full-time employment rose by 12%; 40% of funds spent on food.",
-      "Eval_Link": "https://sbilab.stanford.edu/research/stockton-economic-empowerment-demonstration-seed",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://sbilab.stanford.edu/research/stockton-economic-empowerment-demonstration-seed"
+      "Eval_Link": "https://www.penncgir.org/seed-stockton-ca",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.stocktondemonstration.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Los Angeles County, CA (Breathe)",
@@ -250,8 +266,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://breathe.lacounty.gov/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://breathe.lacounty.gov/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "San Francisco, CA (Abundant Birth)",
@@ -278,8 +296,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.abundantbirthproject.org/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.abundantbirthproject.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Compton, CA (Compton Pledge)",
@@ -305,9 +325,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 90,
       "Eval_Summary": "Demonstrated increased household spending on health care and nutrition; sustained credit score stability.",
-      "Eval_Link": "https://comptonpledge.org/research",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://comptonpledge.org/"
+      "Eval_Link": "https://f4gi.org/app/uploads/2023/06/2023-Implementing-the-Compton-Pledge.pdf",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://comptonpledge.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Santa Clara County, CA",
@@ -334,8 +356,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
+      "Eval_Link_Status": null,
       "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://ssa.santaclaracounty.gov/basic-income-pilot"
+      "Source_URL": "https://ssa.santaclaracounty.gov/basic-income-pilot",
+      "Source_Link_Status": "waf_protected"
     },
     {
       "Jurisdiction": "Oakland, CA (Oakland Resilient)",
@@ -362,8 +386,10 @@
       "Effectiveness_Score": 90,
       "Eval_Summary": "Demonstrated massive gains in food security and a reduction in predatory payday loan usage.",
       "Eval_Link": "https://oaklandresilientfamilies.org/research",
+      "Eval_Link_Status": "waf_protected",
       "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://oaklandresilientfamilies.org/"
+      "Source_URL": "https://oaklandresilientfamilies.org/",
+      "Source_Link_Status": "waf_protected"
     },
     {
       "Jurisdiction": "San Diego, CA (For Every Child)",
@@ -389,9 +415,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 88,
       "Eval_Summary": "Evaluated by UC San Diego. 100% of participants stayed housed despite rent increases in the metro area.",
-      "Eval_Link": "https://www.sandiegoforeverychild.org/evaluation",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.sandiegoforeverychild.org/"
+      "Eval_Link": "https://www.penncgir.org/san-diego-for-every-child-sandiego-ca",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.sandiegoforeverychild.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Denver, CO (Basic Income Project)",
@@ -418,8 +446,10 @@
       "Effectiveness_Score": 94,
       "Eval_Summary": "Evaluated by DU Center for Housing and Homelessness Research. Demonstrated dramatic increase in stable housing and major public healthcare cost savings.",
       "Eval_Link": "https://www.denverbasicincomeproject.org/research",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.denverbasicincomeproject.org/"
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.denverbasicincomeproject.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Flint, MI (Rx Kids)",
@@ -446,8 +476,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://flintrxkids.com/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://flintrxkids.com/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Ann Arbor, MI (Gro(w)th)",
@@ -474,8 +506,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.a2gov.org/departments/city-administrator/guaranteed-income/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.a2gov.org/city-administrator/ann-arbor-guaranteed-income-pilot-project/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Baltimore, MD (Young Families)",
@@ -502,8 +536,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.baltimoreyoungfamilies.org/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.bmorechildren.com/guaranteed-income",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Alexandria, VA (ARISE)",
@@ -529,9 +565,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 88,
       "Eval_Summary": "Evaluated by local agencies. Demonstrated sustained housing stability and improved emergency savings.",
-      "Eval_Link": "https://www.alexandriava.gov/dchs/arise-guaranteed-income-pilot",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.alexandriava.gov/dchs/arise-guaranteed-income-pilot"
+      "Eval_Link": "https://www.alexandriava.gov/ARISE",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.alexandriava.gov/ARISE",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "New York City, NY (Bridge Project)",
@@ -558,8 +596,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://bridgeproject.org/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://bridgeproject.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Hudson, NY (Spark+Wave)",
@@ -585,9 +625,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 87,
       "Eval_Summary": "Enabled recipients to pursue higher education, secure stable vehicle transportation, and improve overall household solvency.",
-      "Eval_Link": "https://www.sparkhudson.org/hudsonup",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.sparkhudson.org/hudsonup"
+      "Eval_Link": "https://jainfamilyinstitute.org/wp-content/uploads/2024/04/Hudson-2024.pdf",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.hudsonup.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Ulster County, NY (Resilience)",
@@ -614,8 +656,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://ulstercountyny.gov/project-resilience"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.penncgir.org/project-resilience-ulster-county-ny",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Rochester, NY (Guaranteed Basic Income Initiative)",
@@ -642,8 +686,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
+      "Eval_Link_Status": null,
       "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.cityofrochester.gov/gbi/"
+      "Source_URL": "https://www.cityofrochester.gov/gbi/",
+      "Source_Link_Status": "waf_protected"
     },
     {
       "Jurisdiction": "Saint Paul, MN (Prosperity)",
@@ -670,8 +716,10 @@
       "Effectiveness_Score": 90,
       "Eval_Summary": "Over 70% of participants used funds to pay down debt or build emergency savings.",
       "Eval_Link": "https://www.stpaul.gov/departments/mayors-office/peoples-prosperity-guaranteed-income-pilot",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.stpaul.gov/departments/mayors-office/peoples-prosperity-guaranteed-income-pilot"
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.stpaul.gov/departments/mayors-office/peoples-prosperity-guaranteed-income-pilot",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Minneapolis, MN (GBI)",
@@ -697,9 +745,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 89,
       "Eval_Summary": "Demonstrated steady improvements in housing retention, utility reliability, and reduction in psychological distress.",
-      "Eval_Link": "https://www.minneapolismn.gov/government/programs-initiatives/guaranteed-basic-income/",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.minneapolismn.gov/government/programs-initiatives/guaranteed-basic-income/"
+      "Eval_Link": "https://www.minneapolisfed.org/research/institute-working-papers/how-do-lowincome-households-respond-to-basic-income-experimental-evidence-from-minneapolis",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.minneapolismn.gov/government/programs-initiatives/basic-income/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Cambridge, MA (RISE)",
@@ -725,9 +775,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 91,
       "Eval_Summary": "Evaluated by CGIR. Key Findings: Single caregivers experienced a marked reduction in depressive symptoms.",
-      "Eval_Link": "https://www.cambridgema.gov/Departments/mayorsoffice/cambridgerise",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.cambridgema.gov/Departments/mayorsoffice/cambridgerise"
+      "Eval_Link": "https://www.penncgir.org/cambridge-rise-cambridge-ma",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.penncgir.org/cambridge-rise-cambridge-ma",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Chelsea, MA (Chelsea Eats)",
@@ -754,8 +806,10 @@
       "Effectiveness_Score": 93,
       "Eval_Summary": "Evaluated by Harvard Kennedy School. Cash cards substantially reduced food insecurity without disrupting local workforce behavior.",
       "Eval_Link": "https://www.chelseama.gov/departments/housing_and_community_development/chelsea_eats.php",
+      "Eval_Link_Status": "waf_protected",
       "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.chelseama.gov/departments/housing_and_community_development/chelsea_eats.php"
+      "Source_URL": "https://www.chelseama.gov/departments/housing_and_community_development/chelsea_eats.php",
+      "Source_Link_Status": "waf_protected"
     },
     {
       "Jurisdiction": "Jackson, MS (Magnolia Mother’s)",
@@ -782,8 +836,10 @@
       "Effectiveness_Score": 92,
       "Eval_Summary": "Recipients reporting full-time employment doubled from 29% to 61%.",
       "Eval_Link": "https://springboardto.org/wp-content/uploads/2024/09/MMT-Evaluation-Full-Report-2021-22-website-1.pdf",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://springboardto.org/magnolia-mothers-trust/"
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://springboardto.org/magnolia-mothers-trust/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Atlanta, GA (In Her Hands)",
@@ -810,8 +866,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.givedirectly.org/inherhands/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.givedirectly.org/inherhands/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Birmingham, AL (Embrace Mothers)",
@@ -837,9 +895,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 89,
       "Eval_Summary": "Significant reduction in debt-to-income ratios; 60% of mothers used funds exclusively for childcare and food.",
-      "Eval_Link": "https://www.birminghamal.gov/embracemothers",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.birminghamal.gov/embracemothers"
+      "Eval_Link": "https://www.guaranteedincome.us/birmingham",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.guaranteedincome.us/birmingham",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "New Orleans, LA (Financial Freedom)",
@@ -865,9 +925,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 88,
       "Eval_Summary": "Youth participants showed dramatic increases in high school graduation rates and bank account ownership.",
-      "Eval_Link": "https://nola.gov/next/office-of-youth-and-families/programs/financial-freedom/",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://nola.gov/next/office-of-youth-and-families/programs/financial-freedom/"
+      "Eval_Link": "https://www.penncgir.org/new-orleans-gi-program-neworleans-la",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.penncgir.org/new-orleans-gi-program-neworleans-la",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Columbia, SC (CLIP)",
@@ -893,9 +955,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 87,
       "Eval_Summary": "Fathers reported increased time spent with children and a massive reduction in utility shut-offs.",
-      "Eval_Link": "https://www.penncgir.org/columbia-life-improvement-pilot-columbia-sc",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.penncgir.org/columbia-life-improvement-pilot-columbia-sc"
+      "Eval_Link": "https://www.penncgir.org/climb-columbia-sc",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.penncgir.org/climb-columbia-sc",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Gainesville, FL (Just Income GNV)",
@@ -921,9 +985,11 @@
       "Deployment_Playbook": null,
       "Effectiveness_Score": 93,
       "Eval_Summary": "Zero participants returned to prison during the pilot. Significant gains in sustained employment.",
-      "Eval_Link": "https://www.justincomegnv.org/impact",
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.justincomegnv.org/"
+      "Eval_Link": "https://www.penncgir.org/just-income-alachuacounty-fl",
+      "Eval_Link_Status": "verified",
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://jignv.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Philadelphia, PA (MGI)",
@@ -950,8 +1016,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.phila.gov/programs/phl-city-id-guaranteed-income/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.phila.gov/departments/office-of-community-empowerment-and-opportunity/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Allegheny County, PA (BRIDGE)",
@@ -978,8 +1046,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.alleghenycounty.us/Services/Human-Services-DHS"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.alleghenycounty.us/Services/Human-Services-DHS",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Harris County, TX (Uplift Harris)",
@@ -1006,8 +1076,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://uplift.harriscountytx.gov/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://uplift.harriscountytx.gov/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Austin, TX (Austin GI)",
@@ -1034,8 +1106,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.austintexas.gov/guaranteed-income"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.austintexas.gov/housing",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Polk County, IA (UpLift)",
@@ -1062,8 +1136,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.upliftcentraliowa.org/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.penncgir.org/uplift-central-ia",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Durham, NC",
@@ -1090,8 +1166,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.mayorsforagi.org/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.mayorsforagi.org/",
+      "Source_Link_Status": "verified"
     },
     {
       "Jurisdiction": "Richmond, VA",
@@ -1118,8 +1196,10 @@
       "Effectiveness_Score": null,
       "Eval_Summary": null,
       "Eval_Link": null,
-      "Last_Verified_Date": "2026-12-28",
-      "Source_URL": "https://www.mayorsforagi.org/"
+      "Eval_Link_Status": null,
+      "Last_Verified_Date": "2027-01-01",
+      "Source_URL": "https://www.mayorsforagi.org/",
+      "Source_Link_Status": "verified"
     }
   ]
 }

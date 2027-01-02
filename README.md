@@ -26,11 +26,11 @@ An interactive **Plotly Dash + Bootstrap** intelligence dashboard tracking Guara
 | --- | --- |
 | `app.py` | Main Plotly Dash application (`server = app.server`), read-only CSV loader, scoring engine, and interactive multi-tab UI. |
 | `data/gbi_programs.json` | Canonical structured JSON source of truth for all tracked U.S. Guaranteed Basic Income pilots. |
-| `gbi_master_database.csv` | Deterministic 27-column CSV export generated from `data/gbi_programs.json` via `scripts/build_csv.py` with computed `Opportunity_Score`. |
+| `gbi_master_database.csv` | Deterministic 29-column CSV export generated from `data/gbi_programs.json` via `scripts/build_csv.py` with computed `Opportunity_Score` and per-link verification status metadata. |
 | `scripts/build_csv.py` | Validates `data/gbi_programs.json` and deterministically generates (or `--check` verifies) `gbi_master_database.csv`. |
 | `scripts/validate_data.py` | Validates `gbi_master_database.csv` schema, arithmetic formulas, disbursement bounds, URLs, and verification freshness. |
-| `scripts/refresh_data.py` | Validates JSON/CSV parity against canonical `CSV_COLUMNS` and updates (or `--check` verifies) `data_manifest.json` without mutating CSV files. |
-| `data_manifest.json` | Machine-readable freshness and validation manifest for `gbi_master_database.csv`. |
+| `scripts/refresh_data.py` | Validates JSON/CSV parity against canonical `CSV_COLUMNS` and `data/economic_context.json`, updating (or `--check` verifying) `data_manifest.json` without mutating CSV files. |
+| `data_manifest.json` | Machine-readable freshness and validation manifest for `gbi_master_database.csv` and `data/economic_context.json`. |
 | `portfolio-metadata.json` | Standardized GitHub repository metadata manifest (`description`, `topics`, `homepage_url`, `entrypoint`, `live_demo_status`). |
 | `scripts/validate_readme_and_metadata.py` | Zero-dependency CI validator checking README structure and `portfolio-metadata.json`. |
 | `scripts/sync_github_metadata.py` | Script syncing `portfolio-metadata.json` to GitHub repository settings (automated via `sync-metadata.yml` or invoked manually). |

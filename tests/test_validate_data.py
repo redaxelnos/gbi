@@ -312,9 +312,9 @@ def test_main_passes_max_workers_to_check_links():
 
 def test_schema_constants_match_validation_common():
     validation_common = importlib.import_module("scripts.validation_common")
-    assert len(validate_data.REQUIRED_COLUMNS) == 27
+    assert len(validate_data.REQUIRED_COLUMNS) == 29
     assert list(validate_data.REQUIRED_COLUMNS) == validation_common.CSV_COLUMNS
-    assert len(validate_data.REQUIRED_NON_EMPTY_FIELDS) == 13
+    assert len(validate_data.REQUIRED_NON_EMPTY_FIELDS) == 14
     assert validate_data.REQUIRED_NON_EMPTY_FIELDS == validation_common.REQUIRED_NON_EMPTY_FIELDS
 
 
@@ -421,3 +421,32 @@ def test_malformed_math_operators_and_missing_base_100_fail(tmp_path, bad_math, 
         )
         is not None
     )
+
+
+def test_invalid_link_status_values_fail(tmp_path):
+    fieldnames, rows = _load_repo_csv()
+    rows[0]["Source_Link_Status"] = "broken"
+    # Row with populated Eval_Link gets invalid Eval_Link_Status
+    eval_row = next(r for r in rows if (r.get("Eval_Link") or "").strip())
+    eval_row["Eval_Link_Status"] = "dead"
+    # Row with empty Eval_Link gets non-empty Eval_Link_Status
+    no_eval_row = next(r for r in rows if not (r.get("Eval_Link") or "").strip())
+    no_eval_row["Eval_Link_Status"] = "verified"
+    csv_path = _write_csv(tmp_path, rows, fieldnames)
+
+    errors, _ = validate_data.validate_csv(csv_path)
+    assert any("'Source_Link_Status'" in e for e in errors)
+    assert any("'Eval_Link_Status'" in e and "not in" in e for e in errors)
+    assert any("'Eval_Link_Status' must be empty" in e for e in errors)
+
+
+def test_validate_data_workflow_gates_data_prs_and_keeps_schedule():
+    wf_path = os.path.join(REPO_ROOT, ".github", "workflows", "validate-data.yml")
+    with open(wf_path, encoding="utf-8") as fh:
+        wf_text = fh.read()
+    assert "github.event_name == 'pull_request'" in wf_text
+    assert "github.event_name == 'schedule'" in wf_text
+    assert "data/gbi_programs" in wf_text
+    assert "gbi_master_database" in wf_text
+    assert "data/economic_context" in wf_text
+    assert "scripts/validate_data.py --check-links --check-freshness" in wf_text

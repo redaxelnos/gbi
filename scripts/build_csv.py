@@ -14,6 +14,7 @@ from typing import Any
 try:
     from scripts.validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_LINK_STATUSES,
         ALLOWED_STATUSES,
         CSV_COLUMNS,
         ISO_DATE_RE,
@@ -29,6 +30,7 @@ try:
 except ImportError:
     from validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
+        ALLOWED_LINK_STATUSES,
         ALLOWED_STATUSES,
         CSV_COLUMNS,
         ISO_DATE_RE,
@@ -216,15 +218,22 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
                     f"{label}: Last_Verified_Date is not a valid calendar date: {verified_date!r}"
                 )
 
-        # Source_URL
+        # Source_URL and Source_Link_Status
         source_url = record["Source_URL"]
         if isinstance(source_url, str) and source_url.strip():
             _append_url_errors(
                 source_url, allow_root=True, field_name="Source_URL", label=label, errors=errors
             )
 
-        # Eval_Link (nullable, non-root URL when present)
+        source_link_status = record["Source_Link_Status"]
+        if source_link_status not in ALLOWED_LINK_STATUSES:
+            errors.append(
+                f"{label}: Source_Link_Status {source_link_status!r} not in {sorted(ALLOWED_LINK_STATUSES)}"
+            )
+
+        # Eval_Link (nullable, non-root URL when present) and Eval_Link_Status
         eval_link = record["Eval_Link"]
+        eval_link_status = record["Eval_Link_Status"]
         if eval_link is not None:
             if not _is_non_empty_str(eval_link):
                 errors.append(f"{label}: Eval_Link must be null or a non-empty URL string")
@@ -232,6 +241,14 @@ def validate_dataset(payload: Any) -> list[dict[str, Any]]:
                 _append_url_errors(
                     eval_link, allow_root=False, field_name="Eval_Link", label=label, errors=errors
                 )
+            if eval_link_status not in ALLOWED_LINK_STATUSES:
+                errors.append(
+                    f"{label}: Eval_Link_Status {eval_link_status!r} not in {sorted(ALLOWED_LINK_STATUSES)}"
+                )
+        elif eval_link_status is not None:
+            errors.append(
+                f"{label}: Eval_Link_Status must be null when Eval_Link is null, got {eval_link_status!r}"
+            )
 
         # Arithmetic verification
         if _is_int(need_index) and isinstance(record["Need_Math"], str):

@@ -221,3 +221,20 @@ def test_rejects_malformed_operator_and_missing_base_100(bad_viability_math):
     with pytest.raises(build_csv_mod.ValidationError) as exc_info:
         build_csv_mod.validate_dataset(payload)
     assert any("Viability_Math" in e for e in exc_info.value.errors)
+
+
+def test_rejects_invalid_link_status_metadata():
+    payload = _load_valid_payload()
+    with_eval = next(p for p in payload["programs"] if p["Eval_Link"] is not None)
+    without_eval = next(p for p in payload["programs"] if p["Eval_Link"] is None)
+
+    with_eval["Source_Link_Status"] = "invalid_status"
+    with_eval["Eval_Link_Status"] = None
+    without_eval["Eval_Link_Status"] = "verified"
+
+    with pytest.raises(build_csv_mod.ValidationError) as exc_info:
+        build_csv_mod.validate_dataset(payload)
+    errs = exc_info.value.errors
+    assert any("Source_Link_Status" in e for e in errs)
+    assert any("Eval_Link_Status" in e and "not in" in e for e in errs)
+    assert any("Eval_Link_Status must be null" in e for e in errs)

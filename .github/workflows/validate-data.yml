@@ -38,7 +38,7 @@ jobs:
       - name: Validate CSV schema, math, disbursements, and URL paths
         run: python scripts/validate_data.py
 
-      - name: Verify data_manifest.json parity with gbi_master_database.csv
+      - name: Verify data_manifest.json parity with gbi_master_database.csv and data/economic_context.json
         run: python scripts/refresh_data.py --check
 
       - name: Install dependencies
@@ -51,17 +51,38 @@ jobs:
         run: pytest -v
 
   check-links-and-freshness:
-    name: Weekly Link Reachability & Freshness Audit
+    name: Link Reachability & Freshness Audit
     runs-on: ubuntu-latest
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect dataset changes on pull requests
+        id: data-changes
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run_check=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED_FILES=$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}")
+          echo "Changed files in PR:"
+          echo "$CHANGED_FILES"
+          if echo "$CHANGED_FILES" | grep -qE '^(data/gbi_programs\.json|gbi_master_database\.csv|data/economic_context\.json)$'; then
+            echo "run_check=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No dataset files modified; skipping external link checks."
+            echo "run_check=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python 3.11
+        if: steps.data-changes.outputs.run_check == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Check external URL reachability and verification freshness
+        if: steps.data-changes.outputs.run_check == 'true'
         run: python scripts/validate_data.py --check-links --check-freshness --retries 3 --timeout 15 --max-stale-days 180

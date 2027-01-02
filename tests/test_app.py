@@ -1,3 +1,4 @@
+import datetime
 import json
 import math
 from collections import Counter
@@ -205,7 +206,7 @@ def test_display_click_data_supports_map_matrix_and_datatable():
     )
     assert is_open is True
     assert target in _extract_text(content)
-    assert "https://www.uwpc.org/grit" in _extract_text(content)
+    assert "https://www.uwpc.org/resilient-pierce-county" in _extract_text(content)
 
     # Risk matrix click
     is_open, content = _run_with_triggered(
@@ -567,6 +568,39 @@ def test_offcanvas_specific_jurisdictions_and_collapsed_methodology_accordion():
     king_anchors = _find_anchors(king_content)
     assert len(king_anchors) == 1
     assert king_anchors[0]["href"] == str(king_row["Source_URL"]).strip()
+
+
+def test_dossier_displays_archived_badge_for_wayback_and_archived_links():
+    row = gbi_app.df[gbi_app.df["Eval_Link"].notna()].iloc[0].copy()
+    row["Source_URL"] = "https://web.archive.org/web/20240101000000/https://example.org/pilot"
+    row["Source_Link_Status"] = "archived"
+    row["Eval_Link"] = "https://web.archive.org/web/20240101000000/https://example.org/report"
+    row["Eval_Link_Status"] = "archived"
+    row["Last_Verified_Date"] = "2027-01-01"
+
+    panel = gbi_app.build_offcanvas_content(row, today=datetime.date(2027, 1, 1))
+    rendered = _extract_text(panel)
+    assert rendered.count('"Archived"') >= 2
+    assert '"Current"' in rendered
+
+
+def test_dossier_suppresses_green_current_badge_when_any_link_unverified():
+    row = gbi_app.df[gbi_app.df["Eval_Link"].notna()].iloc[0].copy()
+    row["Last_Verified_Date"] = "2027-01-01"
+    row["Source_Link_Status"] = "unverified"
+    row["Eval_Link_Status"] = "verified"
+
+    panel = gbi_app.build_offcanvas_content(row, today=datetime.date(2027, 1, 1))
+    rendered = _extract_text(panel)
+    assert '"Unverified Link"' in rendered
+    assert '"Current"' not in rendered
+
+    row["Source_Link_Status"] = "verified"
+    row["Eval_Link_Status"] = "unverified"
+    panel_eval = gbi_app.build_offcanvas_content(row, today=datetime.date(2027, 1, 1))
+    rendered_eval = _extract_text(panel_eval)
+    assert '"Unverified Link"' in rendered_eval
+    assert '"Current"' not in rendered_eval
 
 
 def test_tab2_partner_layer_selector_switches_intake_and_disbursement():
