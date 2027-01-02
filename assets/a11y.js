@@ -897,5 +897,44 @@
 
       return [noUpdate, noUpdate, noUpdate];
     },
+
+    copyBudgetSummary: async function (nClicks, summaryText, isOpen) {
+      const noUpdate = window.dash_clientside.no_update;
+      const triggered = getTriggeredPropId();
+      const defaultChildren = [makeIcon("bi bi-clipboard me-1"), "Copy Budget Summary"];
+
+      if (triggered === "copy-budget-summary-btn.n_clicks" && nClicks) {
+        const text = typeof summaryText === "string" ? summaryText.trim() : "";
+        if (!text) {
+          return [
+            [makeIcon("bi bi-exclamation-triangle me-1"), "Enter valid inputs"],
+            makeCopyErrorPill(),
+            "Enter positive cohort, payment, and duration values before copying the budget summary.",
+          ];
+        }
+        const copied = await writeTextToClipboard(text);
+        if (copied) {
+          return [
+            [makeIcon("bi bi-check2 me-1"), "Summary copied"],
+            makeCopiedPill(),
+            "Copied pilot budget summary to clipboard.",
+          ];
+        }
+        return [
+          [makeIcon("bi bi-exclamation-triangle me-1"), "Copy failed"],
+          makeCopyErrorPill(),
+          "Unable to copy pilot budget summary automatically.",
+        ];
+      }
+
+      if (
+        triggered === "budget-summary-text-store.data" ||
+        triggered === "offcanvas-details.is_open"
+      ) {
+        return [defaultChildren, null, noUpdate];
+      }
+
+      return [noUpdate, noUpdate, noUpdate];
+    },
   };
 })();
