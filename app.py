@@ -309,6 +309,422 @@ def parse_timeline_entry(
     }
 
 
+DEFAULT_ESTIMATOR_COHORT = 100
+DEFAULT_ESTIMATOR_PAYMENT = 500
+DEFAULT_ESTIMATOR_DURATION = 24
+DEFAULT_ESTIMATOR_OVERHEAD = 12
+
+
+def format_compact_currency(amount: float) -> str:
+    """Format a USD dollar figure compactly for KPI cards and peer chips (e.g., $89.4M, $785K)."""
+    abs_val = abs(float(amount))
+    sign = "-" if amount < 0 else ""
+    if abs_val >= 1_000_000_000:
+        return f"{sign}${abs_val / 1_000_000_000:.2f}B"
+    if abs_val >= 1_000_000:
+        return f"{sign}${abs_val / 1_000_000:.1f}M"
+    if abs_val >= 10_000:
+        return f"{sign}${abs_val / 1_000:,.0f}K"
+    return f"{sign}${abs_val:,.0f}"
+
+
+def format_currency_range(low: float, high: float, suffix: str = "") -> str:
+    """Format a single USD figure or min-to-max range for tiered disbursements."""
+    low_int = round(float(low))
+    high_int = round(float(high))
+    if low_int == high_int:
+        return f"${low_int:,}{suffix}"
+    return f"${low_int:,}\u2013${high_int:,}{suffix}"
+
+
+def _extract_monthly_bounds(row) -> tuple[float | None, float | None]:
+    """Return numeric (min_monthly, max_monthly) bounds for a pilot row."""
+    min_raw = row.get("Monthly_Amount_Min") if hasattr(row, "get") else None
+    max_raw = row.get("Monthly_Amount_Max") if hasattr(row, "get") else None
+
+    min_val = float(min_raw) if min_raw is not None and pd.notna(min_raw) else None
+    max_val = float(max_raw) if max_raw is not None and pd.notna(max_raw) else None
+
+    if min_val is not None and max_val is not None:
+        return (min(min_val, max_val), max(min_val, max_val))
+    if min_val is not None:
+        return (min_val, min_val)
+    if max_val is not None:
+        return (max_val, max_val)
+
+    raw_disb = row.get("Disbursement_Monthly") if hasattr(row, "get") else None
+    parsed_amt, _ = parse_monthly_disbursement(raw_disb)
+    if parsed_amt is not None and parsed_amt > 0:
+        return (parsed_amt, parsed_amt)
+    return (None, None)
+
+
+def compute_pilot_fiscal_metrics(
+    row,
+    reference_date: datetime.date | None = None,
+) -> dict:
+    """Derive duration, direct cash outlay, annualized run-rate, and per-recipient transfer."""
+    raw_timeline = row.get("Timeline") if hasattr(row, "get") else None
+    parsed_tl = parse_timeline_entry(raw_timeline, reference_date=reference_date)
+    tl_category = parsed_tl["Timeline_Category"]
+    tl_start = parsed_tl["Timeline_Start"]
+    tl_end = parsed_tl["Timeline_End"]
+
+    raw_cohort = row.get("Cohort_Size") if hasattr(row, "get") else None
+    cohort_size = None
+    if raw_cohort is not None and pd.notna(raw_cohort):
+        try:
+            cohort_num = float(raw_cohort)
+            if cohort_num > 0:
+                cohort_size = cohort_num
+        except (TypeError, ValueError):
+            cohort_size = None
+
+    min_amt, max_amt = _extract_monthly_bounds(row)
+    has_payment = min_amt is not None and max_amt is not None and min_amt > 0 and max_amt > 0
+    is_tiered = bool(has_payment and round(min_amt) != round(max_amt))
+    mid_amt = ((min_amt + max_amt) / 2.0) if has_payment else None
+
+    duration_months: int | None = None
+    if tl_category == "Completed" and tl_start is not None and tl_end is not None:
+        months = (tl_end.year - tl_start.year) * 12 + (tl_end.month - tl_start.month) + 1
+        duration_months = max(1, int(months))
+
+    direct_min = direct_max = direct_mid = None
+    annual_min = annual_max = annual_mid = None
+    per_recip_min = per_recip_max = per_recip_mid = None
+
+    if tl_category == "Completed" and duration_months is not None:
+        duration_display = f"{duration_months} months"
+        outlay_label = "Est. Direct Cash Outlay"
+        if has_payment and cohort_size is not None:
+            direct_min = cohort_size * min_amt * duration_months
+            direct_max = cohort_size * max_amt * duration_months
+            direct_mid = cohort_size * mid_amt * duration_months
+            per_recip_min = min_amt * duration_months
+            per_recip_max = max_amt * duration_months
+            per_recip_mid = mid_amt * duration_months
+            outlay_display = format_currency_range(direct_min, direct_max)
+            per_recipient_display = format_currency_range(per_recip_min, per_recip_max)
+            comparison_outlay_display = f"{outlay_display} (Direct Outlay)"
+        else:
+            outlay_display = "TBD"
+            per_recipient_display = "TBD"
+            comparison_outlay_display = "TBD"
+    elif tl_category == "Ongoing":
+        duration_display = "Ongoing"
+        outlay_label = "Annualized Run-Rate"
+        if has_payment and cohort_size is not None:
+            annual_min = cohort_size * min_amt * 12
+            annual_max = cohort_size * max_amt * 12
+            annual_mid = cohort_size * mid_amt * 12
+            per_recip_min = min_amt * 12
+            per_recip_max = max_amt * 12
+            per_recip_mid = mid_amt * 12
+            outlay_display = format_currency_range(annual_min, annual_max, suffix="/yr")
+            per_recipient_display = format_currency_range(
+                per_recip_min, per_recip_max, suffix="/yr"
+            )
+            comparison_outlay_display = f"{outlay_display} (Annualized Run-Rate)"
+        else:
+            outlay_display = "TBD"
+            per_recipient_display = "TBD"
+            comparison_outlay_display = "TBD"
+    elif tl_category == "Halted":
+        duration_display = "Halted"
+        outlay_label = "Annualized Run-Rate (Halted)"
+        if has_payment and cohort_size is not None:
+            annual_min = cohort_size * min_amt * 12
+            annual_max = cohort_size * max_amt * 12
+            annual_mid = cohort_size * mid_amt * 12
+            per_recip_min = min_amt * 12
+            per_recip_max = max_amt * 12
+            per_recip_mid = mid_amt * 12
+            outlay_display = format_currency_range(annual_min, annual_max, suffix="/yr")
+            per_recipient_display = format_currency_range(
+                per_recip_min, per_recip_max, suffix="/yr"
+            )
+            comparison_outlay_display = f"{outlay_display} (Halted)"
+        else:
+            outlay_display = "TBD"
+            per_recipient_display = "TBD"
+            comparison_outlay_display = "TBD"
+    elif tl_category == "Proposed":
+        duration_display = "Proposed"
+        outlay_label = "Est. Direct Cash Outlay"
+        outlay_display = "TBD (Model below)"
+        per_recipient_display = "TBD (Model below)"
+        comparison_outlay_display = "TBD"
+    else:
+        duration_display = "N/A"
+        outlay_label = "Est. Direct Cash Outlay"
+        outlay_display = "TBD" if not has_payment else "N/A"
+        per_recipient_display = "TBD" if not has_payment else "N/A"
+        comparison_outlay_display = outlay_display
+
+    return {
+        "Timeline_Category": tl_category,
+        "Duration_Months": duration_months,
+        "Direct_Cash_Outlay": direct_mid,
+        "Direct_Cash_Outlay_Min": direct_min,
+        "Direct_Cash_Outlay_Max": direct_max,
+        "Annualized_Run_Rate": annual_mid,
+        "Annualized_Run_Rate_Min": annual_min,
+        "Annualized_Run_Rate_Max": annual_max,
+        "Per_Recipient_Transfer": per_recip_mid,
+        "Per_Recipient_Transfer_Min": per_recip_min,
+        "Per_Recipient_Transfer_Max": per_recip_max,
+        "Is_Tiered": is_tiered,
+        "Is_TBD": not has_payment,
+        "Duration_Display": duration_display,
+        "Outlay_Label": outlay_label,
+        "Outlay_Display": outlay_display,
+        "Comparison_Outlay_Display": comparison_outlay_display,
+        "Per_Recipient_Display": per_recipient_display,
+    }
+
+
+def find_closest_peer_pilots(
+    target_outlay: float,
+    exclude_jurisdiction: str | None = None,
+    limit: int = 2,
+) -> list[dict]:
+    """Return the closest fixed-term Completed peer pilots by estimated direct cash outlay."""
+    if target_outlay is None or target_outlay <= 0:
+        return []
+    candidates: list[dict] = []
+    for _, row in df.iterrows():
+        jurisdiction = str(row.get("Jurisdiction", "")).strip()
+        if not jurisdiction or (exclude_jurisdiction and jurisdiction == exclude_jurisdiction):
+            continue
+        metrics = compute_pilot_fiscal_metrics(row)
+        outlay = metrics["Direct_Cash_Outlay"]
+        if metrics["Timeline_Category"] != "Completed" or outlay is None or outlay <= 0:
+            continue
+        candidates.append(
+            {
+                "jurisdiction": jurisdiction,
+                "outlay": outlay,
+                "outlay_compact": format_compact_currency(outlay),
+                "outlay_display": metrics["Outlay_Display"],
+                "duration_months": metrics["Duration_Months"],
+                "cohort_size": round(float(row["Cohort_Size"]))
+                if pd.notna(row.get("Cohort_Size"))
+                else 0,
+                "diff": abs(outlay - target_outlay),
+            }
+        )
+    candidates.sort(key=lambda item: (item["diff"], item["jurisdiction"]))
+    return candidates[: max(0, int(limit))]
+
+
+def get_estimator_defaults_for_pilot(jurisdiction: str | None) -> tuple[int, float, int, float]:
+    """Return default (cohort, monthly_payment, duration_months, overhead_pct) for a pilot."""
+    if not isinstance(jurisdiction, str) or not jurisdiction.strip():
+        return (
+            DEFAULT_ESTIMATOR_COHORT,
+            DEFAULT_ESTIMATOR_PAYMENT,
+            DEFAULT_ESTIMATOR_DURATION,
+            DEFAULT_ESTIMATOR_OVERHEAD,
+        )
+    matches = df[df["Jurisdiction"] == jurisdiction]
+    if matches.empty:
+        return (
+            DEFAULT_ESTIMATOR_COHORT,
+            DEFAULT_ESTIMATOR_PAYMENT,
+            DEFAULT_ESTIMATOR_DURATION,
+            DEFAULT_ESTIMATOR_OVERHEAD,
+        )
+    row = matches.iloc[0]
+    raw_cohort = row.get("Cohort_Size")
+    cohort = (
+        max(1, round(float(raw_cohort)))
+        if raw_cohort is not None and pd.notna(raw_cohort) and float(raw_cohort) > 0
+        else DEFAULT_ESTIMATOR_COHORT
+    )
+
+    min_amt, max_amt = _extract_monthly_bounds(row)
+    if min_amt is not None and max_amt is not None and min_amt > 0:
+        monthly_payment = round((min_amt + max_amt) / 2.0)
+    else:
+        monthly_payment = DEFAULT_ESTIMATOR_PAYMENT
+
+    metrics = compute_pilot_fiscal_metrics(row)
+    duration = (
+        metrics["Duration_Months"]
+        if metrics["Duration_Months"] is not None and metrics["Duration_Months"] > 0
+        else DEFAULT_ESTIMATOR_DURATION
+    )
+
+    return (cohort, monthly_payment, duration, DEFAULT_ESTIMATOR_OVERHEAD)
+
+
+def calculate_budget_estimate(
+    cohort,
+    monthly_payment,
+    duration_months,
+    overhead_pct,
+    jurisdiction: str | None = None,
+) -> dict:
+    """Compute live pilot budget totals, closest peer pilots, and plain-text summary."""
+
+    def _to_number(val, fallback: float) -> float:
+        if val is None or val == "":
+            return fallback
+        try:
+            num = float(val)
+            return num if np.isfinite(num) else fallback
+        except (TypeError, ValueError):
+            return fallback
+
+    cohort_val = max(0, round(_to_number(cohort, 0)))
+    payment_val = max(0.0, _to_number(monthly_payment, 0.0))
+    duration_val = max(0, round(_to_number(duration_months, 0)))
+    overhead_val = min(100.0, max(0.0, _to_number(overhead_pct, 0.0)))
+
+    is_valid = cohort_val > 0 and payment_val > 0 and duration_val > 0
+    direct_cash = cohort_val * payment_val * duration_val if is_valid else 0.0
+    admin_cost = direct_cash * (overhead_val / 100.0) if is_valid else 0.0
+    total_budget = direct_cash + admin_cost if is_valid else 0.0
+    per_recipient = payment_val * duration_val if is_valid else 0.0
+
+    peers = (
+        find_closest_peer_pilots(direct_cash, exclude_jurisdiction=jurisdiction, limit=2)
+        if is_valid
+        else []
+    )
+
+    pilot_label = (
+        jurisdiction.strip()
+        if isinstance(jurisdiction, str) and jurisdiction.strip()
+        else "Custom Pilot"
+    )
+    if is_valid:
+        peer_text = (
+            ", ".join(f"{p['jurisdiction']} ({p['outlay_compact']})" for p in peers)
+            if peers
+            else "None"
+        )
+        summary_text = (
+            f"Pilot Budget Estimate - {pilot_label}\n"
+            f"Inputs: {cohort_val:,} participants | ${payment_val:,.0f}/mo | "
+            f"{duration_val} months | {overhead_val:g}% admin overhead\n"
+            f"Direct Cash Outlay: ${direct_cash:,.0f}\n"
+            f"Admin Overhead ({overhead_val:g}%): ${admin_cost:,.0f}\n"
+            f"Total Program Budget: ${total_budget:,.0f}\n"
+            f"Per-Recipient Transfer: ${per_recipient:,.0f}\n"
+            f"Closest Peer Pilots: {peer_text}"
+        )
+    else:
+        summary_text = ""
+
+    return {
+        "is_valid": is_valid,
+        "jurisdiction": pilot_label,
+        "cohort": cohort_val,
+        "monthly_payment": payment_val,
+        "duration_months": duration_val,
+        "overhead_pct": overhead_val,
+        "direct_cash_outlay": direct_cash,
+        "admin_cost": admin_cost,
+        "total_program_budget": total_budget,
+        "per_recipient_transfer": per_recipient,
+        "closest_peers": peers,
+        "summary_text": summary_text,
+    }
+
+
+def build_budget_estimator_results(estimate: dict) -> html.Div:
+    """Render live budget totals and closest peer pilots for the Pilot Budget Estimator."""
+    if not estimate.get("is_valid"):
+        return html.Div(
+            dbc.Alert(
+                "Enter positive values for Cohort Size, Monthly Payment, and Duration to calculate a budget estimate.",
+                color="warning",
+                className="py-2 px-3 mb-0 small",
+            )
+        )
+
+    direct_str = f"${estimate['direct_cash_outlay']:,.0f}"
+    admin_str = f"${estimate['admin_cost']:,.0f}"
+    total_str = f"${estimate['total_program_budget']:,.0f}"
+    per_recip_str = f"${estimate['per_recipient_transfer']:,.0f}"
+    overhead_label = f"Admin Overhead ({estimate['overhead_pct']:g}%)"
+
+    totals_box = html.Div(
+        [
+            html.Div(
+                [
+                    html.Span("Direct Cash Outlay", className="text-muted"),
+                    html.Span(direct_str, className="fw-semibold text-dark"),
+                ],
+                className="d-flex justify-content-between align-items-center mb-1",
+            ),
+            html.Div(
+                [
+                    html.Span(overhead_label, className="text-muted"),
+                    html.Span(admin_str, className="fw-semibold text-dark"),
+                ],
+                className="d-flex justify-content-between align-items-center mb-1",
+            ),
+            html.Div(
+                [
+                    html.Span("Per-Recipient Transfer", className="text-muted"),
+                    html.Span(per_recip_str, className="fw-semibold text-dark"),
+                ],
+                className="d-flex justify-content-between align-items-center mb-2",
+            ),
+            html.Div(
+                [
+                    html.Span("Total Program Budget", className="fw-bold text-dark"),
+                    html.Span(total_str, className="fw-bold text-success fs-6"),
+                ],
+                className="d-flex justify-content-between align-items-center pt-2 border-top",
+            ),
+        ],
+        className="bg-light border rounded p-2 small mb-3",
+    )
+
+    peers = estimate.get("closest_peers", [])
+    peer_cards = [
+        dbc.Col(
+            html.Div(
+                [
+                    html.Div(
+                        peer["jurisdiction"],
+                        className="fw-semibold text-dark text-truncate",
+                        title=peer["jurisdiction"],
+                    ),
+                    html.Div(
+                        f"{peer['outlay_compact']} · {peer['duration_months']} mo",
+                        className="text-muted",
+                        style={"fontSize": "0.75rem"},
+                    ),
+                ],
+                className="bg-light border rounded px-2 py-1 h-100",
+            ),
+            width=6,
+        )
+        for peer in peers
+    ]
+
+    peers_block = html.Div(
+        [
+            html.Div(
+                "Closest Peer Pilots by Outlay",
+                className="text-muted fw-bold text-uppercase mb-1",
+                style={"fontSize": "0.72rem", "letterSpacing": "0.04em"},
+            ),
+            dbc.Row(peer_cards, className="g-2")
+            if peer_cards
+            else html.Div("No completed peer pilots available.", className="small text-muted"),
+        ],
+        className="mb-3",
+    )
+
+    return html.Div([totals_box, peers_block])
+
+
 OUTCOME_THEMES: tuple[str, ...] = (
     "Housing Stability",
     "Food Security",
@@ -1205,6 +1621,12 @@ def compute_tab1_kpis(filtered_df: pd.DataFrame) -> dict:
             "valid_disbursement_count": 0,
             "non_standard_disbursement_count": 0,
             "avg_opportunity_score": None,
+            "completed_outlay_total": 0.0,
+            "completed_outlay_count": 0,
+            "ongoing_annualized_total": 0.0,
+            "ongoing_annualized_count": 0,
+            "halted_annualized_count": 0,
+            "tbd_outlay_count": 0,
         }
 
     total_cohort = int(filtered_df["Cohort_Size"].fillna(0).sum())
@@ -1218,6 +1640,28 @@ def compute_tab1_kpis(filtered_df: pd.DataFrame) -> dict:
         if is_non_standard:
             non_standard_count += 1
 
+    completed_outlay_total = 0.0
+    completed_outlay_count = 0
+    ongoing_annualized_total = 0.0
+    ongoing_annualized_count = 0
+    halted_annualized_count = 0
+    tbd_outlay_count = 0
+
+    for _, row in filtered_df.iterrows():
+        fiscal = compute_pilot_fiscal_metrics(row)
+        if fiscal["Is_TBD"]:
+            tbd_outlay_count += 1
+        elif (
+            fiscal["Timeline_Category"] == "Completed" and fiscal["Direct_Cash_Outlay"] is not None
+        ):
+            completed_outlay_total += fiscal["Direct_Cash_Outlay"]
+            completed_outlay_count += 1
+        elif fiscal["Timeline_Category"] == "Ongoing" and fiscal["Annualized_Run_Rate"] is not None:
+            ongoing_annualized_total += fiscal["Annualized_Run_Rate"]
+            ongoing_annualized_count += 1
+        elif fiscal["Timeline_Category"] == "Halted" and fiscal["Annualized_Run_Rate"] is not None:
+            halted_annualized_count += 1
+
     avg_disbursement = (sum(parsed_amounts) / len(parsed_amounts)) if parsed_amounts else None
     opp_series = filtered_df["Opportunity_Score"].dropna()
     avg_opp = float(opp_series.mean()) if not opp_series.empty else None
@@ -1229,6 +1673,12 @@ def compute_tab1_kpis(filtered_df: pd.DataFrame) -> dict:
         "valid_disbursement_count": len(parsed_amounts),
         "non_standard_disbursement_count": non_standard_count,
         "avg_opportunity_score": avg_opp,
+        "completed_outlay_total": completed_outlay_total,
+        "completed_outlay_count": completed_outlay_count,
+        "ongoing_annualized_total": ongoing_annualized_total,
+        "ongoing_annualized_count": ongoing_annualized_count,
+        "halted_annualized_count": halted_annualized_count,
+        "tbd_outlay_count": tbd_outlay_count,
     }
 
 
@@ -1382,6 +1832,19 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
         ("Cohort Size", lambda r: _fmt_cohort(r.get("Cohort_Size"))),
         ("Monthly Disbursement", lambda r: _fmt_text(r.get("Disbursement_Monthly"))),
         ("Timeline", lambda r: _fmt_text(r.get("Timeline"))),
+        ("Duration (Months)", lambda r: compute_pilot_fiscal_metrics(r)["Duration_Display"]),
+        (
+            "Est. Direct Cash Outlay / Run-Rate",
+            lambda r: compute_pilot_fiscal_metrics(r)["Comparison_Outlay_Display"],
+        ),
+        (
+            "Per-Recipient Transfer",
+            lambda r: (
+                "TBD"
+                if compute_pilot_fiscal_metrics(r)["Is_TBD"]
+                else compute_pilot_fiscal_metrics(r)["Per_Recipient_Display"]
+            ),
+        ),
         ("Funding Category", lambda r: _fmt_text(r.get("Funding_Category"))),
         ("Intake Partner", lambda r: _fmt_text(r.get("Intake_Partner"))),
         ("Disbursement Partner", lambda r: _fmt_text(r.get("Disbursement_Partner"))),
@@ -1498,13 +1961,15 @@ def build_cited_comparison_markdown(pinned_pilots: list[str] | None) -> str:
         "",
         "## Side-by-Side Summary",
         "",
-        "| Jurisdiction | Status | Demographic | Cohort Size | Monthly Disbursement | Timeline | Funding Category | Opportunity Score | Effectiveness Score | Last Verified Date |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Jurisdiction | Status | Demographic | Cohort Size | Monthly Disbursement | Timeline | Duration (Months) | Est. Direct Cash Outlay / Run-Rate | Per-Recipient Transfer | Funding Category | Opportunity Score | Effectiveness Score | Last Verified Date |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for _, row in pinned_df.iterrows():
+        fiscal = compute_pilot_fiscal_metrics(row)
         cohort_str = (
             f"{round(float(row['Cohort_Size'])):,}" if _is_populated(row["Cohort_Size"]) else "N/A"
         )
+        per_recipient_str = "TBD" if fiscal["Is_TBD"] else fiscal["Per_Recipient_Display"]
         opp_str = (
             f"{_format_score(row['Opportunity_Score'])}/100"
             if _is_populated(row["Opportunity_Score"])
@@ -1518,6 +1983,8 @@ def build_cited_comparison_markdown(pinned_pilots: list[str] | None) -> str:
         lines.append(
             f"| {_cell(row['Jurisdiction'])} | {_cell(row['Status'])} | {_cell(row['Demographic'])} "
             f"| {cohort_str} | {_cell(row['Disbursement_Monthly'])} | {_cell(row['Timeline'])} "
+            f"| {_cell(fiscal['Duration_Display'])} | {_cell(fiscal['Comparison_Outlay_Display'])} "
+            f"| {_cell(per_recipient_str)} "
             f"| {_cell(row['Funding_Category'])} | {opp_str} | {eff_str} "
             f"| {_cell(row['Last_Verified_Date'], fallback='Unknown')} |"
         )
@@ -1872,7 +2339,7 @@ def build_partner_bar_chart(filtered_df, column, title, partner_label, color_seq
 
 
 def build_kpi_cards(filtered_df):
-    """Build the unified 5-card filter-reactive KPI summary strip."""
+    """Build the unified 6-card filter-reactive KPI summary strip."""
     kpis = compute_tab1_kpis(filtered_df)
     pilot_count = kpis["pilot_count"]
     total_cohort = kpis["total_cohort"]
@@ -1880,6 +2347,11 @@ def build_kpi_cards(filtered_df):
     valid_disb_count = kpis["valid_disbursement_count"]
     non_std_count = kpis["non_standard_disbursement_count"]
     avg_opp = kpis["avg_opportunity_score"]
+    completed_outlay = kpis["completed_outlay_total"]
+    completed_outlay_count = kpis["completed_outlay_count"]
+    ongoing_annual = kpis["ongoing_annualized_total"]
+    ongoing_count = kpis["ongoing_annualized_count"]
+    tbd_count = kpis["tbd_outlay_count"]
 
     if avg_disb is not None:
         avg_disb_display = f"${avg_disb:,.0f}/mo"
@@ -1898,6 +2370,29 @@ def build_kpi_cards(filtered_df):
             disb_subtitle = f"{non_std_count} non-standard (TBD)"
         else:
             disb_subtitle = "no numeric rates in view"
+
+    if completed_outlay_count > 0:
+        outlay_display = format_compact_currency(completed_outlay)
+        outlay_parts = [f"{completed_outlay_count} completed"]
+        if ongoing_count > 0:
+            outlay_parts.append(f"{format_compact_currency(ongoing_annual)}/yr active")
+        if tbd_count > 0:
+            outlay_parts.append(f"{tbd_count} TBD")
+        outlay_subtitle = " · ".join(outlay_parts)
+    elif ongoing_count > 0:
+        outlay_display = f"{format_compact_currency(ongoing_annual)}/yr"
+        outlay_parts = [f"{ongoing_count} active run-rate"]
+        if tbd_count > 0:
+            outlay_parts.append(f"{tbd_count} TBD")
+        outlay_subtitle = " · ".join(outlay_parts)
+    else:
+        outlay_display = "N/A"
+        if tbd_count > 0:
+            outlay_subtitle = f"{tbd_count} TBD (model in drawer)"
+        elif pilot_count > 0:
+            outlay_subtitle = "no fixed-term outlays in view"
+        else:
+            outlay_subtitle = "0 priced pilots in view"
 
     avg_opp_display = f"{avg_opp:.1f} / 100" if avg_opp is not None else "N/A"
 
@@ -1931,6 +2426,13 @@ def build_kpi_cards(filtered_df):
             disb_subtitle,
             "bi-cash-coin",
             "warning",
+        ),
+        (
+            "Est. Direct Cash Outlay",
+            outlay_display,
+            outlay_subtitle,
+            "bi-currency-dollar",
+            "success",
         ),
         (
             "Avg Opportunity Score",
@@ -3002,6 +3504,7 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
             numeric_range_label = f" (${min_int:,}\u2013${max_int:,}/mo recurring)"
 
     timeline = loc_data.get("Timeline", "N/A") if _is_populated(loc_data.get("Timeline")) else "N/A"
+    fiscal = compute_pilot_fiscal_metrics(loc_data)
 
     verified_date = (
         ""
@@ -3041,6 +3544,17 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
                 html.P(
                     [
                         html.I(
+                            className="bi bi-clock-history me-2 text-primary",
+                            **{"aria-hidden": "true"},
+                        ),
+                        html.B("Duration: "),
+                        fiscal["Duration_Display"],
+                    ],
+                    className="mb-1",
+                ),
+                html.P(
+                    [
+                        html.I(
                             className="bi bi-people-fill me-2 text-primary",
                             **{"aria-hidden": "true"},
                         ),
@@ -3057,7 +3571,32 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
                         html.B("Monthly Disbursement: "),
                         f"{disbursement_monthly}{numeric_range_label}",
                     ],
-                    className="mb-0",
+                    className="mb-1",
+                ),
+                html.P(
+                    [
+                        html.I(
+                            className="bi bi-currency-dollar me-2 text-success",
+                            **{"aria-hidden": "true"},
+                        ),
+                        html.B(f"{fiscal['Outlay_Label']}: "),
+                        html.Span(fiscal["Outlay_Display"], className="fw-semibold text-dark"),
+                    ],
+                    className="mb-1",
+                ),
+                html.P(
+                    [
+                        html.I(
+                            className="bi bi-person-check-fill me-2 text-success",
+                            **{"aria-hidden": "true"},
+                        ),
+                        html.B("Per-Recipient Transfer: "),
+                        html.Span(
+                            fiscal["Per_Recipient_Display"],
+                            className="fw-semibold text-success",
+                        ),
+                    ],
+                    className="mb-0 pt-1 border-top",
                 ),
             ],
             className="small text-muted mb-3 bg-light p-2 rounded border",
@@ -3434,6 +3973,7 @@ app.layout = dbc.Container(
         dcc.Store(id="pinned-pilots-store", data=[]),
         dcc.Store(id="active-jurisdiction-store", data=None),
         dcc.Store(id="pin-limit-message-store", data=None),
+        dcc.Store(id="budget-summary-text-store", data=""),
         dcc.Download(id="download-comparison-md"),
         dcc.Download(id="download-comparison-csv"),
         dcc.Download(id="download-directory-full-csv"),
@@ -3501,7 +4041,7 @@ app.layout = dbc.Container(
         dbc.Row(
             id="kpi-summary-strip",
             children=build_kpi_cards(df),
-            className="row-cols-2 row-cols-md-3 row-cols-lg-5 g-2 mb-3",
+            className="row-cols-2 row-cols-md-3 row-cols-lg-6 g-2 mb-3",
         ),
         # DASHBOARD SECTION NAVIGATION
         html.Nav(
@@ -4906,6 +5446,147 @@ app.layout = dbc.Container(
                     className="mb-3 pb-2 border-bottom",
                 ),
                 html.Div(id="offcanvas-content"),
+                html.Section(
+                    id="pilot-budget-estimator",
+                    className="card shadow-sm border mt-3",
+                    **{"aria-label": "Pilot Budget Estimator"},
+                    children=[
+                        html.Div(
+                            className="card-body p-3",
+                            children=[
+                                html.Div(
+                                    [
+                                        semantic_heading(
+                                            [
+                                                decorative_icon(
+                                                    "bi bi-calculator me-2 text-success"
+                                                ),
+                                                "Pilot Budget Estimator",
+                                            ],
+                                            level=3,
+                                            visual_level=6,
+                                            class_name="fw-bold text-primary mb-0",
+                                        ),
+                                        html.Span(
+                                            "Interactive Model",
+                                            className="small text-muted",
+                                        ),
+                                    ],
+                                    className="d-flex justify-content-between align-items-center mb-2",
+                                ),
+                                dbc.Row(
+                                    [
+                                        dbc.Col(
+                                            [
+                                                html.Label(
+                                                    "Cohort Size",
+                                                    id="budget-est-cohort-label",
+                                                    htmlFor="budget-est-cohort",
+                                                    className="form-label small fw-semibold text-dark mb-1",
+                                                ),
+                                                dbc.Input(
+                                                    id="budget-est-cohort",
+                                                    type="number",
+                                                    min=1,
+                                                    step=1,
+                                                    value=DEFAULT_ESTIMATOR_COHORT,
+                                                    size="sm",
+                                                ),
+                                            ],
+                                            width=6,
+                                        ),
+                                        dbc.Col(
+                                            [
+                                                html.Label(
+                                                    "Monthly Payment ($)",
+                                                    id="budget-est-payment-label",
+                                                    htmlFor="budget-est-payment",
+                                                    className="form-label small fw-semibold text-dark mb-1",
+                                                ),
+                                                dbc.Input(
+                                                    id="budget-est-payment",
+                                                    type="number",
+                                                    min=1,
+                                                    step=50,
+                                                    value=DEFAULT_ESTIMATOR_PAYMENT,
+                                                    size="sm",
+                                                ),
+                                            ],
+                                            width=6,
+                                        ),
+                                        dbc.Col(
+                                            [
+                                                html.Label(
+                                                    "Duration (months)",
+                                                    id="budget-est-duration-label",
+                                                    htmlFor="budget-est-duration",
+                                                    className="form-label small fw-semibold text-dark mb-1",
+                                                ),
+                                                dbc.Input(
+                                                    id="budget-est-duration",
+                                                    type="number",
+                                                    min=1,
+                                                    step=1,
+                                                    value=DEFAULT_ESTIMATOR_DURATION,
+                                                    size="sm",
+                                                ),
+                                            ],
+                                            width=6,
+                                        ),
+                                        dbc.Col(
+                                            [
+                                                html.Label(
+                                                    "Admin Overhead (%)",
+                                                    id="budget-est-overhead-label",
+                                                    htmlFor="budget-est-overhead",
+                                                    className="form-label small fw-semibold text-dark mb-1",
+                                                ),
+                                                dbc.Input(
+                                                    id="budget-est-overhead",
+                                                    type="number",
+                                                    min=0,
+                                                    max=100,
+                                                    step=1,
+                                                    value=DEFAULT_ESTIMATOR_OVERHEAD,
+                                                    size="sm",
+                                                ),
+                                            ],
+                                            width=6,
+                                        ),
+                                    ],
+                                    className="g-2 mb-3",
+                                ),
+                                html.Div(
+                                    id="budget-estimator-results",
+                                    children=build_budget_estimator_results(
+                                        calculate_budget_estimate(
+                                            DEFAULT_ESTIMATOR_COHORT,
+                                            DEFAULT_ESTIMATOR_PAYMENT,
+                                            DEFAULT_ESTIMATOR_DURATION,
+                                            DEFAULT_ESTIMATOR_OVERHEAD,
+                                        )
+                                    ),
+                                    **{"aria-live": "polite", "aria-atomic": "true"},
+                                ),
+                                dbc.Button(
+                                    [
+                                        decorative_icon("bi bi-clipboard me-1"),
+                                        "Copy Budget Summary",
+                                    ],
+                                    id="copy-budget-summary-btn",
+                                    color="primary",
+                                    size="sm",
+                                    className="w-100 fw-semibold",
+                                    title="Copy plain-text pilot budget summary to clipboard",
+                                ),
+                                html.Div(
+                                    id="copy-budget-summary-feedback",
+                                    className="mt-2",
+                                ),
+                            ],
+                        )
+                    ],
+                ),
             ],
         ),
         # Side-by-Side Comparison Modal
@@ -7495,6 +8176,64 @@ def download_full_directory_csv(n_clicks, filter_state):
     )
     csv_text = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS)
     return dcc.send_string(csv_text, "gbi_full_cited_directory_29cols.csv")
+
+
+@app.callback(
+    [
+        Output("budget-est-cohort", "value"),
+        Output("budget-est-payment", "value"),
+        Output("budget-est-duration", "value"),
+        Output("budget-est-overhead", "value"),
+    ],
+    [Input("active-jurisdiction-store", "data")],
+)
+def sync_budget_estimator_defaults(active_jurisdiction):
+    return get_estimator_defaults_for_pilot(active_jurisdiction)
+
+
+@app.callback(
+    [
+        Output("budget-estimator-results", "children"),
+        Output("budget-summary-text-store", "data"),
+        Output("copy-budget-summary-btn", "disabled"),
+    ],
+    [
+        Input("budget-est-cohort", "value"),
+        Input("budget-est-payment", "value"),
+        Input("budget-est-duration", "value"),
+        Input("budget-est-overhead", "value"),
+        Input("active-jurisdiction-store", "data"),
+    ],
+)
+def update_budget_estimator(cohort, monthly_payment, duration_months, overhead_pct, jurisdiction):
+    estimate = calculate_budget_estimate(
+        cohort,
+        monthly_payment,
+        duration_months,
+        overhead_pct,
+        jurisdiction=jurisdiction,
+    )
+    return (
+        build_budget_estimator_results(estimate),
+        estimate["summary_text"],
+        not estimate["is_valid"],
+    )
+
+
+app.clientside_callback(
+    ClientsideFunction(namespace="gbiUrl", function_name="copyBudgetSummary"),
+    [
+        Output("copy-budget-summary-btn", "children"),
+        Output("copy-budget-summary-feedback", "children"),
+        Output("dashboard-status-live", "children", allow_duplicate=True),
+    ],
+    [
+        Input("copy-budget-summary-btn", "n_clicks"),
+        Input("budget-summary-text-store", "data"),
+        Input("offcanvas-details", "is_open"),
+    ],
+    prevent_initial_call=True,
+)
 
 
 def is_debug_enabled() -> bool:
