@@ -42,14 +42,38 @@ from theme_tokens import (
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_FILENAME = os.path.join(BASE_DIR, "gbi_master_database.csv")
 PROGRAMS_JSON_FILENAME = os.path.join(BASE_DIR, "data", "gbi_programs.json")
-EXPANDED_PROGRAMS_JSON_FILENAME = os.path.join(
-    BASE_DIR, "data", "national_pilots_expanded.json"
-)
 ECONOMIC_CONTEXT_FILENAME = os.path.join(BASE_DIR, "data", "economic_context.json")
 COUNTY_CANDIDATES_FILENAME = os.path.join(BASE_DIR, "data", "county_candidates.csv")
 STATE_LEGAL_RISK_FILENAME = os.path.join(BASE_DIR, "data", "state_legal_risk.json")
 PILOT_EVALUATIONS_FILENAME = os.path.join(BASE_DIR, "data", "pilot_evaluations.json")
+MASTER_EXPANSION_FILENAME = os.path.join(BASE_DIR, "data", "national_pilots_master.json")
+PILOT_SYNC_REPORT_FILENAME = os.path.join(BASE_DIR, "data", "pilot_directory_sync_report.json")
 STALE_THRESHOLD_DAYS = 180
+
+SOFTWARE_INTAKE_PLATFORMS = {
+    "AidKit",
+    "UpTogether",
+    "FORWARD",
+    "AidKit / YWCA",
+    "AidKit / GiveDirectly",
+    "GiveDirectly",
+}
+GOV_INTAKE_AGENCIES = {
+    "Allegheny County DHS",
+    "City of Philadelphia",
+    "Mayor\u2019s Office",
+    "Birmingham City Government",
+    "City of Saint Paul",
+    "County Social Services",
+    "SF Dept of Public Health",
+    "BCFF / Mayor's Office",
+    "City of Evanston / Northwestern",
+    "State of Alaska DOR",
+    "Federal HEW / SRI",
+    "SF Human Services Agency",
+    "Montgomery County HHS",
+    "First 5 Sonoma County",
+}
 
 BASELINE_STATE_LEGAL_RISK: dict[str, dict] = {
     "IA": {"status": "Statutory Ban", "deduction": 100, "note": "Iowa HF 2319 prohibits local guaranteed income programs.", "active_bills": []},
@@ -140,8 +164,8 @@ TABLE_COLUMNS = [
 ]
 
 TIMELINE_PRESENT_END_DATE = datetime.date(2026, 12, 31)
-PAYMENT_RANGE_MIN = 350
-PAYMENT_RANGE_MAX = 1000
+PAYMENT_RANGE_MIN = 200
+PAYMENT_RANGE_MAX = 1500
 DEFAULT_PAYMENT_RANGE = (PAYMENT_RANGE_MIN, PAYMENT_RANGE_MAX)
 COHORT_RANGE_MIN = 25
 COHORT_RANGE_MAX = 5000
@@ -160,59 +184,28 @@ PRIMARY_VIEW_TO_PARAM = {
 PARAM_TO_PRIMARY_VIEW = {v: k for k, v in PRIMARY_VIEW_TO_PARAM.items()}
 
 EXCLUDED_PARTNERS = {"Unknown", "Pending RFP", "Not Disclosed"}
-ESTIMATED_US_FIELD_PILOTS = 150
-ARPA_EXPIRED_LABEL = "Public ARPA (Expired Dec 2026)"
-
-COMMERCIAL_SOFTWARE_VENDORS = {
-    "AidKit",
-    "AidKit / YWCA",
-    "FORWARD",
-    "Fund for Guaranteed Income",
-    "GiveDirectly",
-    "Steady",
-    "UpTogether",
-}
-
-COMMERCIAL_DISBURSEMENT_VENDORS = {
-    "AidKit",
-    "Commercial Fintech",
-    "Community Financial Resources",
-    "Fund for Guaranteed Income",
-    "GiveDirectly",
-    "MoCaFi",
-    "Steady",
-    "UpTogether",
-    "Usio",
-    "Visa Prepaid",
-}
-
-PARTNER_SCOPE_OPTIONS = (
-    "All Verified Administrators",
-    "Commercial Software / Fintech Only",
-    "Government Agencies & Local CBOs",
-)
 MAX_PINNED_PILOTS = 4
 
 PARTNER_LAYER_CONFIG = {
     "Intake_Partner": {
-        "label": "Intake Platforms & Operators",
-        "title": "Tracked Sample Share: Verified Intake Platforms & Operators",
+        "label": "Intake Software & Admins",
+        "title": "Tracked Sample Share: Disclosed Intake Platforms & Administrators",
         "partner_label": "Intake Partner",
-        "header": "Verified Intake Administration Share (Tracked Sample)",
+        "header": "Disclosed Intake Share (Tracked Sample)",
         "subtitle": (
-            "Distinguishes commercial intake software platforms from in-house municipal "
-            "agencies and local CBOs. Undisclosed vendors are excluded from share counts."
+            "Reflects pilots with publicly disclosed intake partners only; "
+            "toggle below to isolate commercial software platforms from government/CBO admins."
         ),
         "color": ACCESSIBLE_CHART_PALETTE[0],
     },
     "Disbursement_Partner": {
         "label": "Disbursement Fintech",
-        "title": "Tracked Sample Share: Verified Disbursement & Fintech Rails",
+        "title": "Tracked Sample Share: Disclosed Fintech & Disbursement Partners",
         "partner_label": "Disbursement Partner",
-        "header": "Verified Disbursement Rail Share (Tracked Sample)",
+        "header": "Disclosed Disbursement Share (Tracked Sample)",
         "subtitle": (
-            "Compares explicitly verified payment processors and fintech cards. "
-            "Pilots without published disbursement vendor disclosures are excluded."
+            "Reflects pilots with publicly disclosed payment rails only; "
+            "undisclosed and pending-RFP programs are excluded from share counts."
         ),
         "color": ACCESSIBLE_CHART_PALETTE[2],
     },
@@ -380,6 +373,63 @@ def _format_score(value) -> str:
     return str(int(num)) if num.is_integer() else f"{num:.1f}"
 
 
+def _format_compact_usd(amount: int | float) -> str:
+    """Format dollar values compactly ($2.25M, $225K) so st.metric cards never truncate."""
+    val = float(amount)
+    abs_val = abs(val)
+    sign = "-" if val < 0 else ""
+    if abs_val >= 1_000_000_000:
+        return f"{sign}${abs_val / 1_000_000_000:.2f}B"
+    if abs_val >= 1_000_000:
+        text = f"{abs_val / 1_000_000:.2f}".rstrip("0").rstrip(".")
+        return f"{sign}${text}M"
+    if abs_val >= 10_000:
+        text = f"{abs_val / 1_000:.0f}"
+        return f"{sign}${text}K"
+    if abs_val >= 1_000:
+        text = f"{abs_val / 1_000:.1f}".rstrip("0").rstrip(".")
+        return f"{sign}${text}K"
+    return f"{sign}${round(abs_val):,}"
+
+
+def _format_compact_usd_range(low: int | float, high: int | float) -> str:
+    return f"{_format_compact_usd(low)}\u2013{_format_compact_usd(high)}"
+
+
+def _classify_intake_vendor_type(partner: object) -> str:
+    text = "" if not _is_populated(partner) else str(partner).strip()
+    if not text or text in {"Unknown", "Not Disclosed"}:
+        return "Not Disclosed"
+    if text == "Pending RFP":
+        return "Pending RFP"
+    if text in SOFTWARE_INTAKE_PLATFORMS:
+        return "Software / Transfer Platform"
+    if text in GOV_INTAKE_AGENCIES:
+        return "Government Agency"
+    return "Nonprofit / CBO / Research Partner"
+
+
+def _derive_funding_track_2027(funding_cat: object, funding_detail: object, name: object) -> str:
+    fc = "" if not _is_populated(funding_cat) else str(funding_cat).strip()
+    fd = "" if not _is_populated(funding_detail) else str(funding_detail).lower()
+    nm = "" if not _is_populated(name) else str(name).lower()
+    if "rx kids" in nm or "tanf" in fd:
+        return "TANF NRST & Philanthropy"
+    if "sovereign" in fd or "negative income tax" in fd or "nit" in fd:
+        return "Sovereign Wealth / Federal NIT"
+    if "state general fund" in fd or "cdss" in fd or "state appropriation" in fd:
+        return "State Appropriation"
+    if fc == "Public ARPA":
+        return "Historical ARPA (Expired Dec 2026)"
+    if fc == "Public Municipal":
+        return "Permanent County / Municipal Fund"
+    if fc == "Public / Private Mix":
+        return "Public / Private Mix"
+    if fc == "Private Philanthropy":
+        return "Private Philanthropy"
+    return fc or "Pending / Seeking Funds"
+
+
 def _last_day_of_month(year: int, month: int) -> int:
     if month == 12:
         return 31
@@ -539,9 +589,9 @@ def parse_monthly_disbursement(raw_value) -> tuple[float | None, bool]:
 def load_dataset(
     csv_path: str = CSV_FILENAME,
     json_fallback_path: str = PROGRAMS_JSON_FILENAME,
-    expanded_json_path: str = EXPANDED_PROGRAMS_JSON_FILENAME,
+    supplement_path: str = MASTER_EXPANSION_FILENAME,
 ) -> pd.DataFrame:
-    """Load base GBI dataset, apply verified 2027 overrides, and append expanded verified pilots."""
+    """Load the GBI dataset read-only from CSV (or fallback JSON) and compute derived fields."""
     if os.path.exists(csv_path):
         dataframe = pd.read_csv(csv_path)
     elif os.path.exists(json_fallback_path):
@@ -554,54 +604,65 @@ def load_dataset(
             f"Required GBI dataset not found at '{csv_path}' or '{json_fallback_path}'."
         )
 
-    if expanded_json_path and os.path.exists(expanded_json_path):
-        try:
-            with open(expanded_json_path, encoding="utf-8") as fh:
-                exp_payload = json.load(fh)
-        except (OSError, json.JSONDecodeError, TypeError, ValueError):
-            exp_payload = {}
-
-        if isinstance(exp_payload, dict):
-            overrides = exp_payload.get("record_overrides")
-            if isinstance(overrides, dict):
-                for loc_key, updates in overrides.items():
-                    if not isinstance(updates, dict):
-                        continue
-                    match_mask = dataframe["Jurisdiction"].astype(str).str.strip() == loc_key
-                    if match_mask.any():
-                        for col_name, new_val in updates.items():
-                            if col_name in dataframe.columns:
-                                dataframe.loc[match_mask, col_name] = new_val
-
-            additions = exp_payload.get("additional_programs")
-            if isinstance(additions, list) and additions:
-                existing_lower = set(
-                    dataframe["Jurisdiction"].dropna().astype(str).str.strip().str.lower()
-                )
-                new_rows = [
-                    row
-                    for row in additions
-                    if isinstance(row, dict)
-                    and str(row.get("Jurisdiction", "")).strip().lower() not in existing_lower
-                ]
-                if new_rows:
-                    add_df = pd.DataFrame(new_rows)
-                    dataframe = pd.concat([dataframe, add_df], ignore_index=True)
-
-    # Mark expired federal ARPA SLFRF funding explicitly (expenditure deadline passed Dec 31, 2026)
-    if "Funding_Category" in dataframe.columns:
-        dataframe["Funding_Category"] = (
-            dataframe["Funding_Category"]
-            .astype(str)
-            .str.strip()
-            .replace({"Public ARPA": ARPA_EXPIRED_LABEL})
-        )
-
     missing_columns = [col for col in REQUIRED_COLUMNS if col not in dataframe.columns]
     if missing_columns:
         raise ValueError(
             f"Dataset is missing required column(s): {', '.join(missing_columns)}"
         )
+
+    # Merge unified national_pilots_master.json expansion & post-ARPA status overrides if present
+    if "Program_Era" not in dataframe.columns:
+        dataframe["Program_Era"] = "Modern Pilot (2018+)"
+
+    if supplement_path and os.path.exists(supplement_path):
+        try:
+            with open(supplement_path, encoding="utf-8") as fh:
+                supp = json.load(fh)
+            overrides = supp.get("status_overrides", {}) if isinstance(supp, dict) else {}
+            if isinstance(overrides, dict):
+                for j_name, patch in overrides.items():
+                    if not isinstance(patch, dict):
+                        continue
+                    idx_mask = dataframe["Jurisdiction"] == j_name
+                    if idx_mask.any():
+                        for col_k, col_v in patch.items():
+                            if col_k in dataframe.columns:
+                                dataframe.loc[idx_mask, col_k] = col_v
+
+            additions = supp.get("additional_programs", []) if isinstance(supp, dict) else []
+            if isinstance(additions, list) and additions:
+                existing_names = set(dataframe["Jurisdiction"].dropna().astype(str).tolist())
+                new_rows = [
+                    r
+                    for r in additions
+                    if isinstance(r, dict) and str(r.get("Jurisdiction", "")) not in existing_names
+                ]
+                if new_rows:
+                    add_df = pd.DataFrame(new_rows)
+                    dataframe = pd.concat([dataframe, add_df], ignore_index=True)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+
+    dataframe["Program_Era"] = (
+        dataframe["Program_Era"].fillna("Modern Pilot (2018+)").astype(str)
+    )
+    dataframe["Vendor_Type_Intake"] = [
+        _classify_intake_vendor_type(v) for v in dataframe["Intake_Partner"]
+    ]
+    if "Funding_Track_2027" not in dataframe.columns:
+        dataframe["Funding_Track_2027"] = None
+    dataframe["Funding_Track_2027"] = [
+        str(ft).strip()
+        if _is_populated(ft)
+        else _derive_funding_track_2027(fc, fd, nm)
+        for ft, fc, fd, nm in zip(
+            dataframe["Funding_Track_2027"],
+            dataframe["Funding_Category"],
+            dataframe["Funding_Detail"],
+            dataframe["Jurisdiction"],
+            strict=True,
+        )
+    ]
 
     for num_col in (
         "Lat",
@@ -770,6 +831,7 @@ def filter_dataframe(
     launch_year_range: tuple[int, int] = DEFAULT_LAUNCH_YEAR_RANGE,
     evaluated_only: bool = False,
     selected_themes: Sequence[str] = (),
+    modern_only: bool = True,
 ) -> pd.DataFrame:
     statuses = list(selected_statuses)
     demos = list(selected_demos) if selected_demos else base_df["Demographic"].dropna().unique().tolist()
@@ -791,8 +853,24 @@ def filter_dataframe(
     )
     payment_mask = (payment_match | (~has_payment)) if include_unspecified else payment_match
 
-    cohort_mask = base_df["Cohort_Size"].between(cohort_low, cohort_high, inclusive="both")
-    year_mask = base_df["Launch_Year"].between(year_low, year_high, inclusive="both")
+    era_series = (
+        base_df["Program_Era"]
+        if "Program_Era" in base_df.columns
+        else pd.Series("Modern Pilot (2018+)", index=base_df.index)
+    )
+    if modern_only:
+        era_mask = era_series == "Modern Pilot (2018+)"
+        cohort_mask = base_df["Cohort_Size"].between(cohort_low, cohort_high, inclusive="both")
+        year_mask = base_df["Launch_Year"].between(year_low, year_high, inclusive="both")
+    else:
+        era_mask = pd.Series(True, index=base_df.index)
+        is_hist = era_series != "Modern Pilot (2018+)"
+        cohort_mask = (
+            base_df["Cohort_Size"].between(cohort_low, cohort_high, inclusive="both") | is_hist
+        )
+        year_mask = (
+            base_df["Launch_Year"].between(year_low, year_high, inclusive="both") | is_hist
+        )
     eval_mask = (
         base_df["Effectiveness_Score"].notna()
         if evaluated_only
@@ -807,7 +885,8 @@ def filter_dataframe(
         theme_mask = pd.Series(True, index=base_df.index)
 
     return base_df[
-        (base_df["Status"].isin(statuses))
+        era_mask
+        & (base_df["Status"].isin(statuses))
         & (base_df["Demographic"].isin(demos))
         & (base_df["Funding_Category"].isin(funding))
         & payment_mask
@@ -1055,11 +1134,13 @@ def build_map_figure(filtered_df: pd.DataFrame, selected_metric: str) -> go.Figu
             "Opportunity Score: %{customdata[3]}<extra></extra>"
         )
     elif selected_metric == "Cohort_Size":
-        map_df["Visual_Size"] = np.sqrt(map_df["Cohort_Size"].replace(0, 10)) + 4
+        # Log-clamped scaling keeps modern 100-5,000 cohorts legible even with mega-scale records
+        capped_cohort = map_df["Cohort_Size"].fillna(50).clip(lower=25, upper=10_000)
+        map_df["Visual_Size"] = np.log1p(capped_cohort)
         size_col = "Visual_Size"
         color_col = "Cohort_Size"
         color_scale = ACCESSIBLE_VIRIDIS_SCALE
-        max_map_size = 35
+        max_map_size = 28
         map_hovertemplate = (
             "<b>%{customdata[0]}</b><br>"
             "Status: %{customdata[1]}<br>"
@@ -1216,7 +1297,7 @@ def build_risk_matrix_figure(filtered_df: pd.DataFrame) -> go.Figure:
         return build_empty_figure("Strategic Evaluation: Need vs. Pilot Viability")
 
     matrix_df = filtered_df.copy()
-    matrix_df["Bubble_Size"] = matrix_df["Cohort_Size"].replace(0, 100)
+    matrix_df["Bubble_Size"] = np.log1p(matrix_df["Cohort_Size"].fillna(100).clip(lower=25, upper=10_000))
     fig_matrix = px.scatter(
         matrix_df,
         x="Need_Index",
@@ -1268,6 +1349,9 @@ def build_pilot_timeline_figure(
 
     ordered_df = filtered_df.copy()
     ordered_df["_sort_start"] = pd.to_datetime(ordered_df["Timeline_Start"], errors="coerce")
+    valid_years = ordered_df["Launch_Year"].dropna()
+    min_yr = int(valid_years.min()) if not valid_years.empty else 2018
+    tl_x_start = f"{min(2018, min_yr)}-01-01"
     ordered_df = ordered_df.sort_values(
         by=["_sort_start", "Jurisdiction"], ascending=[False, True], na_position="last"
     )
@@ -1499,7 +1583,7 @@ def build_pilot_timeline_figure(
             margin={"r": 20, "t": 72, "l": 20, "b": 68},
             xaxis={
                 "type": "date",
-                "range": ["2018-01-01", "2027-12-31"],
+                "range": [tl_x_start, "2027-12-31"],
                 "dtick": "M12",
                 "tickformat": "%Y",
                 "gridcolor": "#dee2e6",
@@ -1507,7 +1591,7 @@ def build_pilot_timeline_figure(
             },
             xaxis2={
                 "type": "date",
-                "range": ["2018-01-01", "2027-12-31"],
+                "range": [tl_x_start, "2027-12-31"],
                 "dtick": "M12",
                 "tickformat": "%Y",
                 "gridcolor": "#dee2e6",
@@ -1552,7 +1636,7 @@ def build_pilot_timeline_figure(
         margin={"r": 20, "t": 44, "l": 20, "b": 48},
         xaxis={
             "type": "date",
-            "range": ["2018-01-01", "2027-12-31"],
+            "range": [tl_x_start, "2027-12-31"],
             "dtick": "M12",
             "tickformat": "%Y",
             "gridcolor": "#dee2e6",
@@ -1691,78 +1775,50 @@ def build_outcomes_score_figure(evaluated_df: pd.DataFrame) -> go.Figure:
 def build_partner_bar_chart(
     filtered_df: pd.DataFrame,
     layer: str,
-    vendor_scope: str = "All Verified Administrators",
-) -> tuple[go.Figure, pd.DataFrame, dict[str, int]]:
+    software_only: bool = False,
+) -> tuple[go.Figure, pd.DataFrame, int]:
     cfg = PARTNER_LAYER_CONFIG[layer]
-    cleaned_series = filtered_df[layer].fillna("").astype(str).str.strip()
-    verified_mask = ~cleaned_series.isin(EXCLUDED_PARTNERS | {""})
-    verified_df = filtered_df[verified_mask].copy()
-    undisclosed_count = int((~verified_mask).sum())
-
-    commercial_set = (
-        COMMERCIAL_SOFTWARE_VENDORS
-        if layer == "Intake_Partner"
-        else COMMERCIAL_DISBURSEMENT_VENDORS
-    )
-    if vendor_scope == "Commercial Software / Fintech Only":
-        scoped_df = verified_df[
-            verified_df[layer].astype(str).str.strip().isin(commercial_set)
-        ].copy()
-    elif vendor_scope == "Government Agencies & Local CBOs":
-        scoped_df = verified_df[
-            ~verified_df[layer].astype(str).str.strip().isin(commercial_set)
-        ].copy()
-    else:
-        scoped_df = verified_df
-
-    stats = {
-        "total_matching": len(filtered_df),
-        "verified_total": len(verified_df),
-        "scoped_total": len(scoped_df),
-        "undisclosed_excluded": undisclosed_count,
-    }
-
-    if scoped_df.empty:
+    base_valid = filtered_df[
+        filtered_df[layer].notna()
+        & (~filtered_df[layer].astype(str).str.strip().isin(EXCLUDED_PARTNERS | {""}))
+    ]
+    undisclosed_count = len(filtered_df) - len(base_valid)
+    valid_df = base_valid
+    if software_only and layer == "Intake_Partner" and "Vendor_Type_Intake" in valid_df.columns:
+        valid_df = valid_df[valid_df["Vendor_Type_Intake"] == "Software / Transfer Platform"]
+    if valid_df.empty:
         if filtered_df.empty:
             empty_msg = (
                 f"No verified {cfg['partner_label'].lower()} data matches the current filters.<br>"
                 "Adjust filters or click 'Reset All Filters'."
             )
         else:
+            count = len(filtered_df)
+            noun = "program" if count == 1 else "programs"
             empty_msg = (
-                f"No {cfg['partner_label'].lower()} records match '{vendor_scope}'.<br>"
-                f"({undisclosed_count} matching pilots have 'Not Disclosed', 'Unknown', or 'Pending RFP'.)"
+                f"No verified {cfg['partner_label'].lower()} data matches the current filters.<br>"
+                f"All {count} matching {noun} currently have 'Unknown' or 'Pending RFP' {cfg['partner_label'].lower()}s."
             )
-        empty_tbl = pd.DataFrame(columns=[layer, "Program Count", "Share of Verified (%)"])
-        return build_empty_figure(cfg["title"], empty_msg), empty_tbl, stats
+        return (
+            build_empty_figure(cfg["title"], empty_msg),
+            pd.DataFrame(columns=[layer, "Program Count"]),
+            undisclosed_count,
+        )
 
-    partner_counts = scoped_df.groupby(layer).size().reset_index(name="Program Count")
-    denom = max(1, len(scoped_df))
-    partner_counts["Share of Verified (%)"] = (
-        (partner_counts["Program Count"] / denom) * 100.0
-    ).round(1)
+    partner_counts = valid_df.groupby(layer).size().reset_index(name="Program Count")
     partner_counts = partner_counts.sort_values(
         by=["Program Count", layer], ascending=[True, False]
     )
     chart_height = max(380, len(partner_counts) * 32 + 110)
 
-    chart_title = f"{cfg['title']} (N = {len(scoped_df)} Verified Pilots)"
     fig = px.bar(
         partner_counts,
         x="Program Count",
         y=layer,
         orientation="h",
-        custom_data=["Share of Verified (%)"],
-        title=chart_title,
-        labels={layer: cfg["partner_label"], "Program Count": "Verified Pilots in Sample"},
+        title=cfg["title"],
+        labels={layer: cfg["partner_label"], "Program Count": "Number of Verified Pilots"},
         color_discrete_sequence=[cfg["color"]],
-    )
-    fig.update_traces(
-        hovertemplate=(
-            "<b>%{y}</b><br>"
-            "Verified Pilots: %{x}<br>"
-            "Share of Shown Verified Sample: %{customdata[0]:.1f}%<extra></extra>"
-        )
     )
     fig.update_layout(
         height=chart_height,
@@ -1773,10 +1829,11 @@ def build_partner_bar_chart(
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
     )
-    sorted_tbl = partner_counts.sort_values(
-        by=["Program Count", layer], ascending=[False, True]
-    ).reset_index(drop=True)
-    return fig, sorted_tbl, stats
+    return (
+        fig,
+        partner_counts.sort_values(by=["Program Count", layer], ascending=[False, True]),
+        undisclosed_count,
+    )
 
 
 def _extract_selected_jurisdiction(event, allowed: set[str]) -> str | None:
@@ -1892,6 +1949,18 @@ def load_state_legal_risk(json_path: str = STATE_LEGAL_RISK_FILENAME) -> dict:
     except (OSError, json.JSONDecodeError, TypeError, ValueError):
         pass
     return fallback
+
+
+def load_pilot_sync_report(json_path: str = PILOT_SYNC_REPORT_FILENAME) -> dict:
+    """Load monthly Stanford BIL upstream watch & pilot lifecycle audit report."""
+    if not json_path or not os.path.exists(json_path):
+        return {}
+    try:
+        with open(json_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return {}
 
 
 def load_pilot_evaluations(json_path: str = PILOT_EVALUATIONS_FILENAME) -> list[dict]:
@@ -2084,13 +2153,12 @@ def match_precedent_pilots(
             pts += 20.0
         elif desired_funding == "Public / Private Mix" and "Mix" in fund_cat:
             pts += 20.0
-        elif desired_funding == "TANF NRST / State Appropriation" and (
-            "State Appropriation" in fund_cat or "Mix" in fund_cat
-        ):
-            pts += 20.0
-        elif desired_funding == "Permanent County / Municipal General Fund" and (
-            "Public Municipal" in fund_cat or "Public ARPA" in fund_cat
-        ):
+        elif desired_funding in {
+            "TANF NRST (Maternal / Family Hardship)",
+            "Dedicated State Appropriation",
+            "Permanent County / Municipal General Fund",
+            "Public Municipal / County",
+        } and ("Public Municipal" in fund_cat or "Mix" in fund_cat):
             pts += 20.0
         elif state_deduction >= 15 and "Private Philanthropy" in fund_cat:
             pts += 15.0
@@ -2188,35 +2256,11 @@ def recommend_program_architecture(
         intake_arch = "Community-Based Organization (CBO) Trust-Based Platform divorced from law-enforcement databases (Precedent: Gainesville Just Income GNV / UpTogether)"
         disbursement_arch = "Low-barrier prepaid debit card or direct deposit with no-fee unbanked access"
     elif effective_funding_for_stack == "Private Philanthropy":
-        intake_arch = (
-            "Low-friction, privacy-preserving social capital platform or local CBO intake "
-            "(e.g., UpTogether, GiveDirectly, or local foundation partner) minimizing "
-            "government data exposure"
-        )
-        disbursement_arch = (
-            "Direct ACH, local credit union partnership (e.g., Magnolia FCU model), "
-            "or commercial prepaid fintech card (Usio / MoCaFi / AidKit)"
-        )
-    elif effective_funding_for_stack == "TANF NRST / State Appropriation":
-        intake_arch = (
-            "Enterprise Compliance SaaS or Direct-Transfer Intermediary (e.g., AidKit, "
-            "GiveDirectly, or FORWARD) configured for TANF Non-Recurrent Short-Term (NRST) "
-            "or state RFA audit trails and statutory benefit-exemption documentation"
-        )
-        disbursement_arch = (
-            "Automated ACH + prepaid debit rail (GiveDirectly, AidKit, Usio, or MoCaFi) "
-            "supporting unbanked onboarding and state-auditable payment ledgers"
-        )
+        intake_arch = "Low-friction, privacy-preserving social capital platform or local CBO intake (e.g., UpTogether, GiveDirectly, or local foundation partner) minimizing government data exposure"
+        disbursement_arch = "Direct ACH, local credit union partnership (e.g., Magnolia FCU model), or commercial prepaid fintech card (Usio / MoCaFi)"
     else:
-        intake_arch = (
-            "Enterprise Compliance & Deduplication SaaS (e.g., AidKit or FORWARD) "
-            "providing county/municipal general-fund audit trails, identity verification, "
-            "and statutory tax/waiver documentation (note: federal ARPA SLFRF expired Dec 31, 2026)"
-        )
-        disbursement_arch = (
-            "Commercial Fintech Disbursement Layer (Usio, MoCaFi, or AidKit) with "
-            "physical/virtual cards, unbanked onboarding, and real-time ledgers"
-        )
+        intake_arch = "Enterprise Compliance & Deduplication SaaS (e.g., AidKit or FORWARD) providing audit trails, identity verification, fraud screening, and statutory tax/waiver documentation"
+        disbursement_arch = "Commercial Fintech Disbursement Layer (Usio or MoCaFi) with physical/virtual cards, unbanked onboarding, and real-time disbursement ledgers"
 
     direct_transfer_usd = int(cohort_size) * int(monthly_payment) * int(duration_months)
     admin_low_usd = round(direct_transfer_usd * 0.10)
@@ -2487,14 +2531,17 @@ def build_reanalysis_table(programs_df: pd.DataFrame, evaluations_list: list[dic
 # 3. Cached Data & Streamlit State Management
 # ---------------------------------------------------------
 @st.cache_data
-def get_cached_data() -> tuple[pd.DataFrame, dict, dict, pd.DataFrame, dict, list[dict]]:
-    dataframe = load_dataset(CSV_FILENAME, PROGRAMS_JSON_FILENAME)
+def get_cached_data() -> tuple[
+    pd.DataFrame, dict, dict, pd.DataFrame, dict, list[dict], dict
+]:
+    dataframe = load_dataset(CSV_FILENAME, PROGRAMS_JSON_FILENAME, MASTER_EXPANSION_FILENAME)
     econ = load_economic_context(ECONOMIC_CONTEXT_FILENAME)
     freshness = compute_freshness_summary(dataframe)
     counties = load_county_candidates(COUNTY_CANDIDATES_FILENAME)
     legal_risk = load_state_legal_risk(STATE_LEGAL_RISK_FILENAME)
     evaluations = load_pilot_evaluations(PILOT_EVALUATIONS_FILENAME)
-    return dataframe, econ, freshness, counties, legal_risk, evaluations
+    sync_report = load_pilot_sync_report(PILOT_SYNC_REPORT_FILENAME)
+    return dataframe, econ, freshness, counties, legal_risk, evaluations, sync_report
 
 
 def _parse_qp_range(raw_val: str | None, min_b: int, max_b: int) -> tuple[int, int]:
@@ -2556,6 +2603,7 @@ def init_session_state(
     st.session_state["evaluated_only"] = eval_qp in {"1", "true", "yes"}
     st.session_state["outcome_themes"] = _get_list("theme", set(OUTCOME_THEMES))
     st.session_state["show_econ_overlay"] = False
+    st.session_state["modern_only"] = True
 
     pilot_qp = qp.get("pilot")
     st.session_state["active_jurisdiction"] = (
@@ -2887,7 +2935,64 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
 
-    df, economic_context, freshness_summary, county_df, legal_risk_data, evaluations_list = get_cached_data()
+    # Distinct interactive tab buttons & readable metric cards (prevents desktop/mobile "..." clipping)
+    st.markdown(
+        """
+        <style>
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 8px;
+            background-color: #eef2f5;
+            padding: 6px;
+            border-radius: 10px;
+            border: 1px solid #d0d7de;
+            flex-wrap: wrap;
+        }
+        .stTabs [data-baseweb="tab"] {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 8px 16px;
+            font-weight: 600;
+            color: #1e293b;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .stTabs [data-baseweb="tab"]:hover {
+            background-color: #e6f4f1;
+            border-color: #0f6b58;
+            color: #0f6b58;
+        }
+        .stTabs [aria-selected="true"] {
+            background-color: #0f6b58 !important;
+            border-color: #0f6b58 !important;
+            color: #ffffff !important;
+            box-shadow: 0 2px 6px rgba(15, 107, 88, 0.25);
+        }
+        .stTabs [data-baseweb="tab-highlight"] {
+            display: none;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: clamp(1.25rem, 2.0vw, 1.85rem) !important;
+            white-space: nowrap;
+        }
+        [data-testid="stMetricLabel"] p {
+            white-space: normal !important;
+            line-height: 1.25 !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    (
+        df,
+        economic_context,
+        freshness_summary,
+        county_df,
+        legal_risk_data,
+        evaluations_list,
+        sync_report,
+    ) = get_cached_data()
     all_statuses = df["Status"].dropna().unique().tolist()
     all_demos = df["Demographic"].dropna().unique().tolist()
     all_funding = df["Funding_Category"].dropna().unique().tolist()
@@ -2907,12 +3012,22 @@ def main() -> None:
         st.session_state["launch_year_range"] = DEFAULT_LAUNCH_YEAR_RANGE
         st.session_state["evaluated_only"] = False
         st.session_state["outcome_themes"] = []
+        st.session_state["modern_only"] = True
 
     # ---------------------------------------------------------
     # SIDEBAR: EVALUATION FILTERS
     # ---------------------------------------------------------
     with st.sidebar:
         st.header("Evaluation Filters")
+        st.toggle(
+            "Modern Pilots Only (2018+)",
+            key="modern_only",
+            help=(
+                "Excludes multi-decade or mega-scale historical benchmarks "
+                "(e.g., 1982 Alaska PFD & 1970s Seattle-Denver SIME/DIME) so "
+                "timelines and cohort bubbles stay cohesive."
+            ),
+        )
 
         st.selectbox(
             "1. Forecast Overlay",
@@ -2940,7 +3055,7 @@ def main() -> None:
 
         st.divider()
         st.slider(
-            "5. Monthly Payment ($350 \u2013 $1,000)",
+            "5. Monthly Payment ($200 \u2013 $1,500)",
             min_value=PAYMENT_RANGE_MIN,
             max_value=PAYMENT_RANGE_MAX,
             step=25,
@@ -2999,6 +3114,7 @@ def main() -> None:
         launch_year_range=st.session_state["launch_year_range"],
         evaluated_only=st.session_state["evaluated_only"],
         selected_themes=st.session_state["outcome_themes"],
+        modern_only=st.session_state["modern_only"],
     )
 
     # Sidebar Quick Jurisdiction Lookup (reactive to filtered_df)
@@ -3061,7 +3177,7 @@ def main() -> None:
             if kpis["non_standard_disbursement_count"] > 0
             else "no numeric rates"
         )
-    k3.metric("Avg Monthly Disbursement", disb_val, disb_sub, delta_color="off")
+    k3.metric("Avg Monthly Payment", disb_val, disb_sub, delta_color="off")
 
     opp_val = f"{kpis['avg_opportunity_score']:.1f} / 100" if kpis["avg_opportunity_score"] is not None else "N/A"
     k4.metric("Avg Opportunity Score", opp_val, "weighted viability & need", delta_color="off")
@@ -3093,7 +3209,7 @@ def main() -> None:
                             st.rerun()
 
         with tray_actions:
-            b1, b2, b3 = st.columns([2, 2, 1])
+            b1, b2, b3 = st.columns([2, 2, 1.3])
             can_compare = len(pinned_pilots) >= 2
             with b1:
                 if st.button(
@@ -3135,10 +3251,10 @@ def main() -> None:
     # 4 MAIN DASHBOARD TABS
     # ---------------------------------------------------------
     tab1, tab2, tab3, tab4 = st.tabs([
-        "Strategic Forecast Matrix",
-        "Software & Platform Landscape",
-        "National Basic Income Directory (GBI / UBI)",
-        "Prospective Screener & Blueprint Generator",
+        "🗺️ Forecast Matrix",
+        "⚙️ Software & Funding",
+        "📋 National Directory",
+        "🎯 Screener & Blueprints",
     ])
 
     # =========================================================
@@ -3364,8 +3480,8 @@ def main() -> None:
 
         v_left, v_right = st.columns([8, 4])
         with v_left:
-            p_col1, p_col2 = st.columns([6, 6])
-            with p_col1:
+            pl_c1, pl_c2 = st.columns([6, 6])
+            with pl_c1:
                 st.radio(
                     "Partner layer",
                     options=list(PARTNER_LAYER_CONFIG.keys()),
@@ -3373,12 +3489,11 @@ def main() -> None:
                     horizontal=True,
                     key="partner_layer",
                 )
-            with p_col2:
-                vendor_scope = st.selectbox(
-                    "Administrator taxonomy",
-                    options=list(PARTNER_SCOPE_OPTIONS),
-                    index=0,
-                    key="partner_vendor_scope",
+            with pl_c2:
+                software_only_toggle = st.checkbox(
+                    "Software & Transfer Platforms Only (exclude Gov / CBOs)",
+                    value=True,
+                    key="tab2_software_only",
                 )
 
             layer = st.session_state["partner_layer"]
@@ -3386,66 +3501,79 @@ def main() -> None:
             st.subheader(cfg["header"])
             st.caption(cfg["subtitle"])
 
-            fig_partner, partner_table, p_stats = build_partner_bar_chart(
+            fig_partner, partner_table, undisclosed_cnt = build_partner_bar_chart(
                 filtered_df,
                 layer,
-                vendor_scope=vendor_scope,
+                software_only=software_only_toggle,
             )
-            st.warning(
-                f"**Sample Disclosure:** Showing **{p_stats['scoped_total']}** pilots in "
-                f"*{vendor_scope}* ({p_stats['verified_total']} of {p_stats['total_matching']} "
-                f"filtered pilots have explicitly verified vendors; "
-                f"**{p_stats['undisclosed_excluded']}** marked 'Not Disclosed', 'Unknown', or "
-                f"'Pending RFP' are excluded). National U.S. field totals ~{ESTIMATED_US_FIELD_PILOTS}+ "
-                f"pilots across Stanford BIL / Economic Security Project trackers."
+            disclosed_shown = int(partner_table["Program Count"].sum()) if not partner_table.empty else 0
+            st.caption(
+                f"**Sample Coverage Notice:** Showing **{disclosed_shown}** pilots with publicly "
+                f"disclosed partners out of **{len(filtered_df)}** filtered records "
+                f"(~150+ U.S. pilots nationwide); **{undisclosed_cnt}** undisclosed or pending-RFP "
+                f"records are excluded from share counts."
             )
             st.plotly_chart(fig_partner, width="stretch", key="partner_bar_chart")
 
-            with st.expander(f"{cfg['partner_label']} Verified Sample Table"):
+            with st.expander(f"{cfg['partner_label']} Disclosed Sample Table"):
                 st.dataframe(partner_table, width="stretch", hide_index=True)
 
         with v_right:
             with st.container(border=True):
-                st.markdown("#### 2027 Post-ARPA Funding & Procurement Strategy")
-                st.caption(
-                    "Federal ARPA SLFRF obligation (Dec 31, 2024) and expenditure (Dec 31, 2026) "
-                    "deadlines have passed. Active 2027 programs rely on four post-ARPA tracks:"
+                st.markdown("#### 2027 Post-ARPA Funding & Procurement Reality")
+                st.warning(
+                    "**ARPA SLFRF Expired (Dec 31, 2026):** Federal pandemic recovery funds are "
+                    "historical only and can no longer finance new 2027 pilots."
                 )
-                st.markdown("**1. TANF NRST & State Appropriations (Active Public Track)**")
+                st.markdown("**1. TANF NRST & State Appropriations (2027 Public Standard)**")
                 st.markdown(
-                    "- **Precedents:** Michigan **Rx Kids** (60+ MI/OH communities via GiveDirectly) "
-                    "and **California CDSS** ($35M state RFA for foster youth and pregnant residents).\n"
-                    "- **Platform fit:** Enterprise compliance SaaS (`AidKit`, `FORWARD`) or "
-                    "`GiveDirectly` to handle statutory audit trails and state benefit-exemption waivers."
+                    "- **How it works:** States pair TANF Non-Recurrent Short-Term (NRST) "
+                    "flexibility (e.g., Michigan Rx Kids) or dedicated state budgets "
+                    "(e.g., California CDSS $35M) with Enterprise Compliance SaaS "
+                    "(AidKit / FORWARD) for statutory audit trails and waiver tracking."
                 )
                 st.divider()
-                st.markdown("**2. Permanent County / Municipal General Funds**")
+                st.markdown("**2. Permanent County & Municipal General Funds**")
                 st.markdown(
-                    "- **Precedent:** **Cook County Promise** transitioning from its expired $42M "
-                    "ARPA pilot toward permanent local county budget funding.\n"
-                    "- **Tradeoff:** Requires annual budget-cycle defense and local revenue stability."
+                    "- **How it works:** Ongoing county/city budget lines (e.g., LA County "
+                    "Breathe Foster Youth expansion) sustain post-ARPA operations using "
+                    "caseworker referrals or compliance SaaS + commercial fintech rails."
                 )
                 st.divider()
                 st.markdown("**3. Private Philanthropy & Health-System Co-Funding**")
                 st.markdown(
-                    "- **Precedents:** **The Bridge Project** (late-2026 launches in Orange County, "
-                    "Brooklyn, Chattanooga, Milwaukee, Appalachia) and **UpTogether** ($250M+ distributed).\n"
-                    "- **Why it wins:** Bypasses state statutory bans/gift-clause litigation and "
-                    "minimizes applicant data exposure (no SSN/ITIN required)."
-                )
-                st.divider()
-                st.markdown("**4. Multi-Channel Fintech Disbursement Rails**")
-                st.markdown(
-                    "- **Reality:** Modern pilots combine direct ACH, prepaid debit (`Usio`, "
-                    "`MoCaFi`, `AidKit`, `Steady`, `Community Financial Resources`), and P2P rails "
-                    "so unbanked households avoid check-cashing fees."
+                    "- **How it works:** Independent 501(c)(3) capital (e.g., UpTogether, "
+                    "GiveDirectly, Magnolia Mother's Trust) prioritizes low-friction intake "
+                    "and legally insulates pilots in states with preemption bans or gift-clause suits."
                 )
 
     # =========================================================
     # TAB 3: NATIONAL BASIC INCOME DIRECTORY
     # =========================================================
     with tab3:
-        st.subheader("Complete Verified National Guaranteed Basic Income (GBI) & Universal Basic Income (UBI) Pilot Database")
+        st.subheader("National Guaranteed Basic Income (GBI / UBI) Directory")
+        if sync_report:
+            sbil_upd = sync_report.get("sbil_data_last_updated") or "Pending check"
+            untracked = sync_report.get("sbil_untracked_pilot_slugs") or []
+            exp_flags = sync_report.get("expired_active_pilot_flags") or []
+            with st.expander(
+                f"Monthly Automated Sync Watch · Stanford BIL Updated: {sbil_upd} · "
+                f"{len(untracked)} newly spotted upstream pilots"
+            ):
+                st.caption(
+                    f"Last automated check: `{sync_report.get('last_checked_utc', 'N/A')}` · "
+                    f"ARPA expenditure cutoff: `{sync_report.get('arpa_expenditure_deadline', '2026-12-31')}`"
+                )
+                if untracked:
+                    st.markdown(
+                        "**Untracked Stanford BIL slugs spotted for next review wave:** "
+                        + ", ".join(f"`{s}`" for s in untracked[:20])
+                    )
+                if exp_flags:
+                    st.warning(
+                        f"{len(exp_flags)} active pilot(s) passed their scheduled end year and "
+                        "should be audited for Completed status."
+                    )
         st.caption(
             "Search, sort, and export comprehensive program parameters, timelines, and administrators. "
             "Select any row to inspect full program intelligence below."
@@ -3468,7 +3596,7 @@ def main() -> None:
         with d3:
             full_csv_bytes = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS).encode("utf-8")
             st.download_button(
-                f"Download Cited CSV ({len(filtered_df)} pilots · 27 cols)",
+                "Download Full Cited CSV (27 cols)",
                 data=full_csv_bytes,
                 file_name="gbi_full_cited_directory_27cols.csv",
                 mime="text/csv",
@@ -3512,8 +3640,8 @@ def main() -> None:
     with tab4:
         st.subheader("Prospective County Screener, Program Blueprint Generator & Historical Reanalysis")
         st.caption(
-            f"Combines live U.S. Census ACS 5-Year, HUD QCT/OZ & FMR/IL, CDC PLACES 2025 health "
-            f"indicators, and LegiScan state legislative risk with {total_programs} verified GBI precedents."
+            "Combines live U.S. Census ACS 5-Year, HUD Qualified Census Tracts & Opportunity Zones, "
+            f"CDC PLACES 2025 health indicators, and LegiScan state legislative risk with {total_programs} verified GBI precedents."
         )
 
         # -----------------------------------------------------
@@ -3705,14 +3833,15 @@ def main() -> None:
 
             with bp_c2:
                 bp_funding = st.selectbox(
-                    "2027 Post-ARPA Funding Track",
+                    "2027 Funding Pathway (Post-ARPA)",
                     options=[
-                        "TANF NRST / State Appropriation",
+                        "TANF NRST (Maternal / Family Hardship)",
+                        "Dedicated State Appropriation",
                         "Permanent County / Municipal General Fund",
                         "Public / Private Mix",
                         "Private Philanthropy",
                     ],
-                    index=2,
+                    index=3,
                     key="bp_funding_select",
                 )
                 bp_cohort = st.number_input(
@@ -3756,16 +3885,35 @@ def main() -> None:
         )
 
         bm1, bm2, bm3, bm4 = st.columns(4)
-        bm1.metric("Direct Transfers (100% Cash)", f"${blueprint['direct_transfer_usd']:,}")
+        bm1.metric(
+            "Direct Cash (100%)",
+            _format_compact_usd(blueprint["direct_transfer_usd"]),
+            f"Exact: ${blueprint['direct_transfer_usd']:,}",
+            delta_color="off",
+        )
         bm2.metric(
-            "Est. Admin & Tech (10\u201315%)",
+            "Est. Admin (10\u201315%)",
+            _format_compact_usd_range(blueprint["admin_low_usd"], blueprint["admin_high_usd"]),
             f"${blueprint['admin_low_usd']:,}\u2013${blueprint['admin_high_usd']:,}",
+            delta_color="off",
         )
         bm3.metric(
-            "Total Capital Required",
+            "Total Capital",
+            _format_compact_usd_range(blueprint["total_low_usd"], blueprint["total_high_usd"]),
             f"${blueprint['total_low_usd']:,}\u2013${blueprint['total_high_usd']:,}",
+            delta_color="off",
         )
-        bm4.metric("State Legal Risk", blueprint["legal_status"], f"Severity: {blueprint['legal_severity']}", delta_color="off")
+        legal_short = {
+            "CRITICAL": "Blocked / Suit",
+            "ELEVATED": "Elevated Risk",
+            "LOW": "Viable (Low)",
+        }.get(blueprint["legal_severity"], blueprint["legal_severity"])
+        bm4.metric(
+            "State Legal Risk",
+            legal_short,
+            blueprint["legal_status"],
+            delta_color="off",
+        )
 
         if blueprint["legal_severity"] == "CRITICAL":
             st.error(
