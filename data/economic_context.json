@@ -11,7 +11,7 @@
     "cpi_label": "U.S. CPI-U Inflation (Year-over-Year %)",
     "cpi_source_url": "https://data.bls.gov/timeseries/CUSR0000SA0",
     "notes": "Quarterly averages of monthly seasonally adjusted U.S. unemployment rate (LNS14000000) and 12-month percent change in CPI-U All Items (CUSR0000SA0) packaged for offline rendering.",
-    "last_refreshed_utc": "2027-01-02T05:13:00Z"
+    "last_refreshed_utc": "2027-01-02T06:31:35Z"
   },
   "series": [
     {

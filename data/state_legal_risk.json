@@ -1,8 +1,8 @@
 {
-  "last_refreshed_utc": "2027-01-02T05:13:00Z",
+  "last_refreshed_utc": "2027-01-02T06:31:35Z",
   "legiscan_enabled": true,
   "legiscan_status": "OK",
-  "legiscan_last_query_utc": "2027-01-02T05:13:00Z",
+  "legiscan_last_query_utc": "2027-01-02T06:31:35Z",
   "legiscan_queries_spent_last_run": 1,
   "attribution": {
     "provider": "LegiScan LLC",
