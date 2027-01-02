@@ -1,0 +1,575 @@
+{
+  "last_refreshed_utc": "2027-01-02T05:13:00Z",
+  "legiscan_enabled": true,
+  "legiscan_status": "OK",
+  "legiscan_last_query_utc": "2027-01-02T05:13:00Z",
+  "legiscan_queries_spent_last_run": 1,
+  "attribution": {
+    "provider": "LegiScan LLC",
+    "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+    "url": "https://legiscan.com/"
+  },
+  "states": {
+    "AK": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "AL": {
+      "status": "State Opposition Risk",
+      "deduction": 20,
+      "note": "Hostile state environment for public cash; private philanthropy preferred.",
+      "active_bills": []
+    },
+    "AR": {
+      "status": "Statutory Ban",
+      "deduction": 100,
+      "note": "Arkansas enacted statutory restriction on municipal GBI.",
+      "active_bills": []
+    },
+    "AZ": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "CA": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "CO": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "CT": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "DC": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": [
+        {
+          "bill_id": 2111992,
+          "bill_number": "PR26-0532",
+          "title": "Commission on Poverty Khadijah Williams Confirmation Resolution of 2026",
+          "last_action_date": "2026-03-19",
+          "last_action": "Roundtable Hearing Held",
+          "change_hash": "f51a7ec026fd0f5007e35333e6bfc15c",
+          "url": "https://legiscan.com/DC/bill/PR26-0532/2025"
+        }
+      ]
+    },
+    "DE": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "FL": {
+      "status": "State Opposition Risk",
+      "deduction": 15,
+      "note": "Private nonprofit models bypass state preemption scrutiny.",
+      "active_bills": []
+    },
+    "GA": {
+      "status": "State Opposition Risk",
+      "deduction": 15,
+      "note": "Private philanthropic models bypass state restrictions.",
+      "active_bills": []
+    },
+    "HI": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "IA": {
+      "status": "Statutory Ban",
+      "deduction": 100,
+      "note": "Iowa HF 2319 prohibits local guaranteed income programs.",
+      "active_bills": []
+    },
+    "ID": {
+      "status": "Statutory Ban",
+      "deduction": 100,
+      "note": "Idaho enacted statutory restriction on local guaranteed income.",
+      "active_bills": []
+    },
+    "IL": {
+      "status": "Active Preemption Bill (LegiScan)",
+      "deduction": 20,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": [
+        {
+          "bill_id": 1962269,
+          "bill_number": "SB2227",
+          "title": "UNIVERSAL BASIC INCOME BAN",
+          "last_action_date": "2025-02-07",
+          "last_action": "Referred to Assignments",
+          "change_hash": "7e5305981e9aa292e8c148fddc0529c3",
+          "url": "https://legiscan.com/IL/bill/SB2227/2025"
+        },
+        {
+          "bill_id": 1963051,
+          "bill_number": "SB2392",
+          "title": "DHS-GUARANTEED INCOME",
+          "last_action_date": "2025-06-02",
+          "last_action": "Rule 3-9(a) / Re-referred to Assignments",
+          "change_hash": "873408d84712293cf94c2fe7f7e8cf0e",
+          "url": "https://legiscan.com/IL/bill/SB2392/2025"
+        },
+        {
+          "bill_id": 1906948,
+          "bill_number": "HB0060",
+          "title": "GUARANTEED INCOME PROGRAM-BAN",
+          "last_action_date": "2025-01-09",
+          "last_action": "Referred to Rules Committee",
+          "change_hash": "23807e3b4712100db7aab56175acef79",
+          "url": "https://legiscan.com/IL/bill/HB0060/2025"
+        },
+        {
+          "bill_id": 2073135,
+          "bill_number": "SB2811",
+          "title": "GUARANTEED INCOME PROGRAM ACT",
+          "last_action_date": "2026-05-22",
+          "last_action": "Rule 3-9(a) / Re-referred to Assignments",
+          "change_hash": "a76672baf023ff4d694a25385199e7f3",
+          "url": "https://legiscan.com/IL/bill/SB2811/2025"
+        },
+        {
+          "bill_id": 1962385,
+          "bill_number": "HB3593",
+          "title": "FAIR PATIENT BILLING",
+          "last_action_date": "2025-04-11",
+          "last_action": "House Floor Amendment No. 1 Rule 19(c) / Re-referred to Rules Committee",
+          "change_hash": "5f3b1b61466f44d1f91a63b450559853",
+          "url": "https://legiscan.com/IL/bill/HB3593/2025"
+        },
+        {
+          "bill_id": 2109225,
+          "bill_number": "HB5238",
+          "title": "DHS-NEST PROGRAM",
+          "last_action_date": "2026-05-08",
+          "last_action": "Added Co-Sponsor Rep. Camille Y. Lilly",
+          "change_hash": "2cd9649283f92401b8b7cc06827d715d",
+          "url": "https://legiscan.com/IL/bill/HB5238/2025"
+        },
+        {
+          "bill_id": 2109799,
+          "bill_number": "SB3756",
+          "title": "DHS-NEST PROGRAM",
+          "last_action_date": "2026-05-22",
+          "last_action": "Rule 3-9(a) / Re-referred to Assignments",
+          "change_hash": "1715586f38067e39b05ba4c05512540a",
+          "url": "https://legiscan.com/IL/bill/SB3756/2025"
+        },
+        {
+          "bill_id": 2111409,
+          "bill_number": "SB3976",
+          "title": "PATIENT BILL & OUTSOURCED CARE",
+          "last_action_date": "2026-04-23",
+          "last_action": "Added as Co-Sponsor Sen. Mike Simmons",
+          "change_hash": "601ad049121a0331dd62ddfa24336e11",
+          "url": "https://legiscan.com/IL/bill/SB3976/2025"
+        },
+        {
+          "bill_id": 2110287,
+          "bill_number": "HB5390",
+          "title": "PATIENT BILL & OUTSOURCED CARE",
+          "last_action_date": "2026-06-26",
+          "last_action": "Public Act . . . . . . . . . 104-0521",
+          "change_hash": "b9fe4fc8d6069bba67cd6aec75cd6b7d",
+          "url": "https://legiscan.com/IL/bill/HB5390/2025"
+        },
+        {
+          "bill_id": 1955604,
+          "bill_number": "HB2694",
+          "title": "TANF-TRANSITION TO CASH PGM",
+          "last_action_date": "2025-04-10",
+          "last_action": "Added Co-Sponsor Rep. Michael Crawford",
+          "change_hash": "1ab62089f3c2e0ea863dfe872e289e1a",
+          "url": "https://legiscan.com/IL/bill/HB2694/2025"
+        },
+        {
+          "bill_id": 1954265,
+          "bill_number": "SB1561",
+          "title": "TANF-TRANSITION TO CASH PGM",
+          "last_action_date": "2025-06-02",
+          "last_action": "Rule 3-9(a) / Re-referred to Assignments",
+          "change_hash": "0a968adcacce8471c847bd82c628e460",
+          "url": "https://legiscan.com/IL/bill/SB1561/2025"
+        },
+        {
+          "bill_id": 1979716,
+          "bill_number": "HB3915",
+          "title": "$DHS",
+          "last_action_date": "2025-02-25",
+          "last_action": "Referred to Rules Committee",
+          "change_hash": "dd9e988c643ca78df391f702fe29a0c8",
+          "url": "https://legiscan.com/IL/bill/HB3915/2025"
+        },
+        {
+          "bill_id": 1983105,
+          "bill_number": "SB2538",
+          "title": "$DHS",
+          "last_action_date": "2025-02-25",
+          "last_action": "Referred to Assignments",
+          "change_hash": "2af5998146caeb1b5c506e38f565a1d4",
+          "url": "https://legiscan.com/IL/bill/SB2538/2025"
+        },
+        {
+          "bill_id": 2119401,
+          "bill_number": "HB5640",
+          "title": "$FY27 DHS OCE",
+          "last_action_date": "2026-02-19",
+          "last_action": "Referred to Rules Committee",
+          "change_hash": "6c572a68cceef84bf29850817b051bc9",
+          "url": "https://legiscan.com/IL/bill/HB5640/2025"
+        },
+        {
+          "bill_id": 2123892,
+          "bill_number": "SB4101",
+          "title": "$FY27 DHS OCE",
+          "last_action_date": "2026-02-25",
+          "last_action": "Referred to Assignments",
+          "change_hash": "e5fc276385b862ce608130a1039aa3ba",
+          "url": "https://legiscan.com/IL/bill/SB4101/2025"
+        },
+        {
+          "bill_id": 1962952,
+          "bill_number": "SB2510",
+          "title": "$APPROPRIATIONS-VARIOUS",
+          "last_action_date": "2025-10-29",
+          "last_action": "Item/Reduction Veto Stands 104-0003",
+          "change_hash": "39e17d6bb01acdad2c9cfdadb0523d93",
+          "url": "https://legiscan.com/IL/bill/SB2510/2025"
+        },
+        {
+          "bill_id": 2152389,
+          "bill_number": "HB5796",
+          "title": "$FY 2027 BUDGET",
+          "last_action_date": "2026-05-30",
+          "last_action": "Referred to Rules Committee",
+          "change_hash": "823acfe971362f77386f2092111fa4c8",
+          "url": "https://legiscan.com/IL/bill/HB5796/2025"
+        },
+        {
+          "bill_id": 1906249,
+          "bill_number": "HB0111",
+          "title": "$FY 2027 BUDGET",
+          "last_action_date": "2026-12-02",
+          "last_action": "Item/Reduction Veto Stands 104-0464",
+          "change_hash": "1bc19187466b3b4bbe78aaf5999d900b",
+          "url": "https://legiscan.com/IL/bill/HB0111/2025"
+        }
+      ]
+    },
+    "IN": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "KS": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "KY": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "LA": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "MA": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": [
+        {
+          "bill_id": 1998707,
+          "bill_number": "S2032",
+          "title": "Related to a universal basic income pilot",
+          "last_action_date": "2026-03-26",
+          "last_action": "Bill reported favorably by committee and referred to the committee on Senate Ways and Means",
+          "change_hash": "a52a8e40b378d10336b303a565c51281",
+          "url": "https://legiscan.com/MA/bill/S2032/2025"
+        }
+      ]
+    },
+    "MD": {
+      "status": "Low Preemption Risk",
+      "deduction": 5,
+      "note": "Requires state public-benefit disregard verification.",
+      "active_bills": []
+    },
+    "ME": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "MI": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": [
+        {
+          "bill_id": 2169865,
+          "bill_number": "HB6586",
+          "title": "State management: funds; 3-year pilot program to provide guaranteed monthly payments to certain eligible individuals; create. Amends sec. 14g of 1939 PA 280 (MCL 400.14g).",
+          "last_action_date": "2026-12-22",
+          "last_action": "Bill Electronically Reproduced 12/17/2026",
+          "change_hash": "2e99ec7c8d08f9b13dc9c575945d4fcf",
+          "url": "https://legiscan.com/MI/bill/HB6586/2025"
+        }
+      ]
+    },
+    "MN": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "MO": {
+      "status": "State Scrutiny / Preemption Risk",
+      "deduction": 20,
+      "note": "Recurring state preemption proposals targeting municipal cash pilots.",
+      "active_bills": []
+    },
+    "MS": {
+      "status": "Preemption Risk",
+      "deduction": 15,
+      "note": "Private philanthropic funding structure recommended.",
+      "active_bills": []
+    },
+    "MT": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "NC": {
+      "status": "Preemption Risk",
+      "deduction": 20,
+      "note": "Dillon's Rule constraints require careful statutory framing.",
+      "active_bills": []
+    },
+    "ND": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "NE": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "NH": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "NJ": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": [
+        {
+          "bill_id": 2099123,
+          "bill_number": "A3992",
+          "title": "Establishes \"Youth Homelessness Guaranteed Income Pilot Program Act.\"",
+          "last_action_date": "2026-01-13",
+          "last_action": "Introduced, Referred to Assembly Labor Committee",
+          "change_hash": "52416bcb24ffc23f1d7f6ae8d4e0a065",
+          "url": "https://legiscan.com/NJ/bill/A3992/2026"
+        },
+        {
+          "bill_id": 2109744,
+          "bill_number": "S3459",
+          "title": "Establishes \"Youth Homelessness Guaranteed Income Pilot Program Act.\"",
+          "last_action_date": "2026-02-09",
+          "last_action": "Introduced in the Senate, Referred to Senate Health, Human Services and Senior Citizens Committee",
+          "change_hash": "b7013ecbf5725cd0caf5956489e00fb1",
+          "url": "https://legiscan.com/NJ/bill/S3459/2026"
+        },
+        {
+          "bill_id": 2076118,
+          "bill_number": "S3032",
+          "title": "Establishes \"Guaranteed Income Pilot Program\" in DOLWD for residents of certain cities.",
+          "last_action_date": "2026-01-13",
+          "last_action": "Introduced in the Senate, Referred to Senate Labor Committee",
+          "change_hash": "c4d74450fa0849563fe8c97690520e0d",
+          "url": "https://legiscan.com/NJ/bill/S3032/2026"
+        },
+        {
+          "bill_id": 2097779,
+          "bill_number": "A1708",
+          "title": "Establishes \"Guaranteed Income Pilot Program\" in DOLWD for residents of certain cities.",
+          "last_action_date": "2026-01-13",
+          "last_action": "Introduced, Referred to Assembly Labor Committee",
+          "change_hash": "ffecfd63609e1c57cd4142a4cde93a7c",
+          "url": "https://legiscan.com/NJ/bill/A1708/2026"
+        },
+        {
+          "bill_id": 2076588,
+          "bill_number": "S2948",
+          "title": "Establishes requirements regarding processing of requests to surrender or annuitize matured annuities.",
+          "last_action_date": "2026-01-13",
+          "last_action": "Introduced in the Senate, Referred to Senate Commerce Committee",
+          "change_hash": "130f0d081d724b7b499c2008640303d5",
+          "url": "https://legiscan.com/NJ/bill/S2948/2026"
+        }
+      ]
+    },
+    "NM": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "NV": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "NY": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "OH": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "OK": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "OR": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "PA": {
+      "status": "Moderate Regulatory Friction",
+      "deduction": 8,
+      "note": "Requires state TANF/SNAP benefit waiver coordination.",
+      "active_bills": []
+    },
+    "PR": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "RI": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "SC": {
+      "status": "Preemption Risk",
+      "deduction": 18,
+      "note": "State-level legislative scrutiny on municipal unconditional cash.",
+      "active_bills": []
+    },
+    "SD": {
+      "status": "Statutory Ban",
+      "deduction": 100,
+      "note": "South Dakota enacted statutory restriction on local UBI/GBI.",
+      "active_bills": []
+    },
+    "TN": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "TX": {
+      "status": "Active Litigation / Injunction",
+      "deduction": 80,
+      "note": "Texas AG & Supreme Court gift-clause challenges halted public pilots.",
+      "active_bills": []
+    },
+    "UT": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "VA": {
+      "status": "Dillon's Rule Scrutiny",
+      "deduction": 10,
+      "note": "Dillon's Rule authority check needed for public municipal funds.",
+      "active_bills": []
+    },
+    "VT": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "WA": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": [
+        {
+          "bill_id": 2168914,
+          "bill_number": "SB5106",
+          "title": "Creating a families with children benefit pilot program.",
+          "last_action_date": "2026-12-15",
+          "last_action": "Prefiled for introduction.",
+          "change_hash": "bdf0d84896adf5902c764c3f0459ae90",
+          "url": "https://legiscan.com/WA/bill/SB5106/2027"
+        }
+      ]
+    },
+    "WI": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "WV": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    },
+    "WY": {
+      "status": "Neutral / No Known Ban",
+      "deduction": 0,
+      "note": "No statewide statutory ban recorded.",
+      "active_bills": []
+    }
+  }
+}
