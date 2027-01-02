@@ -1161,6 +1161,9 @@ def _compute_outcome_theme_counts(evaluated_df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+DIRECTORY_SORT_DEFAULT = "Default Order"
+
+
 def _dataframe_to_csv_string(frame: pd.DataFrame, columns: Sequence[str]) -> str:
     export_cols = [c for c in columns if c in frame.columns]
     buffer = io.StringIO()
@@ -1169,6 +1172,138 @@ def _dataframe_to_csv_string(frame: pd.DataFrame, columns: Sequence[str]) -> str
     for _, row in frame[export_cols].iterrows():
         writer.writerow(["" if pd.isna(row[c]) else row[c] for c in export_cols])
     return buffer.getvalue()
+
+
+def _normalize_sort_spec(
+    columns: Sequence[str],
+    sort_by: str | Sequence[str] | None,
+    sort_ascending: bool | Sequence[bool],
+) -> tuple[list[str], list[bool]]:
+    if not sort_by:
+        return [], []
+    if isinstance(sort_by, str):
+        raw_cols = [sort_by]
+    else:
+        raw_cols = [str(c) for c in sort_by]
+
+    if isinstance(sort_ascending, bool):
+        raw_asc = [sort_ascending] * len(raw_cols)
+    else:
+        asc_list = [bool(v) for v in sort_ascending]
+        raw_asc = [asc_list[i] if i < len(asc_list) else False for i in range(len(raw_cols))]
+
+    available = set(columns)
+    valid_cols: list[str] = []
+    valid_asc: list[bool] = []
+    for col, asc in zip(raw_cols, raw_asc, strict=False):
+        if col and col != DIRECTORY_SORT_DEFAULT and col in available and col not in valid_cols:
+            valid_cols.append(col)
+            valid_asc.append(asc)
+    return valid_cols, valid_asc
+
+
+def prepare_directory_dataframe(
+    filtered_df: pd.DataFrame,
+    search_term: str = "",
+    sort_by: str | Sequence[str] | None = None,
+    sort_ascending: bool | Sequence[bool] = False,
+) -> pd.DataFrame:
+    """Apply Directory search and deterministic sort while preserving all canonical columns."""
+    if filtered_df is None or filtered_df.empty:
+        return (
+            pd.DataFrame(columns=list(FULL_EXPORT_COLUMNS))
+            if filtered_df is None
+            else filtered_df.iloc[0:0].copy().reset_index(drop=True)
+        )
+
+    out = filtered_df.copy()
+    query = (search_term or "").strip()
+    if query:
+        search_cols = [c for c in TABLE_COLUMNS if c in out.columns] or list(out.columns)
+        mask = (
+            out[search_cols]
+            .astype(str)
+            .apply(lambda col: col.str.contains(query, case=False, na=False, regex=False))
+            .any(axis=1)
+        )
+        out = out[mask].copy()
+
+    sort_cols, sort_asc = _normalize_sort_spec(out.columns, sort_by, sort_ascending)
+    if sort_cols and not out.empty:
+        out = out.sort_values(
+            by=sort_cols,
+            ascending=sort_asc,
+            kind="mergesort",
+            na_position="last",
+            key=lambda s: (
+                s
+                if pd.api.types.is_numeric_dtype(s)
+                else s.map(lambda v: v.lower() if isinstance(v, str) else v)
+            ),
+        )
+
+    return out.reset_index(drop=True)
+
+
+def build_directory_export_csv(
+    filtered_df: pd.DataFrame,
+    search_term: str = "",
+    sort_by: str | Sequence[str] | None = None,
+    sort_ascending: bool | Sequence[bool] = False,
+) -> str:
+    """Serialize the exact visible Directory rows and sort order with all FULL_EXPORT_COLUMNS."""
+    visible_df = prepare_directory_dataframe(
+        filtered_df,
+        search_term=search_term,
+        sort_by=sort_by,
+        sort_ascending=sort_ascending,
+    )
+    return _dataframe_to_csv_string(visible_df, FULL_EXPORT_COLUMNS)
+
+
+def build_directory_filter_badge(
+    visible_count: int,
+    total_count: int,
+    search_term: str = "",
+    sort_by: str | Sequence[str] | None = None,
+    sort_ascending: bool | Sequence[bool] = False,
+    sidebar_filtered: bool = False,
+) -> dict[str, str]:
+    """Format visible Directory row count and active filter/sort status for the Directory badge."""
+    safe_visible = max(0, int(visible_count))
+    safe_total = max(0, int(total_count))
+    count_label = f"{safe_visible:,} / {safe_total:,} programs"
+
+    query = (search_term or "").strip()
+    sort_cols, sort_asc = _normalize_sort_spec(TABLE_COLUMNS, sort_by, sort_ascending)
+
+    parts: list[str] = []
+    if query:
+        parts.append(f'Table filter active ("{query}")')
+    if sidebar_filtered:
+        parts.append("Sidebar filters active")
+    if sort_cols:
+        sort_desc = ", ".join(
+            f"{col.replace('_', ' ')} ({'asc' if asc else 'desc'})"
+            for col, asc in zip(sort_cols, sort_asc, strict=False)
+        )
+        parts.append(f"Sorted by {sort_desc}")
+
+    status_label = " · ".join(parts) if parts else "All programs shown"
+
+    if safe_visible == 0:
+        tone = "red"
+    elif query or sidebar_filtered:
+        tone = "amber"
+    else:
+        tone = "green"
+
+    return {
+        "count_label": count_label,
+        "status_label": status_label,
+        "tone": tone,
+        "summary_text": f"{count_label} · {status_label}",
+    }
 
 
 def get_pinned_dataframe(base_df: pd.DataFrame, pinned_pilots: Sequence[str]) -> pd.DataFrame:
@@ -4391,6 +4526,9 @@ def init_session_state(
     st.session_state["_brand_logo_data_uri"] = None
     st.session_state["screener_exclude_existing"] = True
     st.session_state["screener_cdc_weight"] = False
+    st.session_state["directory_search_term"] = ""
+    st.session_state["directory_sort_col"] = DIRECTORY_SORT_DEFAULT
+    st.session_state["directory_sort_dir"] = "Descending"
 
     pilot_qp = qp.get("pilot")
     st.session_state["active_jurisdiction"] = (
@@ -4994,6 +5132,10 @@ def main() -> None:
             white-space: normal !important;
             line-height: 1.25 !important;
         }
+        .st-key-directory_table [data-testid="stElementToolbarButton"] button[aria-label="Download as CSV"],
+        .st-key-directory_table [data-testid="stElementToolbar"] button[aria-label="Download as CSV"] {
+            display: none;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -5032,6 +5174,9 @@ def main() -> None:
         st.session_state["sb_viab_weight_widget"] = DEFAULT_VIABILITY_WEIGHT_PCT
         st.session_state["_weight_audit_pct"] = DEFAULT_AUDIT_WEIGHT_PCT
         st.session_state["sb_audit_weight_widget"] = DEFAULT_AUDIT_WEIGHT_PCT
+        st.session_state["directory_search_term"] = ""
+        st.session_state["directory_sort_col"] = DIRECTORY_SORT_DEFAULT
+        st.session_state["directory_sort_dir"] = "Descending"
 
     # ---------------------------------------------------------
     # SIDEBAR: EVALUATION FILTERS
@@ -5891,27 +6036,92 @@ def main() -> None:
                     )
         st.caption(
             "Search, sort, and export comprehensive program parameters, timelines, and administrators. "
-            "Select any row to inspect full program intelligence below."
+            "Select any row to inspect full program intelligence below. Use Download Full Cited CSV "
+            "to export the exact visible rows and sort order with all citation and evaluation fields."
         )
 
-        d1, d2, d3 = st.columns([6, 3, 3])
-        with d1:
+        st.session_state.setdefault("directory_search_term", "")
+        st.session_state.setdefault("directory_sort_col", DIRECTORY_SORT_DEFAULT)
+        st.session_state.setdefault("directory_sort_dir", "Descending")
+
+        c_search, c_sort, c_order = st.columns([5, 3, 2])
+        with c_search:
             search_term = st.text_input(
                 "Search directory",
+                key="directory_search_term",
                 placeholder="Filter by jurisdiction, status, intake/disbursement partner, or demographic...",
                 label_visibility="collapsed",
             )
-        with d2:
+        with c_sort:
+            sort_col = st.selectbox(
+                "Sort directory by",
+                options=[DIRECTORY_SORT_DEFAULT, *TABLE_COLUMNS],
+                format_func=lambda col: (
+                    col if col == DIRECTORY_SORT_DEFAULT else f"Sort: {col.replace('_', ' ')}"
+                ),
+                key="directory_sort_col",
+                label_visibility="collapsed",
+            )
+        with c_order:
+            sort_dir = st.selectbox(
+                "Sort direction",
+                options=["Descending", "Ascending"],
+                key="directory_sort_dir",
+                disabled=(sort_col == DIRECTORY_SORT_DEFAULT),
+                label_visibility="collapsed",
+            )
+
+        active_sort_col = None if sort_col == DIRECTORY_SORT_DEFAULT else sort_col
+        sort_ascending = sort_dir == "Ascending"
+
+        directory_full_df = prepare_directory_dataframe(
+            filtered_df,
+            search_term=search_term,
+            sort_by=active_sort_col,
+            sort_ascending=sort_ascending,
+        )
+        dir_badge = build_directory_filter_badge(
+            visible_count=len(directory_full_df),
+            total_count=total_programs,
+            search_term=search_term,
+            sort_by=active_sort_col,
+            sort_ascending=sort_ascending,
+            sidebar_filtered=(len(filtered_df) < total_programs),
+        )
+        badge_styles = {
+            "green": ("#ecfdf5", "#065f46", "#a7f3d0"),
+            "amber": ("#fffbeb", "#92400e", "#fde68a"),
+            "red": ("#fef2f2", "#991b1b", "#fecaca"),
+        }
+        badge_bg, badge_fg, badge_border = badge_styles[dir_badge["tone"]]
+
+        b_col, r_col, dl_col = st.columns([6, 3, 3])
+        with b_col:
+            st.markdown(
+                f"""
+                <div data-testid="directory-filter-badge"
+                     style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+                            min-height:38px;padding:6px 12px;border-radius:8px;
+                            background:{badge_bg};color:{badge_fg};border:1px solid {badge_border};
+                            font-size:13px;font-weight:600;">
+                  <span>{html.escape(dir_badge["count_label"])}</span>
+                  <span style="opacity:0.6;">&middot;</span>
+                  <span style="font-weight:500;">{html.escape(dir_badge["status_label"])}</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with r_col:
             st.button(
                 "Reset Directory Filters",
                 key="tab3_reset_btn",
                 on_click=_reset_all_filters,
                 width="stretch",
             )
-        with d3:
-            full_csv_bytes = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS).encode(
-                "utf-8"
-            )
+        with dl_col:
+            full_csv_bytes = _dataframe_to_csv_string(
+                directory_full_df, FULL_EXPORT_COLUMNS
+            ).encode("utf-8")
             st.download_button(
                 f"Download Full Cited CSV ({len(FULL_EXPORT_COLUMNS)} cols)",
                 data=full_csv_bytes,
@@ -5921,16 +6131,7 @@ def main() -> None:
                 width="stretch",
             )
 
-        df_dir = filtered_df[TABLE_COLUMNS].copy()
-        if search_term.strip():
-            mask = (
-                df_dir.astype(str)
-                .apply(lambda col: col.str.contains(search_term.strip(), case=False, na=False))
-                .any(axis=1)
-            )
-            df_dir = df_dir[mask].copy()
-
-        df_dir = df_dir.reset_index(drop=True)
+        df_dir = directory_full_df[TABLE_COLUMNS].copy()
         table_event = st.dataframe(
             df_dir,
             width="stretch",
