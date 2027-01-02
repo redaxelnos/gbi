@@ -16,6 +16,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
@@ -32,7 +33,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install streamlit ruff==0.17.6
+          pip install streamlit ruff==0.17.6 pytest==9.2.0
 
       - name: Lint and format check with Ruff
         run: |
@@ -54,8 +55,12 @@ jobs:
           print('All gbi Streamlit dependencies and streamlit_app module imported successfully')
           "
 
+      - name: Verify workflow job timeouts
+        run: python -m pytest -v tests/test_workflow_timeouts.py
+
   verify-lockfile:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
