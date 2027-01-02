@@ -68,41 +68,144 @@ DEFAULT_OZ_URL = (
 )
 DEFAULT_CDC_PLACES_URL = "https://data.cdc.gov/resource/i46a-9kgh.json"
 
-LEGISCAN_SEARCH_QUERY = '"guaranteed basic income" OR "guaranteed income" OR "universal basic income"'
+LEGISCAN_SEARCH_QUERY = (
+    '"guaranteed basic income" OR "guaranteed income" OR "universal basic income"'
+)
 LEGISCAN_MIN_INTERVAL_SECONDS = 0.6  # <= 1.67 req/sec (strictly below 2 req/sec limit)
-LEGISCAN_MAX_SEARCH_PAGES = 4        # Cap at 200 bills (4 queries max per run)
-LEGISCAN_COOLDOWN_SECONDS = 3600     # Respect 1-hour minimum freshness window for identical getSearch
+LEGISCAN_MAX_SEARCH_PAGES = 4  # Cap at 200 bills (4 queries max per run)
+LEGISCAN_COOLDOWN_SECONDS = 3600  # Respect 1-hour minimum freshness window for identical getSearch
 
 STATE_FIPS_TO_ABBR: dict[str, str] = {
-    "01": "AL", "02": "AK", "04": "AZ", "05": "AR", "06": "CA",
-    "08": "CO", "09": "CT", "10": "DE", "11": "DC", "12": "FL",
-    "13": "GA", "15": "HI", "16": "ID", "17": "IL", "18": "IN",
-    "19": "IA", "20": "KS", "21": "KY", "22": "LA", "23": "ME",
-    "24": "MD", "25": "MA", "26": "MI", "27": "MN", "28": "MS",
-    "29": "MO", "30": "MT", "31": "NE", "32": "NV", "33": "NH",
-    "34": "NJ", "35": "NM", "36": "NY", "37": "NC", "38": "ND",
-    "39": "OH", "40": "OK", "41": "OR", "42": "PA", "44": "RI",
-    "45": "SC", "46": "SD", "47": "TN", "48": "TX", "49": "UT",
-    "50": "VT", "51": "VA", "53": "WA", "54": "WV", "55": "WI",
-    "56": "WY", "72": "PR",
+    "01": "AL",
+    "02": "AK",
+    "04": "AZ",
+    "05": "AR",
+    "06": "CA",
+    "08": "CO",
+    "09": "CT",
+    "10": "DE",
+    "11": "DC",
+    "12": "FL",
+    "13": "GA",
+    "15": "HI",
+    "16": "ID",
+    "17": "IL",
+    "18": "IN",
+    "19": "IA",
+    "20": "KS",
+    "21": "KY",
+    "22": "LA",
+    "23": "ME",
+    "24": "MD",
+    "25": "MA",
+    "26": "MI",
+    "27": "MN",
+    "28": "MS",
+    "29": "MO",
+    "30": "MT",
+    "31": "NE",
+    "32": "NV",
+    "33": "NH",
+    "34": "NJ",
+    "35": "NM",
+    "36": "NY",
+    "37": "NC",
+    "38": "ND",
+    "39": "OH",
+    "40": "OK",
+    "41": "OR",
+    "42": "PA",
+    "44": "RI",
+    "45": "SC",
+    "46": "SD",
+    "47": "TN",
+    "48": "TX",
+    "49": "UT",
+    "50": "VT",
+    "51": "VA",
+    "53": "WA",
+    "54": "WV",
+    "55": "WI",
+    "56": "WY",
+    "72": "PR",
 }
 
 BASELINE_STATE_LEGAL_RISK: dict[str, dict[str, Any]] = {
-    "IA": {"status": "Statutory Ban", "deduction": 100, "note": "Iowa HF 2319 prohibits local guaranteed income programs."},
-    "SD": {"status": "Statutory Ban", "deduction": 100, "note": "South Dakota enacted statutory restriction on local UBI/GBI."},
-    "ID": {"status": "Statutory Ban", "deduction": 100, "note": "Idaho enacted statutory restriction on local guaranteed income."},
-    "AR": {"status": "Statutory Ban", "deduction": 100, "note": "Arkansas enacted statutory restriction on municipal GBI."},
-    "TX": {"status": "Active Litigation / Injunction", "deduction": 80, "note": "Texas AG & Supreme Court gift-clause challenges halted public pilots."},
-    "MO": {"status": "State Scrutiny / Preemption Risk", "deduction": 20, "note": "Recurring state preemption proposals targeting municipal cash pilots."},
-    "AL": {"status": "State Opposition Risk", "deduction": 20, "note": "Hostile state environment for public cash; private philanthropy preferred."},
-    "SC": {"status": "Preemption Risk", "deduction": 18, "note": "State-level legislative scrutiny on municipal unconditional cash."},
-    "NC": {"status": "Preemption Risk", "deduction": 20, "note": "Dillon's Rule constraints require careful statutory framing."},
-    "GA": {"status": "State Opposition Risk", "deduction": 15, "note": "Private philanthropic models bypass state restrictions."},
-    "FL": {"status": "State Opposition Risk", "deduction": 15, "note": "Private nonprofit models bypass state preemption scrutiny."},
-    "MS": {"status": "Preemption Risk", "deduction": 15, "note": "Private philanthropic funding structure recommended."},
-    "VA": {"status": "Dillon's Rule Scrutiny", "deduction": 10, "note": "Dillon's Rule authority check needed for public municipal funds."},
-    "PA": {"status": "Moderate Regulatory Friction", "deduction": 8, "note": "Requires state TANF/SNAP benefit waiver coordination."},
-    "MD": {"status": "Low Preemption Risk", "deduction": 5, "note": "Requires state public-benefit disregard verification."},
+    "IA": {
+        "status": "Statutory Ban",
+        "deduction": 100,
+        "note": "Iowa HF 2319 prohibits local guaranteed income programs.",
+    },
+    "SD": {
+        "status": "Statutory Ban",
+        "deduction": 100,
+        "note": "South Dakota enacted statutory restriction on local UBI/GBI.",
+    },
+    "ID": {
+        "status": "Statutory Ban",
+        "deduction": 100,
+        "note": "Idaho enacted statutory restriction on local guaranteed income.",
+    },
+    "AR": {
+        "status": "Statutory Ban",
+        "deduction": 100,
+        "note": "Arkansas enacted statutory restriction on municipal GBI.",
+    },
+    "TX": {
+        "status": "Active Litigation / Injunction",
+        "deduction": 80,
+        "note": "Texas AG & Supreme Court gift-clause challenges halted public pilots.",
+    },
+    "MO": {
+        "status": "State Scrutiny / Preemption Risk",
+        "deduction": 20,
+        "note": "Recurring state preemption proposals targeting municipal cash pilots.",
+    },
+    "AL": {
+        "status": "State Opposition Risk",
+        "deduction": 20,
+        "note": "Hostile state environment for public cash; private philanthropy preferred.",
+    },
+    "SC": {
+        "status": "Preemption Risk",
+        "deduction": 18,
+        "note": "State-level legislative scrutiny on municipal unconditional cash.",
+    },
+    "NC": {
+        "status": "Preemption Risk",
+        "deduction": 20,
+        "note": "Dillon's Rule constraints require careful statutory framing.",
+    },
+    "GA": {
+        "status": "State Opposition Risk",
+        "deduction": 15,
+        "note": "Private philanthropic models bypass state restrictions.",
+    },
+    "FL": {
+        "status": "State Opposition Risk",
+        "deduction": 15,
+        "note": "Private nonprofit models bypass state preemption scrutiny.",
+    },
+    "MS": {
+        "status": "Preemption Risk",
+        "deduction": 15,
+        "note": "Private philanthropic funding structure recommended.",
+    },
+    "VA": {
+        "status": "Dillon's Rule Scrutiny",
+        "deduction": 10,
+        "note": "Dillon's Rule authority check needed for public municipal funds.",
+    },
+    "PA": {
+        "status": "Moderate Regulatory Friction",
+        "deduction": 8,
+        "note": "Requires state TANF/SNAP benefit waiver coordination.",
+    },
+    "MD": {
+        "status": "Low Preemption Risk",
+        "deduction": 5,
+        "note": "Requires state public-benefit disregard verification.",
+    },
 }
 
 HTTP_TIMEOUT = 45
@@ -190,7 +293,9 @@ def fetch_bls_economic_context(
             "source": "U.S. Bureau of Labor Statistics (BLS)",
             "frequency": "quarterly",
             "coverage": f"{series_rows[0]['quarter']} - {series_rows[-1]['quarter']}",
-            "last_refreshed_utc": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "last_refreshed_utc": datetime.datetime.now(datetime.UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
             "unemployment_series_id": "LNS14000000",
             "cpi_series_id": "CUSR0000SA0",
         }
@@ -206,7 +311,9 @@ def fetch_bls_economic_context(
 # ---------------------------------------------------------
 # 2. U.S. Census ACS 5-Year County Collector (Auto Vintage Fallback)
 # ---------------------------------------------------------
-def _fetch_census_table(year: int, dataset_path: str, variables: list[str], api_key: str) -> pd.DataFrame:
+def _fetch_census_table(
+    year: int, dataset_path: str, variables: list[str], api_key: str
+) -> pd.DataFrame:
     params = {
         "get": ",".join(["NAME", *variables]),
         "for": "county:*",
@@ -222,7 +329,9 @@ def _fetch_census_table(year: int, dataset_path: str, variables: list[str], api_
     return frame
 
 
-def fetch_census_county_baseline(api_key: str, preferred_year: int = 2025) -> tuple[pd.DataFrame, int]:
+def fetch_census_county_baseline(
+    api_key: str, preferred_year: int = 2025
+) -> tuple[pd.DataFrame, int]:
     """Fetch nationwide county-level ACS 5-Year indicators, falling back to preferred_year - 1 if 404."""
     detail_vars = [
         "B01003_001E",  # Total Population
@@ -251,12 +360,16 @@ def fetch_census_county_baseline(api_key: str, preferred_year: int = 2025) -> tu
             break
         except requests.HTTPError as exc:
             if exc.response is not None and exc.response.status_code == 404:
-                print(f"[INFO] ACS {candidate_year} 5-year not yet published (404); trying {candidate_year - 1}...")
+                print(
+                    f"[INFO] ACS {candidate_year} 5-year not yet published (404); trying {candidate_year - 1}..."
+                )
                 continue
             raise
 
     if detail_df is None:
-        raise RuntimeError("Could not retrieve Census ACS 5-Year detailed table for any fallback year.")
+        raise RuntimeError(
+            "Could not retrieve Census ACS 5-Year detailed table for any fallback year."
+        )
 
     subject_df = _fetch_census_table(used_year, "acs/acs5/subject", subject_vars, api_key)
     merged = detail_df.merge(subject_df[["FIPS", "S1701_C03_002E"]], on="FIPS", how="left")
@@ -271,7 +384,12 @@ def fetch_census_county_baseline(api_key: str, preferred_year: int = 2025) -> tu
     merged["Child_Poverty_Rate_Pct"] = merged["S1701_C03_002E"].round(2)
     merged["Rent_Burden_30Plus_Pct"] = (
         (
-            (merged["B25070_007E"] + merged["B25070_008E"] + merged["B25070_009E"] + merged["B25070_010E"])
+            (
+                merged["B25070_007E"]
+                + merged["B25070_008E"]
+                + merged["B25070_009E"]
+                + merged["B25070_010E"]
+            )
             / merged["B25070_001E"]
         )
         * 100.0
@@ -317,7 +435,9 @@ def fetch_census_county_baseline(api_key: str, preferred_year: int = 2025) -> tu
 # ---------------------------------------------------------
 # 3. HUD ArcGIS FeatureServer Paginated Collector (QCT & OZ)
 # ---------------------------------------------------------
-def fetch_arcgis_county_tract_counts(service_url: str, label: str, page_size: int = 2000) -> dict[str, int]:
+def fetch_arcgis_county_tract_counts(
+    service_url: str, label: str, page_size: int = 2000
+) -> dict[str, int]:
     """Paginate an ArcGIS REST FeatureServer without geometry and count tracts per 5-digit county FIPS."""
     counts: Counter[str] = Counter()
     offset = 0
@@ -348,7 +468,9 @@ def fetch_arcgis_county_tract_counts(service_url: str, label: str, page_size: in
         offset += len(features)
         time.sleep(0.15)
 
-    print(f"[INFO] {label}: aggregated {sum(counts.values()):,} tracts across {len(counts):,} counties.")
+    print(
+        f"[INFO] {label}: aggregated {sum(counts.values()):,} tracts across {len(counts):,} counties."
+    )
     return dict(counts)
 
 
@@ -360,7 +482,9 @@ def _extract_county_fips_from_attrs(attrs: dict[str, Any]) -> str | None:
         if len(digits) >= 5:
             return digits[:5]
     st_val = str(upper.get("STATE") or upper.get("STATEFP") or upper.get("STATEFP10") or "").strip()
-    ct_val = str(upper.get("COUNTY") or upper.get("COUNTYFP") or upper.get("COUNTYFP10") or "").strip()
+    ct_val = str(
+        upper.get("COUNTY") or upper.get("COUNTYFP") or upper.get("COUNTYFP10") or ""
+    ).strip()
     if st_val.isdigit() and ct_val.isdigit():
         return st_val.zfill(2) + ct_val.zfill(3)
     return None
@@ -379,12 +503,14 @@ def fetch_cdc_places_county_context(endpoint_url: str = DEFAULT_CDC_PLACES_URL) 
     resp.raise_for_status()
     rows = resp.json()
     if not isinstance(rows, list) or not rows:
-        return pd.DataFrame(columns=[
-            "FIPS",
-            "CDC_Uninsured_18_64_Pct",
-            "CDC_Mental_Distress_Pct",
-            "CDC_Depression_Pct",
-        ])
+        return pd.DataFrame(
+            columns=[
+                "FIPS",
+                "CDC_Uninsured_18_64_Pct",
+                "CDC_Mental_Distress_Pct",
+                "CDC_Depression_Pct",
+            ]
+        )
 
     cdc_df = pd.DataFrame(rows)
     cdc_df["FIPS"] = cdc_df["countyfips"].astype(str).str.strip().str.zfill(5)
@@ -407,11 +533,15 @@ def fetch_cdc_places_county_context(endpoint_url: str = DEFAULT_CDC_PLACES_URL) 
 # ---------------------------------------------------------
 def _normalize_county_key(name: str) -> str:
     cleaned = re.sub(r",.*$", "", str(name or "").strip().lower())
-    cleaned = re.sub(r"\s+(county|parish|borough|census area|municipality|city and borough|city)$", "", cleaned)
+    cleaned = re.sub(
+        r"\s+(county|parish|borough|census area|municipality|city and borough|city)$", "", cleaned
+    )
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
-def _parse_hud_area_counties(area_obj: dict[str, Any], state_abbr: str) -> list[tuple[str | None, str | None]]:
+def _parse_hud_area_counties(
+    area_obj: dict[str, Any], state_abbr: str
+) -> list[tuple[str | None, str | None]]:
     """Extract (fips5, normalized_county_name) keys from a HUD statedata county or metroarea record."""
     results: list[tuple[str | None, str | None]] = []
     raw_fips = str(area_obj.get("fips_code") or area_obj.get("code") or "").strip()
@@ -491,7 +621,9 @@ def fetch_hud_fmr_and_il(
         try:
             resp = SESSION.get(fmr_url, headers=headers, timeout=HTTP_TIMEOUT)
             if resp.status_code == 401:
-                raise RuntimeError("HUD API returned 401 Unauthorized — check that HUD_API_TOKEN is complete and starts with lowercase 'eyJ'.")
+                raise RuntimeError(
+                    "HUD API returned 401 Unauthorized — check that HUD_API_TOKEN is complete and starts with lowercase 'eyJ'."
+                )
             if resp.status_code == 200:
                 data = (resp.json() or {}).get("data") or {}
                 for group_key in ("counties", "metroareas"):
@@ -526,8 +658,14 @@ def fetch_hud_fmr_and_il(
                     for area in items:
                         if not isinstance(area, dict):
                             continue
-                        vlow = area.get("very_low") if isinstance(area.get("very_low"), dict) else {}
-                        elow = area.get("extremely_low") if isinstance(area.get("extremely_low"), dict) else {}
+                        vlow = (
+                            area.get("very_low") if isinstance(area.get("very_low"), dict) else {}
+                        )
+                        elow = (
+                            area.get("extremely_low")
+                            if isinstance(area.get("extremely_low"), dict)
+                            else {}
+                        )
                         vals = {
                             "HUD_AMI_Median": _to_float(area.get("median_income")),
                             "HUD_IL50_4Person": _to_float(vlow.get("il50_p4")),
@@ -592,7 +730,9 @@ def build_state_legal_risk(
         and existing.get("legiscan_enabled")
         and _is_within_legiscan_cooldown(existing, now_utc)
     ):
-        print("[INFO] LegiScan getSearch called < 1 hour ago; reusing cached data/state_legal_risk.json.")
+        print(
+            "[INFO] LegiScan getSearch called < 1 hour ago; reusing cached data/state_legal_risk.json."
+        )
         return existing
 
     # Build lookup of cached bill_id -> change_hash so we track hash deltas cleanly
@@ -610,7 +750,11 @@ def build_state_legal_risk(
     for abbr in sorted(set(STATE_FIPS_TO_ABBR.values())):
         base = BASELINE_STATE_LEGAL_RISK.get(
             abbr,
-            {"status": "Neutral / No Known Ban", "deduction": 0, "note": "No statewide statutory ban recorded."},
+            {
+                "status": "Neutral / No Known Ban",
+                "deduction": 0,
+                "note": "No statewide statutory ban recorded.",
+            },
         )
         states_map[abbr] = {**base, "active_bills": []}
 
@@ -704,7 +848,9 @@ def build_state_legal_risk(
         "last_refreshed_utc": now_iso,
         "legiscan_enabled": bool(legiscan_api_key),
         "legiscan_status": legiscan_status,
-        "legiscan_last_query_utc": now_iso if legiscan_api_key else existing.get("legiscan_last_query_utc"),
+        "legiscan_last_query_utc": now_iso
+        if legiscan_api_key
+        else existing.get("legiscan_last_query_utc"),
         "legiscan_queries_spent_last_run": queries_spent,
         "attribution": {
             "provider": "LegiScan LLC",
@@ -864,7 +1010,13 @@ def score_county_candidates(
             if col not in df.columns:
                 df[col] = np.nan
 
-    hud_cols = ("HUD_FMR_1BR", "HUD_FMR_2BR", "HUD_AMI_Median", "HUD_IL50_4Person", "HUD_IL30_4Person")
+    hud_cols = (
+        "HUD_FMR_1BR",
+        "HUD_FMR_2BR",
+        "HUD_AMI_Median",
+        "HUD_IL50_4Person",
+        "HUD_IL30_4Person",
+    )
     if hud_by_fips or hud_by_name:
         fips_map = hud_by_fips or {}
         name_map = hud_by_name or {}
@@ -892,10 +1044,7 @@ def score_county_candidates(
     need_tracts = _pct_rank(df["Distressed_Tract_Density_Per_100k"])
 
     df["Computed_Need_Index"] = (
-        need_child_pov * 0.40
-        + need_rent * 0.30
-        + need_tracts * 0.15
-        + need_unemp * 0.15
+        need_child_pov * 0.40 + need_rent * 0.30 + need_tracts * 0.15 + need_unemp * 0.15
     ).round(1)
 
     states_info = legal_risk.get("states", {})
@@ -908,7 +1057,9 @@ def score_county_candidates(
     legal_deduction = df["State_Abbr"].map(
         lambda s: float(states_info.get(s, {}).get("deduction", 0))
     )
-    df["Computed_Viability_Score"] = (100.0 - legal_deduction - 10.0).clip(lower=0.0, upper=100.0).round(1)
+    df["Computed_Viability_Score"] = (
+        (100.0 - legal_deduction - 10.0).clip(lower=0.0, upper=100.0).round(1)
+    )
     df["Computed_Opportunity_Score"] = (
         (df["Computed_Viability_Score"] * 0.60) + (df["Computed_Need_Index"] * 0.40)
     ).round(1)
