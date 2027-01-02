@@ -2,7 +2,7 @@
 
 Designed to live at `scripts/refresh_live_data.py` without modifying or breaking existing
 Dash CI workflows. Reads ALL credentials strictly from environment variables / GitHub
-Actions Secrets (never hardcode keys or database passwords in source files).
+Actions Secrets (never hardcode keys in source files).
 
 Data Sources Integrated:
   1. BLS Public Data API v2 (`BLS_API_KEY`):
@@ -10,25 +10,28 @@ Data Sources Integrated:
   2. U.S. Census Bureau ACS 5-Year API (`CENSUS_API_KEY`, `ACS_YEAR`):
      - Screens all ~3,200+ U.S. counties for poverty, child poverty (S1701_C03_002E),
        median household income, median gross rent, rent burden (>=30% & >=50%), and
-       civilian unemployment.
-     - Automatically falls back from `ACS_YEAR` (e.g., 2025, releasing Jan 21, 2027) to
-       the previous vintage (2024) if the newer endpoint returns HTTP 404.
+       civilian unemployment, with automatic fallback from `ACS_YEAR` (e.g., 2025) to 2024 on 404.
   3. HUD ArcGIS FeatureServers (`QCT_SERVICE_URL`, `OZ_SERVICE_URL` — public, no key needed):
      - Paginates Qualified Census Tracts and Opportunity Zones (`returnGeometry=false`)
        and aggregates distressed-tract counts per 5-digit county FIPS.
-  4. LegiScan Pull API (`LEGISCAN_API_KEY`, optional):
-     - Searches state legislation for guaranteed-income preemption or enabling bills and
-       updates `data/state_legal_risk.json`. Falls back to verified statutory baseline when unset.
-  5. HUD User FMR API (`HUD_API_TOKEN`, optional):
-     - Enriches counties with state-level 2-BR Fair Market Rents when token is provided.
-  6. Supabase / PostgreSQL Upsert (`DATABASE_URL`, optional):
-     - Upserts scored county candidates into `gbi_county_candidates` when `DATABASE_URL`
-       is set, with PgBouncer transaction-pooler safe settings (`prepare_threshold=None`).
+  4. CDC PLACES County Data, 2025 Release (Socrata Open Data API — public, no key needed):
+     - Pulls county-level adult uninsured rate (`access2_crudeprev`), frequent mental distress
+       (`mhlth_crudeprev`), and depression prevalence (`depression_crudeprev`) keyed on 5-digit FIPS
+       from `https://data.cdc.gov/resource/i46a-9kgh.json` as contextual health indicators.
+  5. LegiScan Public API (`LEGISCAN_API_KEY`, optional — 10,000 monthly query limit):
+     - Strictly follows LegiScan API Crash Course compliance rules:
+       * Checks `payload.get("status") == "OK"` before processing (handles `"ERROR"` cleanly).
+       * Rate-limited to <= 1.6 req/sec (`time.sleep(0.6)`), strictly below 2 req/sec sustained limit.
+       * Caches `bill_id` + 32-char `change_hash` in `data/state_legal_risk.json` to detect
+         changes and avoid redundant bill fetches.
+       * Enforces >= 1-hour freshness cooldown on identical `getSearch` queries.
+       * Embeds mandatory Creative Commons Attribution 4.0 (LegiScan LLC) metadata & bill URLs.
+  6. Optional Supabase / PostgreSQL Upsert (`DATABASE_URL`, omitted for CSV-only GBI deployments).
 
 Outputs:
-  - `data/economic_context.json` (updated BLS series, preserving policy_markers)
-  - `data/state_legal_risk.json` (state preemption & waiver baseline + LegiScan bills)
-  - `data/county_candidates.csv` (all U.S. counties with deterministic Need, Viability, Opportunity scores)
+  - `data/economic_context.json`
+  - `data/state_legal_risk.json`
+  - `data/county_candidates.csv`
 """
 
 from __future__ import annotations
@@ -36,7 +39,6 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import sys
 import time
 from collections import Counter
 from typing import Any
@@ -51,7 +53,6 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 ECONOMIC_CONTEXT_PATH = os.path.join(DATA_DIR, "economic_context.json")
 STATE_LEGAL_RISK_PATH = os.path.join(DATA_DIR, "state_legal_risk.json")
 COUNTY_CANDIDATES_PATH = os.path.join(DATA_DIR, "county_candidates.csv")
-GBI_PROGRAMS_PATH = os.path.join(DATA_DIR, "gbi_programs.json")
 
 DEFAULT_QCT_URL = (
     "https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services/"
@@ -61,6 +62,12 @@ DEFAULT_OZ_URL = (
     "https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services/"
     "Opportunity_Zones/FeatureServer/13/query"
 )
+DEFAULT_CDC_PLACES_URL = "https://data.cdc.gov/resource/i46a-9kgh.json"
+
+LEGISCAN_SEARCH_QUERY = '"guaranteed basic income" OR "guaranteed income" OR "universal basic income"'
+LEGISCAN_MIN_INTERVAL_SECONDS = 0.6  # <= 1.67 req/sec (strictly below 2 req/sec limit)
+LEGISCAN_MAX_SEARCH_PAGES = 4        # Cap at 200 bills (4 queries max per run)
+LEGISCAN_COOLDOWN_SECONDS = 3600     # Respect 1-hour minimum freshness window for identical getSearch
 
 STATE_FIPS_TO_ABBR: dict[str, str] = {
     "01": "AL", "02": "AK", "04": "AZ", "05": "AR", "06": "CA",
@@ -76,7 +83,6 @@ STATE_FIPS_TO_ABBR: dict[str, str] = {
     "56": "WY", "72": "PR",
 }
 
-# Verified baseline statutory preemption / injunction deductions (merged with live LegiScan bills)
 BASELINE_STATE_LEGAL_RISK: dict[str, dict[str, Any]] = {
     "IA": {"status": "Statutory Ban", "deduction": 100, "note": "Iowa HF 2319 prohibits local guaranteed income programs."},
     "SD": {"status": "Statutory Ban", "deduction": 100, "note": "South Dakota enacted statutory restriction on local UBI/GBI."},
@@ -97,7 +103,7 @@ BASELINE_STATE_LEGAL_RISK: dict[str, dict[str, Any]] = {
 
 HTTP_TIMEOUT = 45
 SESSION = requests.Session()
-SESSION.headers.update({"User-Agent": "GBI-Strategic-Evaluation-Engine/2.0"})
+SESSION.headers.update({"User-Agent": "GBI-Strategic-Evaluation-Engine/2.1"})
 
 
 # ---------------------------------------------------------
@@ -110,7 +116,6 @@ def fetch_bls_economic_context(
 ) -> dict[str, Any] | None:
     """Fetch quarterly U.S. Unemployment (LNS14000000) and CPI-U YoY % (CUSR0000SA0)."""
     target_end = end_year or datetime.date.today().year
-    # Fetch one year prior so CPI-U YoY % can be computed cleanly for start_year Q1
     fetch_start = start_year - 1
     payload: dict[str, Any] = {
         "seriesid": ["LNS14000000", "CUSR0000SA0"],
@@ -144,14 +149,12 @@ def fetch_bls_economic_context(
             except (KeyError, ValueError):
                 continue
 
-    # Compute CPI-U YoY % per month
     cpi_yoy_monthly: dict[tuple[int, int], float] = {}
     for (yr, mo), val in monthly["CUSR0000SA0"].items():
         prev = monthly["CUSR0000SA0"].get((yr - 1, mo))
         if prev and prev > 0:
             cpi_yoy_monthly[(yr, mo)] = ((val - prev) / prev) * 100.0
 
-    # Aggregate into quarterly averages matching data/economic_context.json schema
     quarter_mid_dates = {1: "02-15", 2: "05-15", 3: "08-15", 4: "11-15"}
     series_rows: list[dict[str, Any]] = []
     for yr in range(start_year, target_end + 1):
@@ -256,7 +259,7 @@ def fetch_census_county_baseline(api_key: str, preferred_year: int = 2025) -> tu
 
     for col in [*detail_vars, *subject_vars]:
         merged[col] = pd.to_numeric(merged[col], errors="coerce")
-        merged.loc[merged[col] < 0, col] = np.nan  # Census sentinel values (-666666666 etc.)
+        merged.loc[merged[col] < 0, col] = np.nan
 
     merged["State_FIPS"] = merged["state"].str.zfill(2)
     merged["State_Abbr"] = merged["State_FIPS"].map(STATE_FIPS_TO_ABBR)
@@ -360,69 +363,218 @@ def _extract_county_fips_from_attrs(attrs: dict[str, Any]) -> str | None:
 
 
 # ---------------------------------------------------------
-# 4. LegiScan State Legal Risk Collector (Optional API Key)
+# 4. CDC PLACES County Health Context Collector (Public Socrata API)
 # ---------------------------------------------------------
-def build_state_legal_risk(legiscan_api_key: str | None) -> dict[str, Any]:
-    """Merge verified statutory baseline with live LegiScan state bill search when key is set."""
+def fetch_cdc_places_county_context(endpoint_url: str = DEFAULT_CDC_PLACES_URL) -> pd.DataFrame:
+    """Fetch CDC PLACES 2025 county-level uninsured, mental distress, and depression prevalence."""
+    params = {
+        "$select": "countyfips,access2_crudeprev,mhlth_crudeprev,depression_crudeprev",
+        "$limit": 5000,
+    }
+    resp = SESSION.get(endpoint_url, params=params, timeout=HTTP_TIMEOUT)
+    resp.raise_for_status()
+    rows = resp.json()
+    if not isinstance(rows, list) or not rows:
+        return pd.DataFrame(columns=[
+            "FIPS",
+            "CDC_Uninsured_18_64_Pct",
+            "CDC_Mental_Distress_Pct",
+            "CDC_Depression_Pct",
+        ])
+
+    cdc_df = pd.DataFrame(rows)
+    cdc_df["FIPS"] = cdc_df["countyfips"].astype(str).str.strip().str.zfill(5)
+    for src_col, dst_col in (
+        ("access2_crudeprev", "CDC_Uninsured_18_64_Pct"),
+        ("mhlth_crudeprev", "CDC_Mental_Distress_Pct"),
+        ("depression_crudeprev", "CDC_Depression_Pct"),
+    ):
+        cdc_df[dst_col] = pd.to_numeric(cdc_df.get(src_col), errors="coerce").round(1)
+
+    out = cdc_df[
+        ["FIPS", "CDC_Uninsured_18_64_Pct", "CDC_Mental_Distress_Pct", "CDC_Depression_Pct"]
+    ].drop_duplicates(subset=["FIPS"])
+    print(f"[INFO] CDC PLACES 2025: loaded health context for {len(out):,} counties.")
+    return out
+
+
+# ---------------------------------------------------------
+# 5. LegiScan Compliant State Legal Risk Collector
+# ---------------------------------------------------------
+def _load_existing_legal_risk(path: str = STATE_LEGAL_RISK_PATH) -> dict[str, Any]:
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _is_within_legiscan_cooldown(existing: dict[str, Any], now_utc: datetime.datetime) -> bool:
+    last_ts = existing.get("legiscan_last_query_utc")
+    if not isinstance(last_ts, str) or not last_ts.strip():
+        return False
+    try:
+        parsed = datetime.datetime.strptime(last_ts.strip(), "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc
+        )
+        return (now_utc - parsed).total_seconds() < LEGISCAN_COOLDOWN_SECONDS
+    except ValueError:
+        return False
+
+
+def build_state_legal_risk(
+    legiscan_api_key: str | None,
+    *,
+    existing_path: str = STATE_LEGAL_RISK_PATH,
+    force_legiscan: bool = False,
+) -> dict[str, Any]:
+    """Merge verified statutory baseline with compliant LegiScan getSearch polling & change_hash caching."""
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    existing = _load_existing_legal_risk(existing_path)
+
+    # Respect 1-hour freshness cooldown on identical getSearch queries (LegiScan Crash Course rule)
+    if (
+        legiscan_api_key
+        and not force_legiscan
+        and existing.get("legiscan_enabled")
+        and _is_within_legiscan_cooldown(existing, now_utc)
+    ):
+        print("[INFO] LegiScan getSearch called < 1 hour ago; reusing cached data/state_legal_risk.json.")
+        return existing
+
+    # Build lookup of cached bill_id -> change_hash so we track hash deltas cleanly
+    cached_hashes: dict[str, str] = {}
+    for st_obj in (existing.get("states") or {}).values():
+        if not isinstance(st_obj, dict):
+            continue
+        for b in st_obj.get("active_bills") or []:
+            bid = b.get("bill_id")
+            chash = b.get("change_hash")
+            if bid is not None and isinstance(chash, str) and chash:
+                cached_hashes[str(bid)] = chash
+
     states_map: dict[str, dict[str, Any]] = {}
     for abbr in sorted(set(STATE_FIPS_TO_ABBR.values())):
         base = BASELINE_STATE_LEGAL_RISK.get(
             abbr,
             {"status": "Neutral / No Known Ban", "deduction": 0, "note": "No statewide statutory ban recorded."},
         )
-        states_map[abbr] = {
-            **base,
-            "active_bills": [],
-        }
+        states_map[abbr] = {**base, "active_bills": []}
+
+    queries_spent = 0
+    bills_unchanged = 0
+    bills_new_or_changed = 0
+    legiscan_status = "disabled"
 
     if legiscan_api_key:
         url = "https://api.legiscan.com/"
-        params = {
-            "key": legiscan_api_key,
-            "op": "getSearch",
-            "state": "ALL",
-            "query": '"guaranteed basic income" OR "guaranteed income" OR "universal basic income"',
-        }
-        resp = SESSION.get(url, params=params, timeout=HTTP_TIMEOUT)
-        resp.raise_for_status()
-        payload = resp.json()
-        search_res = payload.get("searchresult") or {}
-        for k, bill in search_res.items():
-            if k == "summary" or not isinstance(bill, dict):
-                continue
-            st_abbr = str(bill.get("state", "")).upper()
-            if st_abbr not in states_map:
-                continue
-            title = str(bill.get("title", ""))
-            states_map[st_abbr]["active_bills"].append(
-                {
-                    "bill_number": bill.get("bill_number"),
-                    "title": title,
-                    "last_action_date": bill.get("last_action_date"),
-                    "last_action": bill.get("last_action"),
-                    "url": bill.get("url"),
-                }
-            )
-            lower_title = title.lower()
-            if any(w in lower_title for w in ("prohibit", "ban", "preempt", "bar ")) and states_map[st_abbr]["deduction"] < 20:
-                states_map[st_abbr]["deduction"] = 20
-                states_map[st_abbr]["status"] = "Active Preemption Bill (LegiScan)"
+        page = 1
+        seen_bill_ids: set[str] = set()
+
+        while page <= LEGISCAN_MAX_SEARCH_PAGES:
+            params = {
+                "key": legiscan_api_key,
+                "op": "getSearch",
+                "state": "ALL",
+                "query": LEGISCAN_SEARCH_QUERY,
+                "page": str(page),
+            }
+            resp = SESSION.get(url, params=params, timeout=HTTP_TIMEOUT)
+            resp.raise_for_status()
+            payload = resp.json()
+            queries_spent += 1
+
+            # Mandatory Crash Course Rule: always check payload["status"] for "OK" or "ERROR"
+            api_status = str(payload.get("status", "")).upper()
+            if api_status != "OK":
+                err_msg = (payload.get("alert") or {}).get("message") or payload
+                raise RuntimeError(f"LegiScan API returned status={api_status!r}: {err_msg}")
+
+            search_res = payload.get("searchresult") or {}
+            summary = search_res.get("summary") if isinstance(search_res, dict) else {}
+            page_total = int(summary.get("page_total", 1)) if isinstance(summary, dict) else 1
+
+            for key, bill in search_res.items():
+                if key == "summary" or not isinstance(bill, dict):
+                    continue
+                st_abbr = str(bill.get("state", "")).upper()
+                if st_abbr not in states_map:
+                    continue
+
+                bill_id = bill.get("bill_id")
+                bill_id_str = str(bill_id) if bill_id is not None else ""
+                if bill_id_str and bill_id_str in seen_bill_ids:
+                    continue
+                if bill_id_str:
+                    seen_bill_ids.add(bill_id_str)
+
+                change_hash = str(bill.get("change_hash") or "")
+                if bill_id_str and cached_hashes.get(bill_id_str) == change_hash and change_hash:
+                    bills_unchanged += 1
+                else:
+                    bills_new_or_changed += 1
+
+                title = str(bill.get("title", "")).strip()
+                states_map[st_abbr]["active_bills"].append(
+                    {
+                        "bill_id": bill_id,
+                        "bill_number": bill.get("bill_number"),
+                        "title": title,
+                        "last_action_date": bill.get("last_action_date"),
+                        "last_action": bill.get("last_action"),
+                        "change_hash": change_hash,
+                        "url": bill.get("url"),
+                    }
+                )
+
+                lower_title = title.lower()
+                if (
+                    any(w in lower_title for w in ("prohibit", "ban", "preempt", "bar "))
+                    and states_map[st_abbr]["deduction"] < 20
+                ):
+                    states_map[st_abbr]["deduction"] = 20
+                    states_map[st_abbr]["status"] = "Active Preemption Bill (LegiScan)"
+
+            if page >= page_total:
+                break
+            page += 1
+            # Mandatory Crash Course Rule: throttle <= 2 req/sec sustained
+            time.sleep(LEGISCAN_MIN_INTERVAL_SECONDS)
+
+        legiscan_status = "OK"
+        print(
+            f"[INFO] LegiScan getSearch OK: {queries_spent} query(ies) spent; "
+            f"{bills_new_or_changed} new/changed bills, {bills_unchanged} unchanged via change_hash."
+        )
 
     return {
-        "last_refreshed_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "last_refreshed_utc": now_iso,
         "legiscan_enabled": bool(legiscan_api_key),
+        "legiscan_status": legiscan_status,
+        "legiscan_last_query_utc": now_iso if legiscan_api_key else existing.get("legiscan_last_query_utc"),
+        "legiscan_queries_spent_last_run": queries_spent,
+        "attribution": {
+            "provider": "LegiScan LLC",
+            "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+            "url": "https://legiscan.com/",
+        },
         "states": states_map,
     }
 
 
 # ---------------------------------------------------------
-# 5. Deterministic County Scoring (Need, Viability, Opportunity)
+# 6. Deterministic County Scoring (Need, Viability, Opportunity)
 # ---------------------------------------------------------
 def score_county_candidates(
     county_df: pd.DataFrame,
     qct_counts: dict[str, int],
     oz_counts: dict[str, int],
     legal_risk: dict[str, Any],
+    cdc_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     df = county_df.copy()
     df["QCT_Tract_Count"] = df["FIPS"].map(qct_counts).fillna(0).astype(int)
@@ -433,7 +585,13 @@ def score_county_candidates(
         0.0,
     ).round(2)
 
-    # Percentile-rank each need component (0-100) deterministically across all counties
+    if cdc_df is not None and not cdc_df.empty:
+        df = df.merge(cdc_df, on="FIPS", how="left")
+    else:
+        for col in ("CDC_Uninsured_18_64_Pct", "CDC_Mental_Distress_Pct", "CDC_Depression_Pct"):
+            if col not in df.columns:
+                df[col] = np.nan
+
     def _pct_rank(series: pd.Series) -> pd.Series:
         return series.rank(pct=True, na_option="bottom") * 100.0
 
@@ -453,16 +611,17 @@ def score_county_candidates(
     df["State_Legal_Status"] = df["State_Abbr"].map(
         lambda s: states_info.get(s, {}).get("status", "Neutral / No Known Ban")
     )
+    df["State_Active_GBI_Bills"] = df["State_Abbr"].map(
+        lambda s: len(states_info.get(s, {}).get("active_bills") or [])
+    )
     legal_deduction = df["State_Abbr"].map(
         lambda s: float(states_info.get(s, {}).get("deduction", 0))
     )
-    # Standard 10-point baseline benefit-waiver friction until state-specific PRD rules are linked
     df["Computed_Viability_Score"] = (100.0 - legal_deduction - 10.0).clip(lower=0.0, upper=100.0).round(1)
     df["Computed_Opportunity_Score"] = (
         (df["Computed_Viability_Score"] * 0.60) + (df["Computed_Need_Index"] * 0.40)
     ).round(1)
 
-    # Recommended funding wrapper based on legal status
     df["Recommended_Funding_Wrapper"] = np.where(
         legal_deduction >= 80,
         "100% Private Philanthropy / Legal Hold (Public Funds Blocked)",
@@ -473,118 +632,10 @@ def score_county_candidates(
         ),
     )
 
-    return df.sort_values(by=["Computed_Opportunity_Score", "Computed_Need_Index"], ascending=[False, False]).reset_index(drop=True)
-
-
-# ---------------------------------------------------------
-# 6. Optional Supabase / PostGIS Upsert (PgBouncer Safe)
-# ---------------------------------------------------------
-def upsert_to_postgres(county_df: pd.DataFrame, database_url: str) -> None:
-    """Upsert scored counties into PostgreSQL/Supabase (port 6543 pooler compatible)."""
-    try:
-        import psycopg
-    except ImportError:
-        try:
-            import psycopg2 as psycopg  # type: ignore[no-redef]
-        except ImportError:
-            print("[WARN] Neither psycopg nor psycopg2 installed; skipping PostgreSQL upsert.")
-            return
-
-    ddl = """
-    CREATE TABLE IF NOT EXISTS gbi_county_candidates (
-        fips TEXT PRIMARY KEY,
-        county_name TEXT NOT NULL,
-        state_fips TEXT,
-        state_abbr TEXT,
-        population BIGINT,
-        median_household_income DOUBLE PRECISION,
-        median_gross_rent DOUBLE PRECISION,
-        poverty_rate_pct DOUBLE PRECISION,
-        child_poverty_rate_pct DOUBLE PRECISION,
-        rent_burden_30plus_pct DOUBLE PRECISION,
-        severe_rent_burden_50plus_pct DOUBLE PRECISION,
-        annual_rent_to_income_pct DOUBLE PRECISION,
-        unemployment_rate_pct DOUBLE PRECISION,
-        qct_tract_count INTEGER,
-        oz_tract_count INTEGER,
-        computed_need_index DOUBLE PRECISION,
-        computed_viability_score DOUBLE PRECISION,
-        computed_opportunity_score DOUBLE PRECISION,
-        state_legal_status TEXT,
-        recommended_funding_wrapper TEXT,
-        acs_vintage INTEGER,
-        updated_at TIMESTAMPTZ DEFAULT NOW()
-    );
-    """
-
-    upsert_sql = """
-    INSERT INTO gbi_county_candidates (
-        fips, county_name, state_fips, state_abbr, population,
-        median_household_income, median_gross_rent, poverty_rate_pct,
-        child_poverty_rate_pct, rent_burden_30plus_pct, severe_rent_burden_50plus_pct,
-        annual_rent_to_income_pct, unemployment_rate_pct, qct_tract_count, oz_tract_count,
-        computed_need_index, computed_viability_score, computed_opportunity_score,
-        state_legal_status, recommended_funding_wrapper, acs_vintage, updated_at
-    ) VALUES (
-        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()
-    )
-    ON CONFLICT (fips) DO UPDATE SET
-        county_name = EXCLUDED.county_name,
-        population = EXCLUDED.population,
-        median_household_income = EXCLUDED.median_household_income,
-        median_gross_rent = EXCLUDED.median_gross_rent,
-        poverty_rate_pct = EXCLUDED.poverty_rate_pct,
-        child_poverty_rate_pct = EXCLUDED.child_poverty_rate_pct,
-        rent_burden_30plus_pct = EXCLUDED.rent_burden_30plus_pct,
-        severe_rent_burden_50plus_pct = EXCLUDED.severe_rent_burden_50plus_pct,
-        annual_rent_to_income_pct = EXCLUDED.annual_rent_to_income_pct,
-        unemployment_rate_pct = EXCLUDED.unemployment_rate_pct,
-        qct_tract_count = EXCLUDED.qct_tract_count,
-        oz_tract_count = EXCLUDED.oz_tract_count,
-        computed_need_index = EXCLUDED.computed_need_index,
-        computed_viability_score = EXCLUDED.computed_viability_score,
-        computed_opportunity_score = EXCLUDED.computed_opportunity_score,
-        state_legal_status = EXCLUDED.state_legal_status,
-        recommended_funding_wrapper = EXCLUDED.recommended_funding_wrapper,
-        acs_vintage = EXCLUDED.acs_vintage,
-        updated_at = NOW();
-    """
-
-    def _clean(v: Any) -> Any:
-        if pd.isna(v):
-            return None
-        if isinstance(v, (np.integer,)):
-            return int(v)
-        if isinstance(v, (np.floating,)):
-            return float(v)
-        return v
-
-    rows = [
-        tuple(
-            _clean(r[col])
-            for col in (
-                "FIPS", "County_Name", "State_FIPS", "State_Abbr", "Population",
-                "Median_Household_Income", "Median_Gross_Rent", "Poverty_Rate_Pct",
-                "Child_Poverty_Rate_Pct", "Rent_Burden_30Plus_Pct", "Severe_Rent_Burden_50Plus_Pct",
-                "Annual_Rent_To_Income_Pct", "Unemployment_Rate_Pct", "QCT_Tract_Count", "OZ_Tract_Count",
-                "Computed_Need_Index", "Computed_Viability_Score", "Computed_Opportunity_Score",
-                "State_Legal_Status", "Recommended_Funding_Wrapper", "ACS_Vintage",
-            )
-        )
-        for _, r in county_df.iterrows()
-    ]
-
-    connect_kwargs: dict[str, Any] = {}
-    if getattr(psycopg, "__name__", "") == "psycopg":
-        # Disable server-side prepared statements for Supabase PgBouncer transaction pooler (port 6543)
-        connect_kwargs["prepare_threshold"] = None
-
-    with psycopg.connect(database_url, **connect_kwargs) as conn:
-        with conn.cursor() as cur:
-            cur.execute(ddl)
-            cur.executemany(upsert_sql, rows)
-        conn.commit()
-    print(f"[INFO] Upserted {len(rows):,} county rows into gbi_county_candidates.")
+    return df.sort_values(
+        by=["Computed_Opportunity_Score", "Computed_Need_Index"],
+        ascending=[False, False],
+    ).reset_index(drop=True)
 
 
 def main() -> int:
@@ -592,10 +643,10 @@ def main() -> int:
     bls_key = os.environ.get("BLS_API_KEY", "").strip() or None
     census_key = os.environ.get("CENSUS_API_KEY", "").strip() or None
     legiscan_key = os.environ.get("LEGISCAN_API_KEY", "").strip() or None
-    database_url = os.environ.get("DATABASE_URL", "").strip() or None
     acs_year = int(os.environ.get("ACS_YEAR", "2025"))
     qct_url = os.environ.get("QCT_SERVICE_URL", DEFAULT_QCT_URL).strip()
     oz_url = os.environ.get("OZ_SERVICE_URL", DEFAULT_OZ_URL).strip()
+    cdc_url = os.environ.get("CDC_PLACES_URL", DEFAULT_CDC_PLACES_URL).strip()
 
     # 1. Refresh BLS Economic Context
     try:
@@ -608,12 +659,19 @@ def main() -> int:
     except Exception as exc:
         print(f"[WARN] BLS refresh failed (keeping existing snapshot): {exc}")
 
-    # 2. Refresh State Legal Risk
-    legal_risk = build_state_legal_risk(legiscan_key)
-    with open(STATE_LEGAL_RISK_PATH, "w", encoding="utf-8") as fh:
-        json.dump(legal_risk, fh, indent=2)
-        fh.write("\n")
-    print(f"[OK] Wrote {STATE_LEGAL_RISK_PATH} (LegiScan enabled: {legal_risk['legiscan_enabled']}).")
+    # 2. Refresh State Legal Risk (LegiScan compliant with change_hash & status checks)
+    try:
+        legal_risk = build_state_legal_risk(legiscan_key)
+        with open(STATE_LEGAL_RISK_PATH, "w", encoding="utf-8") as fh:
+            json.dump(legal_risk, fh, indent=2)
+            fh.write("\n")
+        print(
+            f"[OK] Wrote {STATE_LEGAL_RISK_PATH} "
+            f"(LegiScan={legal_risk['legiscan_status']}, queries={legal_risk['legiscan_queries_spent_last_run']})."
+        )
+    except Exception as exc:
+        print(f"[WARN] LegiScan refresh failed (falling back to cached/baseline risk): {exc}")
+        legal_risk = _load_existing_legal_risk() or build_state_legal_risk(None)
 
     # 3. Refresh Nationwide County Candidate Baseline
     if not census_key:
@@ -625,6 +683,7 @@ def main() -> int:
 
     qct_counts: dict[str, int] = {}
     oz_counts: dict[str, int] = {}
+    cdc_df: pd.DataFrame | None = None
     try:
         qct_counts = fetch_arcgis_county_tract_counts(qct_url, "HUD QCT")
     except Exception as exc:
@@ -633,17 +692,14 @@ def main() -> int:
         oz_counts = fetch_arcgis_county_tract_counts(oz_url, "HUD Opportunity Zones")
     except Exception as exc:
         print(f"[WARN] Opportunity Zones ArcGIS fetch skipped: {exc}")
+    try:
+        cdc_df = fetch_cdc_places_county_context(cdc_url)
+    except Exception as exc:
+        print(f"[WARN] CDC PLACES fetch skipped: {exc}")
 
-    scored_df = score_county_candidates(county_df, qct_counts, oz_counts, legal_risk)
+    scored_df = score_county_candidates(county_df, qct_counts, oz_counts, legal_risk, cdc_df=cdc_df)
     scored_df.to_csv(COUNTY_CANDIDATES_PATH, index=False)
     print(f"[OK] Wrote {COUNTY_CANDIDATES_PATH} ({len(scored_df):,} counties).")
-
-    if database_url:
-        try:
-            upsert_to_postgres(scored_df, database_url)
-        except Exception as exc:
-            print(f"[WARN] PostgreSQL upsert failed (CSV still saved): {exc}")
-
     return 0
 
 
