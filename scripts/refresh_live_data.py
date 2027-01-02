@@ -39,6 +39,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import re
 import time
 from collections import Counter
 from typing import Any
@@ -399,6 +400,151 @@ def fetch_cdc_places_county_context(endpoint_url: str = DEFAULT_CDC_PLACES_URL) 
 
 
 # ---------------------------------------------------------
+# 4B. HUD User FMR & Income Limits Collector (Optional HUD_API_TOKEN)
+# ---------------------------------------------------------
+def _normalize_county_key(name: str) -> str:
+    cleaned = re.sub(r",.*$", "", str(name or "").strip().lower())
+    cleaned = re.sub(r"\s+(county|parish|borough|census area|municipality|city and borough|city)$", "", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _parse_hud_area_counties(area_obj: dict[str, Any], state_abbr: str) -> list[tuple[str | None, str | None]]:
+    """Extract (fips5, normalized_county_name) keys from a HUD statedata county or metroarea record."""
+    results: list[tuple[str | None, str | None]] = []
+    raw_fips = str(area_obj.get("fips_code") or area_obj.get("code") or "").strip()
+    digits = "".join(ch for ch in raw_fips if ch.isdigit())
+    fips5 = digits[:5] if len(digits) >= 5 else None
+
+    c_name = str(area_obj.get("county_name") or "").strip()
+    if fips5 or c_name:
+        results.append((fips5, _normalize_county_key(c_name) if c_name else None))
+
+    # Metro areas list member counties in `counties_msa` (e.g., "Allegheny County, PA; Butler County, PA")
+    msa_counties = str(area_obj.get("counties_msa") or "").strip()
+    if msa_counties:
+        for chunk in re.split(r"[;]", msa_counties):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            chunk = re.sub(r"^and\s+", "", chunk, flags=re.IGNORECASE).strip()
+            # Filter to counties belonging to the requested state if state suffix is present
+            m_st = re.search(r",\s*([A-Z]{2})$", chunk)
+            if m_st and m_st.group(1).upper() != state_abbr.upper():
+                continue
+            norm = _normalize_county_key(chunk)
+            if norm:
+                results.append((None, norm))
+    return results
+
+
+def fetch_hud_fmr_and_il(
+    hud_api_token: str | None,
+    state_abbrs: list[str],
+) -> tuple[dict[str, dict[str, float]], dict[tuple[str, str], dict[str, float]]]:
+    """Fetch HUD Fair Market Rents (1BR/2BR) and Income Limits (AMI/IL50/IL30) via statedata endpoints.
+
+    Returns (by_fips5, by_state_and_county_name) lookup dicts so both non-metro counties (with FIPS)
+    and metro counties (listed in `counties_msa`) match accurately.
+    """
+    by_fips: dict[str, dict[str, float]] = {}
+    by_name: dict[tuple[str, str], dict[str, float]] = {}
+    if not hud_api_token:
+        return by_fips, by_name
+
+    token = hud_api_token.strip()
+    parts = token.split(".")
+    if len(parts) != 3 or not token.startswith("eyJ") or len(parts[2]) < 150:
+        print(
+            "[WARN] HUD_API_TOKEN looks malformed or truncated (must be a complete 3-part RS256 JWT "
+            "starting with lowercase 'eyJ'). Attempting request anyway..."
+        )
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+    }
+
+    def _merge(fips5: str | None, norm_name: str | None, st: str, vals: dict[str, float]) -> None:
+        clean_vals = {k: v for k, v in vals.items() if v is not None}
+        if not clean_vals:
+            return
+        if fips5:
+            by_fips.setdefault(fips5, {}).update(clean_vals)
+        if norm_name:
+            by_name.setdefault((st, norm_name), {}).update(clean_vals)
+
+    def _to_float(v: Any) -> float | None:
+        if v is None:
+            return None
+        try:
+            return float(str(v).replace(",", "").strip())
+        except (TypeError, ValueError):
+            return None
+
+    states_ok = 0
+    for st in sorted(set(state_abbrs)):
+        # 1. Fair Market Rents (statedata)
+        fmr_url = f"https://www.huduser.gov/hudapi/public/fmr/statedata/{st}"
+        try:
+            resp = SESSION.get(fmr_url, headers=headers, timeout=HTTP_TIMEOUT)
+            if resp.status_code == 401:
+                raise RuntimeError("HUD API returned 401 Unauthorized — check that HUD_API_TOKEN is complete and starts with lowercase 'eyJ'.")
+            if resp.status_code == 200:
+                data = (resp.json() or {}).get("data") or {}
+                for group_key in ("counties", "metroareas"):
+                    items = data.get(group_key) or []
+                    if not isinstance(items, list):
+                        continue
+                    for area in items:
+                        if not isinstance(area, dict):
+                            continue
+                        vals = {
+                            "HUD_FMR_1BR": _to_float(area.get("One-Bedroom")),
+                            "HUD_FMR_2BR": _to_float(area.get("Two-Bedroom")),
+                        }
+                        for fips5, norm_name in _parse_hud_area_counties(area, st):
+                            _merge(fips5, norm_name, st, vals)
+                states_ok += 1
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            print(f"[WARN] HUD FMR fetch skipped for {st}: {exc}")
+
+        # 2. Income Limits (statedata)
+        il_url = f"https://www.huduser.gov/hudapi/public/il/statedata/{st}"
+        try:
+            resp = SESSION.get(il_url, headers=headers, timeout=HTTP_TIMEOUT)
+            if resp.status_code == 200:
+                data = (resp.json() or {}).get("data") or {}
+                for group_key in ("counties", "metroareas"):
+                    items = data.get(group_key) or []
+                    if not isinstance(items, list):
+                        continue
+                    for area in items:
+                        if not isinstance(area, dict):
+                            continue
+                        vlow = area.get("very_low") if isinstance(area.get("very_low"), dict) else {}
+                        elow = area.get("extremely_low") if isinstance(area.get("extremely_low"), dict) else {}
+                        vals = {
+                            "HUD_AMI_Median": _to_float(area.get("median_income")),
+                            "HUD_IL50_4Person": _to_float(vlow.get("il50_p4")),
+                            "HUD_IL30_4Person": _to_float(elow.get("il30_p4")),
+                        }
+                        for fips5, norm_name in _parse_hud_area_counties(area, st):
+                            _merge(fips5, norm_name, st, vals)
+        except Exception as exc:
+            print(f"[WARN] HUD IL fetch skipped for {st}: {exc}")
+
+        time.sleep(0.1)
+
+    print(
+        f"[INFO] HUD User FMR & IL: enriched {len(by_fips):,} FIPS entries and "
+        f"{len(by_name):,} county-name entries across {states_ok} states."
+    )
+    return by_fips, by_name
+
+
+# ---------------------------------------------------------
 # 5. LegiScan Compliant State Legal Risk Collector
 # ---------------------------------------------------------
 def _load_existing_legal_risk(path: str = STATE_LEGAL_RISK_PATH) -> dict[str, Any]:
@@ -575,6 +721,8 @@ def score_county_candidates(
     oz_counts: dict[str, int],
     legal_risk: dict[str, Any],
     cdc_df: pd.DataFrame | None = None,
+    hud_by_fips: dict[str, dict[str, float]] | None = None,
+    hud_by_name: dict[tuple[str, str], dict[str, float]] | None = None,
 ) -> pd.DataFrame:
     df = county_df.copy()
     df["QCT_Tract_Count"] = df["FIPS"].map(qct_counts).fillna(0).astype(int)
@@ -589,6 +737,25 @@ def score_county_candidates(
         df = df.merge(cdc_df, on="FIPS", how="left")
     else:
         for col in ("CDC_Uninsured_18_64_Pct", "CDC_Mental_Distress_Pct", "CDC_Depression_Pct"):
+            if col not in df.columns:
+                df[col] = np.nan
+
+    hud_cols = ("HUD_FMR_1BR", "HUD_FMR_2BR", "HUD_AMI_Median", "HUD_IL50_4Person", "HUD_IL30_4Person")
+    if hud_by_fips or hud_by_name:
+        fips_map = hud_by_fips or {}
+        name_map = hud_by_name or {}
+        hud_rows = []
+        for _, r in df.iterrows():
+            f5 = str(r.get("FIPS", "")).strip()
+            st_a = str(r.get("State_Abbr", "")).strip().upper()
+            cname = _normalize_county_key(str(r.get("County_Name", "")))
+            matched = fips_map.get(f5) or name_map.get((st_a, cname)) or {}
+            hud_rows.append({col: matched.get(col, np.nan) for col in hud_cols})
+        hud_df = pd.DataFrame(hud_rows, index=df.index)
+        for col in hud_cols:
+            df[col] = pd.to_numeric(hud_df[col], errors="coerce").round(0)
+    else:
+        for col in hud_cols:
             if col not in df.columns:
                 df[col] = np.nan
 
@@ -643,6 +810,7 @@ def main() -> int:
     bls_key = os.environ.get("BLS_API_KEY", "").strip() or None
     census_key = os.environ.get("CENSUS_API_KEY", "").strip() or None
     legiscan_key = os.environ.get("LEGISCAN_API_KEY", "").strip() or None
+    hud_token = os.environ.get("HUD_API_TOKEN", "").strip() or None
     acs_year = int(os.environ.get("ACS_YEAR", "2025"))
     qct_url = os.environ.get("QCT_SERVICE_URL", DEFAULT_QCT_URL).strip()
     oz_url = os.environ.get("OZ_SERVICE_URL", DEFAULT_OZ_URL).strip()
@@ -697,7 +865,24 @@ def main() -> int:
     except Exception as exc:
         print(f"[WARN] CDC PLACES fetch skipped: {exc}")
 
-    scored_df = score_county_candidates(county_df, qct_counts, oz_counts, legal_risk, cdc_df=cdc_df)
+    hud_by_fips: dict[str, dict[str, float]] = {}
+    hud_by_name: dict[tuple[str, str], dict[str, float]] = {}
+    if hud_token:
+        try:
+            avail_states = [s for s in county_df["State_Abbr"].dropna().unique().tolist() if s]
+            hud_by_fips, hud_by_name = fetch_hud_fmr_and_il(hud_token, avail_states)
+        except Exception as exc:
+            print(f"[WARN] HUD User FMR & IL fetch skipped: {exc}")
+
+    scored_df = score_county_candidates(
+        county_df,
+        qct_counts,
+        oz_counts,
+        legal_risk,
+        cdc_df=cdc_df,
+        hud_by_fips=hud_by_fips,
+        hud_by_name=hud_by_name,
+    )
     scored_df.to_csv(COUNTY_CANDIDATES_PATH, index=False)
     print(f"[OK] Wrote {COUNTY_CANDIDATES_PATH} ({len(scored_df):,} counties).")
     return 0
