@@ -43,7 +43,28 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_FILENAME = os.path.join(BASE_DIR, "gbi_master_database.csv")
 PROGRAMS_JSON_FILENAME = os.path.join(BASE_DIR, "data", "gbi_programs.json")
 ECONOMIC_CONTEXT_FILENAME = os.path.join(BASE_DIR, "data", "economic_context.json")
+COUNTY_CANDIDATES_FILENAME = os.path.join(BASE_DIR, "data", "county_candidates.csv")
+STATE_LEGAL_RISK_FILENAME = os.path.join(BASE_DIR, "data", "state_legal_risk.json")
+PILOT_EVALUATIONS_FILENAME = os.path.join(BASE_DIR, "data", "pilot_evaluations.json")
 STALE_THRESHOLD_DAYS = 180
+
+BASELINE_STATE_LEGAL_RISK: dict[str, dict] = {
+    "IA": {"status": "Statutory Ban", "deduction": 100, "note": "Iowa HF 2319 prohibits local guaranteed income programs.", "active_bills": []},
+    "SD": {"status": "Statutory Ban", "deduction": 100, "note": "South Dakota enacted statutory restriction on local UBI/GBI.", "active_bills": []},
+    "ID": {"status": "Statutory Ban", "deduction": 100, "note": "Idaho enacted statutory restriction on local guaranteed income.", "active_bills": []},
+    "AR": {"status": "Statutory Ban", "deduction": 100, "note": "Arkansas enacted statutory restriction on municipal GBI.", "active_bills": []},
+    "TX": {"status": "Active Litigation / Injunction", "deduction": 80, "note": "Texas AG & Supreme Court gift-clause challenges halted public pilots.", "active_bills": []},
+    "MO": {"status": "State Scrutiny / Preemption Risk", "deduction": 20, "note": "Recurring state preemption proposals targeting municipal cash pilots.", "active_bills": []},
+    "AL": {"status": "State Opposition Risk", "deduction": 20, "note": "Hostile state environment for public cash; private philanthropy preferred.", "active_bills": []},
+    "SC": {"status": "Preemption Risk", "deduction": 18, "note": "State-level legislative scrutiny on municipal unconditional cash.", "active_bills": []},
+    "NC": {"status": "Preemption Risk", "deduction": 20, "note": "Dillon's Rule constraints require careful statutory framing.", "active_bills": []},
+    "GA": {"status": "State Opposition Risk", "deduction": 15, "note": "Private philanthropic models bypass state restrictions.", "active_bills": []},
+    "FL": {"status": "State Opposition Risk", "deduction": 15, "note": "Private nonprofit models bypass state preemption scrutiny.", "active_bills": []},
+    "MS": {"status": "Preemption Risk", "deduction": 15, "note": "Private philanthropic funding structure recommended.", "active_bills": []},
+    "VA": {"status": "Dillon's Rule Scrutiny", "deduction": 10, "note": "Dillon's Rule authority check needed for public municipal funds.", "active_bills": []},
+    "PA": {"status": "Moderate Regulatory Friction", "deduction": 8, "note": "Requires state TANF/SNAP benefit waiver coordination.", "active_bills": []},
+    "MD": {"status": "Low Preemption Risk", "deduction": 5, "note": "Requires state public-benefit disregard verification.", "active_bills": []},
+}
 
 REQUIRED_COLUMNS = (
     "Jurisdiction",
@@ -1659,14 +1680,656 @@ def _extract_selected_jurisdiction(event, allowed: set[str]) -> str | None:
 
 
 # ---------------------------------------------------------
+# 2B. Live County Screener, Blueprint Engine & Reanalysis Helpers
+# ---------------------------------------------------------
+def load_county_candidates(csv_path: str = COUNTY_CANDIDATES_FILENAME) -> pd.DataFrame:
+    """Load automated nationwide county candidate scores from CSV (safe empty fallback)."""
+    if not csv_path or not os.path.exists(csv_path):
+        return pd.DataFrame()
+    try:
+        cdf = pd.read_csv(csv_path, dtype={"FIPS": str, "State_FIPS": str})
+    except (OSError, pd.errors.EmptyDataError, ValueError):
+        return pd.DataFrame()
+
+    if cdf.empty or "FIPS" not in cdf.columns:
+        return pd.DataFrame()
+
+    cdf["FIPS"] = cdf["FIPS"].astype(str).str.strip().str.zfill(5)
+    numeric_cols = [
+        "Population",
+        "Median_Household_Income",
+        "Median_Gross_Rent",
+        "Poverty_Rate_Pct",
+        "Child_Poverty_Rate_Pct",
+        "Rent_Burden_30Plus_Pct",
+        "Severe_Rent_Burden_50Plus_Pct",
+        "Annual_Rent_To_Income_Pct",
+        "Unemployment_Rate_Pct",
+        "QCT_Tract_Count",
+        "OZ_Tract_Count",
+        "Distressed_Tract_Density_Per_100k",
+        "CDC_Uninsured_18_64_Pct",
+        "CDC_Mental_Distress_Pct",
+        "CDC_Depression_Pct",
+        "Computed_Need_Index",
+        "Computed_Viability_Score",
+        "Computed_Opportunity_Score",
+        "State_Active_GBI_Bills",
+        "ACS_Vintage",
+    ]
+    for col in numeric_cols:
+        if col in cdf.columns:
+            cdf[col] = pd.to_numeric(cdf[col], errors="coerce")
+        else:
+            cdf[col] = np.nan
+
+    for str_col, default_val in (
+        ("County_Name", "Unknown County"),
+        ("State_Abbr", ""),
+        ("State_Legal_Status", "Neutral / No Known Ban"),
+        ("Recommended_Funding_Wrapper", "Public Municipal / County General Fund or Public-Private Mix"),
+    ):
+        if str_col not in cdf.columns:
+            cdf[str_col] = default_val
+        else:
+            cdf[str_col] = cdf[str_col].fillna(default_val).astype(str)
+
+    return cdf
+
+
+def load_state_legal_risk(json_path: str = STATE_LEGAL_RISK_FILENAME) -> dict:
+    """Load state legal/preemption risk JSON (falls back to verified statutory baseline)."""
+    fallback = {
+        "last_refreshed_utc": None,
+        "legiscan_enabled": False,
+        "legiscan_status": "fallback",
+        "attribution": {
+            "provider": "LegiScan LLC",
+            "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+            "url": "https://legiscan.com/",
+        },
+        "states": BASELINE_STATE_LEGAL_RISK,
+    }
+    if not json_path or not os.path.exists(json_path):
+        return fallback
+    try:
+        with open(json_path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        if isinstance(payload, dict) and isinstance(payload.get("states"), dict):
+            return payload
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        pass
+    return fallback
+
+
+def load_pilot_evaluations(json_path: str = PILOT_EVALUATIONS_FILENAME) -> list[dict]:
+    """Load normalized structured pilot evaluation evidence records."""
+    if not json_path or not os.path.exists(json_path):
+        return []
+    try:
+        with open(json_path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        evals = payload.get("evaluations", []) if isinstance(payload, dict) else []
+        return [e for e in evals if isinstance(e, dict) and e.get("jurisdiction")]
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return []
+
+
+def apply_optional_cdc_health_weighting(
+    county_df: pd.DataFrame,
+    include_cdc_in_need: bool = False,
+) -> pd.DataFrame:
+    """Return county DataFrame with active Need & Opportunity scores (optional 15% CDC PLACES blend)."""
+    if county_df.empty:
+        return county_df.copy()
+
+    out = county_df.copy()
+    has_cdc = (
+        out["CDC_Uninsured_18_64_Pct"].notna().any()
+        or out["CDC_Mental_Distress_Pct"].notna().any()
+    )
+    if include_cdc_in_need and has_cdc:
+        unins_pct = out["CDC_Uninsured_18_64_Pct"].rank(pct=True, na_option="bottom") * 100.0
+        mhlth_pct = out["CDC_Mental_Distress_Pct"].rank(pct=True, na_option="bottom") * 100.0
+        cdc_composite = (unins_pct * 0.5) + (mhlth_pct * 0.5)
+        out["Active_Need_Index"] = (
+            (out["Computed_Need_Index"].fillna(50.0) * 0.85) + (cdc_composite * 0.15)
+        ).round(1)
+    else:
+        out["Active_Need_Index"] = out["Computed_Need_Index"].round(1)
+
+    out["Active_Opportunity_Score"] = (
+        (out["Computed_Viability_Score"].fillna(0.0) * 0.60)
+        + (out["Active_Need_Index"].fillna(0.0) * 0.40)
+    ).round(1)
+    return out
+
+
+def build_existing_pilot_county_tokens(programs_df: pd.DataFrame) -> set[tuple[str, str]]:
+    """Extract (normalized_name_fragment, state_abbr) pairs from existing verified pilots."""
+    tokens: set[tuple[str, str]] = set()
+    for raw in programs_df["Jurisdiction"].dropna().astype(str):
+        m = re.match(r"^([^,(]+),\s*([A-Z]{2})\b", raw.strip())
+        if m:
+            loc = m.group(1).strip().lower()
+            st_abbr = m.group(2).strip().upper()
+            loc_clean = re.sub(r"\s+county$", "", loc).strip()
+            tokens.add((loc_clean, st_abbr))
+    return tokens
+
+
+def flag_existing_pilot_overlap(county_df: pd.DataFrame, programs_df: pd.DataFrame) -> pd.Series:
+    """Flag counties that match a verified pilot's county/city name in the same state."""
+    if county_df.empty:
+        return pd.Series(dtype=bool)
+    tokens = build_existing_pilot_county_tokens(programs_df)
+    city_to_county = {
+        ("seattle", "WA"): "king",
+        ("tacoma", "WA"): "pierce",
+        ("chicago", "IL"): "cook",
+        ("evanston", "IL"): "cook",
+        ("stockton", "CA"): "san joaquin",
+        ("oakland", "CA"): "alameda",
+        ("compton", "CA"): "los angeles",
+        ("san diego", "CA"): "san diego",
+        ("san francisco", "CA"): "san francisco",
+        ("flint", "MI"): "genesee",
+        ("ann arbor", "MI"): "washtenaw",
+        ("new york city", "NY"): "new york",
+        ("rochester", "NY"): "monroe",
+        ("hudson", "NY"): "columbia",
+        ("saint paul", "MN"): "ramsey",
+        ("minneapolis", "MN"): "hennepin",
+        ("cambridge", "MA"): "middlesex",
+        ("chelsea", "MA"): "suffolk",
+        ("jackson", "MS"): "hinds",
+        ("atlanta", "GA"): "fulton",
+        ("birmingham", "AL"): "jefferson",
+        ("new orleans", "LA"): "orleans",
+        ("columbia", "SC"): "richland",
+        ("gainesville", "FL"): "alachua",
+        ("austin", "TX"): "travis",
+        ("durham", "NC"): "durham",
+        ("richmond", "VA"): "richmond",
+        ("providence", "RI"): "providence",
+        ("baltimore", "MD"): "baltimore",
+        ("alexandria", "VA"): "alexandria",
+        ("st. louis", "MO"): "st. louis",
+        ("philadelphia", "PA"): "philadelphia",
+        ("denver", "CO"): "denver",
+    }
+    expanded_tokens = set(tokens)
+    for (city, st_abbr), county in city_to_county.items():
+        if (city, st_abbr) in tokens:
+            expanded_tokens.add((county, st_abbr))
+
+    def _matches(row) -> bool:
+        st_abbr = str(row.get("State_Abbr", "")).strip().upper()
+        c_raw = str(row.get("County_Name", "")).split(",")[0].strip().lower()
+        c_clean = re.sub(r"\s+(county|parish|borough|city|municipality)$", "", c_raw).strip()
+        return (c_clean, st_abbr) in expanded_tokens
+
+    return county_df.apply(_matches, axis=1)
+
+
+def build_county_screener_scatter(screened_df: pd.DataFrame, max_points: int = 250) -> go.Figure:
+    """Plot top screened U.S. counties by Need Index vs. Launch Viability, colored by State Legal Status."""
+    if screened_df.empty:
+        return build_empty_figure("Prospective County Screener: Need vs. Launch Viability")
+
+    plot_df = screened_df.head(max_points).copy()
+    plot_df["Pop_Bubble"] = np.sqrt(plot_df["Population"].fillna(10_000).clip(lower=1_000))
+
+    fig = px.scatter(
+        plot_df,
+        x="Active_Need_Index",
+        y="Computed_Viability_Score",
+        color="State_Legal_Status",
+        size="Pop_Bubble",
+        hover_name="County_Name",
+        custom_data=[
+            "FIPS",
+            "Population",
+            "Child_Poverty_Rate_Pct",
+            "Severe_Rent_Burden_50Plus_Pct",
+            "QCT_Tract_Count",
+            "OZ_Tract_Count",
+            "CDC_Uninsured_18_64_Pct",
+            "CDC_Mental_Distress_Pct",
+            "Active_Opportunity_Score",
+        ],
+        title=f"Top {len(plot_df)} Prospective Counties: Structural Need vs. Launch Viability",
+        labels={
+            "Active_Need_Index": "Structural Need Index (0-100)",
+            "Computed_Viability_Score": "Launch Viability Score (0-100)",
+            "State_Legal_Status": "State Legal Climate",
+        },
+        color_discrete_sequence=ACCESSIBLE_CHART_PALETTE,
+    )
+    fig.update_traces(
+        marker={"line": {"color": "#1f2937", "width": 1}, "opacity": 0.85},
+        hovertemplate=(
+            "<b>%{hovertext}</b> (FIPS %{customdata[0]})<br>"
+            "Population: %{customdata[1]:,.0f}<br>"
+            "Opportunity Score: %{customdata[8]} / 100<br>"
+            "Child Poverty: %{customdata[2]}% | Severe Rent Burden (≥50%): %{customdata[3]}%<br>"
+            "HUD QCT / OZ Tracts: %{customdata[4]:.0f} / %{customdata[5]:.0f}<br>"
+            "CDC Uninsured (18-64): %{customdata[6]}% | Mental Distress: %{customdata[7]}%<extra></extra>"
+        ),
+    )
+    fig.update_layout(
+        height=440,
+        margin={"r": 20, "t": 48, "l": 20, "b": 60},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        legend={"orientation": "h", "yanchor": "top", "y": -0.22, "xanchor": "center", "x": 0.5},
+    )
+    return fig
+
+
+def match_precedent_pilots(
+    programs_df: pd.DataFrame,
+    target_demographic: str,
+    desired_funding: str,
+    monthly_payment: int,
+    state_deduction: float,
+    top_n: int = 3,
+) -> pd.DataFrame:
+    """Deterministically rank the closest verified precedent pilots (zero guessing)."""
+    candidates = programs_df[programs_df["Status"].isin(["Completed", "Active Pilot"])].copy()
+    if candidates.empty:
+        return candidates
+
+    def _score_row(r) -> float:
+        pts = 0.0
+        if str(r.get("Demographic", "")).strip() == target_demographic:
+            pts += 40.0
+        elif target_demographic in ("Families / Parents", "Families / ALICE") and "Families" in str(r.get("Demographic", "")):
+            pts += 25.0
+
+        fund_cat = str(r.get("Funding_Category", ""))
+        if desired_funding == "Private Philanthropy" and "Private Philanthropy" in fund_cat:
+            pts += 20.0
+        elif desired_funding == "Public / Private Mix" and "Mix" in fund_cat:
+            pts += 20.0
+        elif desired_funding == "Public Municipal / County" and ("Public Municipal" in fund_cat or "Public ARPA" in fund_cat):
+            pts += 20.0
+        elif state_deduction >= 15 and "Private Philanthropy" in fund_cat:
+            pts += 15.0
+
+        if pd.notna(r.get("Effectiveness_Score")):
+            pts += 20.0
+        elif str(r.get("Status", "")) == "Active Pilot":
+            pts += 8.0
+
+        min_amt = r.get("Monthly_Amount_Min")
+        max_amt = r.get("Monthly_Amount_Max")
+        if pd.notna(min_amt) and pd.notna(max_amt):
+            mid = (float(min_amt) + float(max_amt)) / 2.0
+            diff = abs(mid - float(monthly_payment))
+            if diff <= 100:
+                pts += 10.0
+            elif diff <= 250:
+                pts += 5.0
+
+        viab = float(r.get("Viability_Score", 85))
+        if state_deduction >= 15 and viab <= 78:
+            pts += 10.0
+        elif state_deduction < 15 and viab >= 85:
+            pts += 10.0
+
+        return round(pts, 1)
+
+    candidates["Precedent_Match_Score"] = candidates.apply(_score_row, axis=1)
+    return (
+        candidates.sort_values(
+            by=["Precedent_Match_Score", "Effectiveness_Score", "Cohort_Size"],
+            ascending=[False, False, False],
+            na_position="last",
+        )
+        .head(top_n)
+        .reset_index(drop=True)
+    )
+
+
+def recommend_program_architecture(
+    target_name: str,
+    state_abbr: str,
+    target_demographic: str,
+    desired_funding: str,
+    cohort_size: int,
+    monthly_payment: int,
+    duration_months: int,
+    legal_risk_data: dict,
+    programs_df: pd.DataFrame,
+    evaluations_list: list[dict],
+    county_row: pd.Series | None = None,
+) -> dict:
+    """Build a deterministic, citation-backed GBI program architecture blueprint."""
+    states_map = legal_risk_data.get("states", {})
+    st_info = states_map.get(
+        state_abbr,
+        {
+            "status": "Neutral / No Known Ban",
+            "deduction": 0,
+            "note": "No statewide statutory ban recorded.",
+            "active_bills": [],
+        },
+    )
+    deduction = float(st_info.get("deduction", 0))
+    legal_status = str(st_info.get("status", "Neutral / No Known Ban"))
+    legal_note = str(st_info.get("note", ""))
+    active_bills = st_info.get("active_bills") or []
+
+    if deduction >= 80:
+        legal_severity = "CRITICAL"
+        recommended_wrapper = (
+            "100% Private Philanthropy via Independent 501(c)(3) Intermediary (or Legal Hold). "
+            "Public municipal/county funds face statutory bans or active gift-clause injunctions."
+        )
+        effective_funding_for_stack = "Private Philanthropy"
+    elif deduction >= 15:
+        legal_severity = "ELEVATED"
+        recommended_wrapper = (
+            "Private Philanthropy or Nonprofit Fiscal Sponsor Preferred to insulate operations "
+            "from state-level preemption bills; public funding requires municipal counsel sign-off."
+        )
+        effective_funding_for_stack = desired_funding
+    else:
+        legal_severity = "LOW"
+        recommended_wrapper = (
+            f"{desired_funding} is legally viable subject to standard state public-benefit "
+            "(TANF, SNAP, Medicaid, childcare) income-disregard waiver coordination."
+        )
+        effective_funding_for_stack = desired_funding
+
+    if target_demographic == "Maternal Health":
+        intake_arch = "Clinical / Hospital Prenatal Referral Integration + Enterprise SaaS or National Direct-Transfer Intermediary (Precedents: Flint Rx Kids / GiveDirectly; SF Abundant Birth)"
+        disbursement_arch = "Automated prenatal lump-sum + monthly ACH or prepaid debit rail (Usio, MoCaFi, or GiveDirectly)"
+    elif target_demographic == "Formerly Incarcerated":
+        intake_arch = "Community-Based Organization (CBO) Trust-Based Platform divorced from law-enforcement databases (Precedent: Gainesville Just Income GNV / UpTogether)"
+        disbursement_arch = "Low-barrier prepaid debit card or direct deposit with no-fee unbanked access"
+    elif effective_funding_for_stack == "Private Philanthropy":
+        intake_arch = "Low-friction, privacy-preserving social capital platform or local CBO intake (e.g., UpTogether, GiveDirectly, or local foundation partner) minimizing government data exposure"
+        disbursement_arch = "Direct ACH, local credit union partnership (e.g., Magnolia FCU model), or commercial prepaid fintech card (Usio / MoCaFi)"
+    else:
+        intake_arch = "Enterprise Compliance & Deduplication SaaS (e.g., AidKit or FORWARD) providing audit trails, identity verification, fraud screening, and statutory tax/waiver documentation"
+        disbursement_arch = "Commercial Fintech Disbursement Layer (Usio or MoCaFi) with physical/virtual cards, unbanked onboarding, and real-time disbursement ledgers"
+
+    direct_transfer_usd = int(cohort_size) * int(monthly_payment) * int(duration_months)
+    admin_low_usd = round(direct_transfer_usd * 0.10)
+    admin_high_usd = round(direct_transfer_usd * 0.15)
+    total_low_usd = direct_transfer_usd + admin_low_usd
+    total_high_usd = direct_transfer_usd + admin_high_usd
+
+    precedents_df = match_precedent_pilots(
+        programs_df=programs_df,
+        target_demographic=target_demographic,
+        desired_funding=effective_funding_for_stack,
+        monthly_payment=monthly_payment,
+        state_deduction=deduction,
+        top_n=3,
+    )
+
+    eval_lookup = {e["jurisdiction"]: e for e in evaluations_list}
+    precedents_records = []
+    for _, p in precedents_df.iterrows():
+        j = str(p["Jurisdiction"])
+        precedents_records.append(
+            {
+                "jurisdiction": j,
+                "match_score": float(p["Precedent_Match_Score"]),
+                "status": str(p.get("Status", "")),
+                "demographic": str(p.get("Demographic", "")),
+                "funding_category": str(p.get("Funding_Category", "")),
+                "cohort_size": int(p["Cohort_Size"]) if pd.notna(p.get("Cohort_Size")) else None,
+                "disbursement_monthly": str(p.get("Disbursement_Monthly", "N/A")),
+                "intake_partner": str(p.get("Intake_Partner", "N/A")),
+                "disbursement_partner": str(p.get("Disbursement_Partner", "N/A")),
+                "effectiveness_score": p.get("Effectiveness_Score"),
+                "eval_summary": p.get("Eval_Summary"),
+                "eval_link": p.get("Eval_Link"),
+                "source_url": p.get("Source_URL"),
+                "structured_eval": eval_lookup.get(j),
+            }
+        )
+
+    waiver_checklist = [
+        "SNAP (Food Assistance): Confirm state SNAP agency treatment of recurring private vs. public unconditional cash transfers.",
+        "Medicaid / CHIP: Verify MAGI vs. non-MAGI income disregard rules (especially for Maternal Health & Families cohorts).",
+        "TANF & Subsidized Housing (HUD / Public Housing Authorities): Request written income-exclusion waiver prior to first disbursement.",
+        "Childcare Subsidies (CCDF) & Benefits-Cliff Counseling: Pair onboarding with individualized benefits counseling to prevent net household income drops.",
+    ]
+
+    return {
+        "target_name": target_name,
+        "state_abbr": state_abbr,
+        "target_demographic": target_demographic,
+        "desired_funding": desired_funding,
+        "cohort_size": cohort_size,
+        "monthly_payment": monthly_payment,
+        "duration_months": duration_months,
+        "direct_transfer_usd": direct_transfer_usd,
+        "admin_low_usd": admin_low_usd,
+        "admin_high_usd": admin_high_usd,
+        "total_low_usd": total_low_usd,
+        "total_high_usd": total_high_usd,
+        "legal_severity": legal_severity,
+        "legal_status": legal_status,
+        "legal_deduction": deduction,
+        "legal_note": legal_note,
+        "active_bills": active_bills,
+        "recommended_wrapper": recommended_wrapper,
+        "intake_arch": intake_arch,
+        "disbursement_arch": disbursement_arch,
+        "waiver_checklist": waiver_checklist,
+        "precedents": precedents_records,
+        "county_row": county_row.to_dict() if county_row is not None else None,
+    }
+
+
+def build_blueprint_markdown(bp: dict, legal_risk_data: dict) -> str:
+    """Serialize a deterministic program blueprint into a cited Markdown policy memo."""
+    lines = [
+        f"# Guaranteed Basic Income (GBI) Program Architecture Blueprint: {bp['target_name']}",
+        "",
+        f"**Generated:** {datetime.date.today().isoformat()} | **State:** {bp['state_abbr']} | **Target Cohort:** {bp['target_demographic']}",
+        "",
+        "## 1. Program Parameters & Deterministic Budget Model",
+        "",
+        "| Parameter | Value |",
+        "| --- | --- |",
+        f"| Target Jurisdiction | {bp['target_name']} |",
+        f"| Target Demographic | {bp['target_demographic']} |",
+        f"| Cohort Size | {bp['cohort_size']:,} participants |",
+        f"| Monthly Transfer | ${bp['monthly_payment']:,} / month |",
+        f"| Program Duration | {bp['duration_months']} months |",
+        f"| Direct Cash Transfers (100% to recipients) | ${bp['direct_transfer_usd']:,} |",
+        f"| Estimated Admin / Tech / Evaluation Overhead (10%–15% benchmark) | ${bp['admin_low_usd']:,} – ${bp['admin_high_usd']:,} |",
+        f"| **Estimated Total Program Capital** | **${bp['total_low_usd']:,} – ${bp['total_high_usd']:,}** |",
+        "",
+    ]
+
+    crow = bp.get("county_row")
+    if isinstance(crow, dict):
+        acs_v = int(crow["ACS_Vintage"]) if pd.notna(crow.get("ACS_Vintage")) else ""
+        pop_row = (
+            f"| Population | {int(crow['Population']):,} | U.S. Census ACS {acs_v} 5-Year |"
+            if pd.notna(crow.get("Population"))
+            else "| Population | Not reported | U.S. Census ACS 5-Year |"
+        )
+        lines.extend(
+            [
+                "## 2. Live Government & Health Baseline (Census ACS, HUD QCT/OZ, CDC PLACES)",
+                "",
+                "| Indicator | Value | Source |",
+                "| --- | --- | --- |",
+                f"| County FIPS | `{crow.get('FIPS', 'N/A')}` | U.S. Census Bureau |",
+                pop_row,
+            ]
+        )
+        for lbl, key, fmt, src_lbl in (
+            ("Median Household Income", "Median_Household_Income", "${:,.0f}", "U.S. Census ACS 5-Year"),
+            ("Median Gross Rent", "Median_Gross_Rent", "${:,.0f}/mo", "U.S. Census ACS 5-Year"),
+            ("Overall Poverty Rate", "Poverty_Rate_Pct", "{:.1f}%", "U.S. Census ACS 5-Year"),
+            ("Child Poverty Rate (<18)", "Child_Poverty_Rate_Pct", "{:.1f}%", "U.S. Census ACS S1701"),
+            ("Severe Rent Burden (≥50% of income)", "Severe_Rent_Burden_50Plus_Pct", "{:.1f}%", "U.S. Census ACS B25070"),
+            ("Qualified Census Tracts (QCT)", "QCT_Tract_Count", "{:.0f} tracts", "HUD ArcGIS FeatureServer"),
+            ("Opportunity Zones (OZ)", "OZ_Tract_Count", "{:.0f} tracts", "HUD ArcGIS FeatureServer"),
+            ("Adults Uninsured (18–64)", "CDC_Uninsured_18_64_Pct", "{:.1f}%", "CDC PLACES 2025"),
+            ("Frequent Mental Distress (Adults)", "CDC_Mental_Distress_Pct", "{:.1f}%", "CDC PLACES 2025"),
+            ("Computed Need / Viability / Opportunity", "Active_Opportunity_Score", "{:.1f} / 100", "GBI Deterministic Model"),
+        ):
+            val = crow.get(key)
+            val_str = fmt.format(float(val)) if pd.notna(val) else "Not reported"
+            if key == "Active_Opportunity_Score":
+                n_v = crow.get("Active_Need_Index", crow.get("Computed_Need_Index"))
+                v_v = crow.get("Computed_Viability_Score")
+                val_str = f"Need {n_v} / Viability {v_v} / Opportunity {val_str}"
+            lines.append(f"| {lbl} | {val_str} | {src_lbl} |")
+        lines.append("")
+
+    lines.extend(
+        [
+            "## 3. Legal Viability & Funding Wrapper",
+            "",
+            f"- **State Legal Status ({bp['state_abbr']}):** {bp['legal_status']} (Risk Severity: `{bp['legal_severity']}`)",
+            f"- **Statutory Note:** {bp['legal_note']}",
+            f"- **Recommended Funding Wrapper:** {bp['recommended_wrapper']}",
+            "",
+        ]
+    )
+
+    if bp["active_bills"]:
+        lines.append("### Tracked State Legislation (Attribution: LegiScan LLC, CC BY 4.0)")
+        lines.append("")
+        for bill in bp["active_bills"][:8]:
+            b_num = bill.get("bill_number") or "Bill"
+            b_title = bill.get("title") or ""
+            b_act = bill.get("last_action") or ""
+            b_dt = bill.get("last_action_date") or ""
+            b_url = bill.get("url") or ""
+            link_part = f" ([LegiScan]({b_url}))" if _is_safe_http_url(b_url) else ""
+            lines.append(f"- **{b_num}:** {b_title} — *{b_act} ({b_dt})*{link_part}")
+        lines.append("")
+
+    lines.extend(
+        [
+            "## 4. Recommended Administrative & Technology Architecture",
+            "",
+            f"- **Intake & Compliance Layer:** {bp['intake_arch']}",
+            f"- **Disbursement Rail:** {bp['disbursement_arch']}",
+            "",
+            "## 5. Benefits-Cliff & Public Waiver Pre-Launch Checklist",
+            "",
+            *[f"- [ ] {item}" for item in bp["waiver_checklist"]],
+            "",
+            "## 6. Closest Verified Precedent Pilots",
+            "",
+        ]
+    )
+
+    for p in bp["precedents"]:
+        cohort_txt = f"{p['cohort_size']:,}" if p["cohort_size"] is not None else "N/A"
+        lines.append(f"### {p['jurisdiction']} (Match Score: {p['match_score']:.0f}/100)")
+        lines.append(
+            f"- **Parameters:** {p['status']} | {p['demographic']} | {p['funding_category']} | "
+            f"Cohort: {cohort_txt} | Monthly: {p['disbursement_monthly']}"
+        )
+        lines.append(
+            f"- **Tech Stack:** Intake `{p['intake_partner']}` → Disbursement `{p['disbursement_partner']}`"
+        )
+        if _is_populated(p.get("eval_summary")):
+            score_tag = (
+                f" (Effectiveness: {_format_score(p['effectiveness_score'])}/100)"
+                if _is_populated(p.get("effectiveness_score"))
+                else ""
+            )
+            lines.append(f"- **Verified Outcomes{score_tag}:** {p['eval_summary']}")
+        if _is_safe_http_url(p.get("eval_link")):
+            lines.append(f"- **Official Evaluation Report:** {p['eval_link']}")
+        elif _is_safe_http_url(p.get("source_url")):
+            lines.append(f"- **Primary Program Source:** {p['source_url']}")
+        lines.append("")
+
+    attr = legal_risk_data.get("attribution") or {}
+    lines.extend(
+        [
+            "---",
+            f"*Data Attribution: U.S. Census Bureau ACS 5-Year API; U.S. Bureau of Labor Statistics (BLS); "
+            f"HUD ArcGIS (QCT/OZ); CDC PLACES (2025); Legislative tracking via {attr.get('provider', 'LegiScan LLC')} "
+            f"under {attr.get('license', 'CC BY 4.0')} ({attr.get('url', 'https://legiscan.com/')}).*",
+        ]
+    )
+    return "\n".join(lines).strip() + "\n"
+
+
+def build_reanalysis_table(programs_df: pd.DataFrame, evaluations_list: list[dict]) -> pd.DataFrame:
+    """Join normalized evaluation evidence with program metadata for deterministic historical reanalysis."""
+    if not evaluations_list:
+        return pd.DataFrame()
+
+    prog_map = {str(r["Jurisdiction"]): r for _, r in programs_df.iterrows()}
+    rows = []
+    for ev in evaluations_list:
+        j = str(ev.get("jurisdiction", ""))
+        prog = prog_map.get(j)
+        metrics = ev.get("metrics") or {}
+        cohort = ev.get("cohort_treatment")
+        dur = ev.get("duration_months")
+        m_min = ev.get("monthly_usd_min")
+        m_max = ev.get("monthly_usd_max")
+        lump = ev.get("lump_sum_usd") or 0
+        avg_mo = ((float(m_min) + float(m_max)) / 2.0) if (m_min is not None and m_max is not None) else None
+        est_outlay = (
+            round(int(cohort) * ((avg_mo * int(dur)) + float(lump)))
+            if (cohort is not None and dur is not None and avg_mo is not None)
+            else None
+        )
+
+        verified_deltas = []
+        if metrics.get("full_time_employment_delta_pp") is not None:
+            verified_deltas.append(f"Full-time employment: +{metrics['full_time_employment_delta_pp']:.1f} pp")
+        if metrics.get("housing_stability_pct") is not None:
+            verified_deltas.append(f"Housing stability: {metrics['housing_stability_pct']:.0f}%")
+        if metrics.get("food_insecurity_delta_pp") is not None:
+            verified_deltas.append(f"Food insecurity: {metrics['food_insecurity_delta_pp']:+.1f} pp")
+        if metrics.get("income_volatility_cushion_pct") is not None:
+            verified_deltas.append(f"Volatility cushion: +{metrics['income_volatility_cushion_pct']:.0f}%")
+        if metrics.get("recidivism_rate_pct") is not None:
+            verified_deltas.append(f"Recidivism: {metrics['recidivism_rate_pct']:.1f}%")
+        if metrics.get("food_spending_share_pct") is not None:
+            verified_deltas.append(f"Food spend share: {metrics['food_spending_share_pct']:.0f}%")
+
+        rows.append(
+            {
+                "Jurisdiction": j,
+                "Study Design": ev.get("study_design") or "N/A",
+                "Evaluator": ev.get("evaluator") or "N/A",
+                "Funding": str(prog["Funding_Category"]) if prog is not None else "N/A",
+                "Cohort (T)": cohort,
+                "Duration (Mo)": dur,
+                "Payment Structure": ev.get("payment_structure") or "N/A",
+                "Est. Direct Outlay ($)": est_outlay,
+                "Verified Quantitative Metrics": "; ".join(verified_deltas) if verified_deltas else "Qualitative / pending PDF audit",
+                "Report URL": ev.get("report_url") or "",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------
 # 3. Cached Data & Streamlit State Management
 # ---------------------------------------------------------
 @st.cache_data
-def get_cached_data() -> tuple[pd.DataFrame, dict, dict]:
+def get_cached_data() -> tuple[pd.DataFrame, dict, dict, pd.DataFrame, dict, list[dict]]:
     dataframe = load_dataset(CSV_FILENAME, PROGRAMS_JSON_FILENAME)
     econ = load_economic_context(ECONOMIC_CONTEXT_FILENAME)
     freshness = compute_freshness_summary(dataframe)
-    return dataframe, econ, freshness
+    counties = load_county_candidates(COUNTY_CANDIDATES_FILENAME)
+    legal_risk = load_state_legal_risk(STATE_LEGAL_RISK_FILENAME)
+    evaluations = load_pilot_evaluations(PILOT_EVALUATIONS_FILENAME)
+    return dataframe, econ, freshness, counties, legal_risk, evaluations
 
 
 def _parse_qp_range(raw_val: str | None, min_b: int, max_b: int) -> tuple[int, int]:
@@ -2059,7 +2722,7 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
 
-    df, economic_context, freshness_summary = get_cached_data()
+    df, economic_context, freshness_summary, county_df, legal_risk_data, evaluations_list = get_cached_data()
     all_statuses = df["Status"].dropna().unique().tolist()
     all_demos = df["Demographic"].dropna().unique().tolist()
     all_funding = df["Funding_Category"].dropna().unique().tolist()
@@ -2304,12 +2967,13 @@ def main() -> None:
         filter_banner_text = f"**{len(active_parts)} active {f_word}** ({detail}) · **{len(filtered_df)} / {total_programs}** programs"
 
     # ---------------------------------------------------------
-    # 3 MAIN DASHBOARD TABS
+    # 4 MAIN DASHBOARD TABS
     # ---------------------------------------------------------
-    tab1, tab2, tab3 = st.tabs([
+    tab1, tab2, tab3, tab4 = st.tabs([
         "Strategic Forecast Matrix",
         "Software & Platform Landscape",
         "National Basic Income Directory (GBI / UBI)",
+        "Prospective Screener & Blueprint Generator",
     ])
 
     # =========================================================
@@ -2638,6 +3302,395 @@ def main() -> None:
             st.session_state["active_jurisdiction"] = row_jurisdiction
             st.divider()
             render_program_details(df, row_jurisdiction, key_prefix="tab3")
+
+    # =========================================================
+    # TAB 4: PROSPECTIVE COUNTY SCREENER & BLUEPRINT GENERATOR
+    # =========================================================
+    with tab4:
+        st.subheader("Prospective County Screener, Program Blueprint Generator & Historical Reanalysis")
+        st.caption(
+            "Combines live U.S. Census ACS 5-Year, HUD Qualified Census Tracts & Opportunity Zones, "
+            "CDC PLACES 2025 health indicators, and LegiScan state legislative risk with 40 verified GBI precedents."
+        )
+
+        # -----------------------------------------------------
+        # 4A. NATIONWIDE PROSPECTIVE COUNTY SCREENER
+        # -----------------------------------------------------
+        st.markdown("### 1. Nationwide Prospective County Screener")
+
+        if county_df.empty:
+            st.info(
+                "**Live county screening file (`data/county_candidates.csv`) has not been generated yet.** "
+                "Upload `scripts/refresh_live_data.py` and `.github/workflows/live-data-refresh.yml`, add your "
+                "`CENSUS_API_KEY`, `BLS_API_KEY`, and `LEGISCAN_API_KEY` GitHub Secrets, then click "
+                "**Actions → Live Government Data Refresh → Run workflow** and merge the Pull Request. "
+                "Once merged, all ~3,200+ U.S. counties will populate here automatically. "
+                "You can still use the **Program Blueprint Generator** and **Historical Reanalysis** tools below right now."
+            )
+            screened_counties = pd.DataFrame()
+        else:
+            with st.container(border=True):
+                sc1, sc2, sc3, sc4 = st.columns([3, 3, 3, 3])
+                all_states = sorted(s for s in county_df["State_Abbr"].dropna().unique().tolist() if s)
+                with sc1:
+                    selected_states = st.multiselect(
+                        "Filter by State",
+                        options=all_states,
+                        placeholder="All U.S. states & territories",
+                        key="screener_states",
+                    )
+                with sc2:
+                    min_pop = st.selectbox(
+                        "Minimum County Population",
+                        options=[0, 25_000, 50_000, 100_000, 250_000, 500_000],
+                        index=2,
+                        format_func=lambda n: "All counties (no min)" if n == 0 else f"≥ {n:,} residents",
+                        key="screener_min_pop",
+                    )
+                with sc3:
+                    legal_filter = st.selectbox(
+                        "State Legal Climate",
+                        options=[
+                            "Exclude Statutory Bans & Injunctions",
+                            "Neutral / Low Risk Only",
+                            "Show All Legal Climates",
+                        ],
+                        index=0,
+                        key="screener_legal_filter",
+                    )
+                with sc4:
+                    exclude_existing = st.checkbox(
+                        "Exclude counties with existing tracked pilots",
+                        value=True,
+                        key="screener_exclude_existing",
+                    )
+                    include_cdc_weight = st.checkbox(
+                        "Blend CDC PLACES health context (15%) into Need Index",
+                        value=False,
+                        help="Off = CDC PLACES uninsured & mental distress shown strictly as context; On = 85% Census/HUD Need + 15% CDC PLACES percentile.",
+                        key="screener_cdc_weight",
+                    )
+
+            weighted_counties = apply_optional_cdc_health_weighting(
+                county_df, include_cdc_in_need=include_cdc_weight
+            )
+            weighted_counties["Has_Tracked_Pilot"] = flag_existing_pilot_overlap(weighted_counties, df)
+
+            mask = weighted_counties["Population"].fillna(0) >= min_pop
+            if selected_states:
+                mask &= weighted_counties["State_Abbr"].isin(selected_states)
+            if legal_filter == "Exclude Statutory Bans & Injunctions":
+                mask &= weighted_counties["Computed_Viability_Score"] >= 50.0
+            elif legal_filter == "Neutral / Low Risk Only":
+                mask &= weighted_counties["Computed_Viability_Score"] >= 80.0
+            if exclude_existing:
+                mask &= ~weighted_counties["Has_Tracked_Pilot"]
+
+            screened_counties = (
+                weighted_counties[mask]
+                .sort_values(by=["Active_Opportunity_Score", "Active_Need_Index"], ascending=[False, False])
+                .reset_index(drop=True)
+            )
+
+            sk1, sk2, sk3, sk4 = st.columns(4)
+            sk1.metric("Candidate Counties", f"{len(screened_counties):,}", f"of {len(county_df):,} total", delta_color="off")
+            sk2.metric(
+                "Median Need Index",
+                f"{screened_counties['Active_Need_Index'].median():.1f}" if not screened_counties.empty else "N/A",
+                "15% CDC weighted" if include_cdc_weight else "Census ACS + HUD QCT/OZ",
+                delta_color="off",
+            )
+            sk3.metric(
+                "Median Viability",
+                f"{screened_counties['Computed_Viability_Score'].median():.1f}" if not screened_counties.empty else "N/A",
+                "State legal & waiver baseline",
+                delta_color="off",
+            )
+            cdc_mhlth_med = screened_counties["CDC_Mental_Distress_Pct"].dropna()
+            sk4.metric(
+                "Median CDC Mental Distress",
+                f"{cdc_mhlth_med.median():.1f}%" if not cdc_mhlth_med.empty else "N/A",
+                "CDC PLACES 2025 (context)",
+                delta_color="off",
+            )
+
+            fig_screener = build_county_screener_scatter(screened_counties, max_points=250)
+            st.plotly_chart(fig_screener, width="stretch", key="county_screener_scatter")
+
+            display_cols = [
+                "FIPS",
+                "County_Name",
+                "State_Abbr",
+                "Population",
+                "Active_Opportunity_Score",
+                "Active_Need_Index",
+                "Computed_Viability_Score",
+                "Child_Poverty_Rate_Pct",
+                "Severe_Rent_Burden_50Plus_Pct",
+                "QCT_Tract_Count",
+                "OZ_Tract_Count",
+                "CDC_Uninsured_18_64_Pct",
+                "CDC_Mental_Distress_Pct",
+                "State_Legal_Status",
+                "Recommended_Funding_Wrapper",
+            ]
+            st.dataframe(
+                screened_counties[[c for c in display_cols if c in screened_counties.columns]].head(200),
+                width="stretch",
+                hide_index=True,
+            )
+            st.download_button(
+                "Download Screened Counties (CSV)",
+                data=screened_counties.to_csv(index=False).encode("utf-8"),
+                file_name="gbi_prospective_county_candidates.csv",
+                mime="text/csv",
+            )
+
+        st.divider()
+
+        # -----------------------------------------------------
+        # 4B. PROGRAM ARCHITECTURE & BLUEPRINT GENERATOR
+        # -----------------------------------------------------
+        st.markdown("### 2. Program Architecture & Blueprint Generator")
+        st.caption(
+            "Select a prospective county (or state) and design parameters to generate a deterministic, "
+            "legally vetted program architecture grounded in live federal baselines and verified GBI precedents."
+        )
+
+        with st.container(border=True):
+            bp_c1, bp_c2, bp_c3 = st.columns(3)
+            selected_county_row = None
+
+            with bp_c1:
+                if not screened_counties.empty:
+                    county_choices = screened_counties["County_Name"].tolist()
+                    chosen_county_name = st.selectbox(
+                        "Target Prospective County",
+                        options=county_choices,
+                        index=0,
+                        key="bp_county_select",
+                    )
+                    selected_county_row = screened_counties[
+                        screened_counties["County_Name"] == chosen_county_name
+                    ].iloc[0]
+                    bp_target_name = str(selected_county_row["County_Name"])
+                    bp_state_abbr = str(selected_county_row["State_Abbr"])
+                else:
+                    avail_states = sorted((legal_risk_data.get("states") or BASELINE_STATE_LEGAL_RISK).keys())
+                    default_st_idx = avail_states.index("PA") if "PA" in avail_states else 0
+                    bp_state_abbr = st.selectbox(
+                        "Target State (Preview Mode)",
+                        options=avail_states,
+                        index=default_st_idx,
+                        key="bp_state_fallback",
+                    )
+                    custom_loc = st.text_input(
+                        "Target County / Municipality Name",
+                        value=f"Prospective County, {bp_state_abbr}",
+                        key="bp_custom_loc",
+                    )
+                    bp_target_name = custom_loc.strip() or f"Prospective Area, {bp_state_abbr}"
+
+                bp_demo = st.selectbox(
+                    "Target Demographic",
+                    options=sorted(all_demos),
+                    index=0,
+                    key="bp_demo_select",
+                )
+
+            with bp_c2:
+                bp_funding = st.selectbox(
+                    "Preferred Funding Source",
+                    options=[
+                        "Public Municipal / County",
+                        "Public / Private Mix",
+                        "Private Philanthropy",
+                    ],
+                    index=1,
+                    key="bp_funding_select",
+                )
+                bp_cohort = st.number_input(
+                    "Target Cohort Size (Recipients)",
+                    min_value=25,
+                    max_value=10_000,
+                    value=250,
+                    step=25,
+                    key="bp_cohort_input",
+                )
+
+            with bp_c3:
+                bp_monthly = st.slider(
+                    "Monthly Transfer ($/mo)",
+                    min_value=350,
+                    max_value=1000,
+                    value=500,
+                    step=50,
+                    format="$%d",
+                    key="bp_monthly_slider",
+                )
+                bp_duration = st.selectbox(
+                    "Program Duration (Months)",
+                    options=[12, 18, 24, 36],
+                    index=1,
+                    key="bp_duration_select",
+                )
+
+        blueprint = recommend_program_architecture(
+            target_name=bp_target_name,
+            state_abbr=bp_state_abbr,
+            target_demographic=bp_demo,
+            desired_funding=bp_funding,
+            cohort_size=int(bp_cohort),
+            monthly_payment=int(bp_monthly),
+            duration_months=int(bp_duration),
+            legal_risk_data=legal_risk_data,
+            programs_df=df,
+            evaluations_list=evaluations_list,
+            county_row=selected_county_row,
+        )
+
+        bm1, bm2, bm3, bm4 = st.columns(4)
+        bm1.metric("Direct Transfers (100% Cash)", f"${blueprint['direct_transfer_usd']:,}")
+        bm2.metric(
+            "Est. Admin & Tech (10–15%)",
+            f"${blueprint['admin_low_usd']:,}–${blueprint['admin_high_usd']:,}",
+        )
+        bm3.metric(
+            "Total Capital Required",
+            f"${blueprint['total_low_usd']:,}–${blueprint['total_high_usd']:,}",
+        )
+        bm4.metric("State Legal Risk", blueprint["legal_status"], f"Severity: {blueprint['legal_severity']}", delta_color="off")
+
+        if blueprint["legal_severity"] == "CRITICAL":
+            st.error(
+                f"**Legal & Preemption Guardrail ({blueprint['state_abbr']}):** {blueprint['legal_note']} "
+                f"**Recommended Wrapper:** {blueprint['recommended_wrapper']}"
+            )
+        elif blueprint["legal_severity"] == "ELEVATED":
+            st.warning(
+                f"**Elevated Legal Scrutiny ({blueprint['state_abbr']}):** {blueprint['legal_note']} "
+                f"**Recommended Wrapper:** {blueprint['recommended_wrapper']}"
+            )
+        else:
+            st.success(
+                f"**Legal Viability ({blueprint['state_abbr']}):** {blueprint['legal_note']} "
+                f"**Recommended Wrapper:** {blueprint['recommended_wrapper']}"
+            )
+
+        arch_left, arch_right = st.columns(2)
+        with arch_left:
+            with st.container(border=True):
+                st.markdown("#### Recommended Tech & Disbursement Stack")
+                st.markdown(f"- **Intake & Compliance:** {blueprint['intake_arch']}")
+                st.markdown(f"- **Disbursement Rail:** {blueprint['disbursement_arch']}")
+                if blueprint["active_bills"]:
+                    st.markdown("#### Tracked State Bills (LegiScan LLC, CC BY 4.0)")
+                    for bill in blueprint["active_bills"][:5]:
+                        b_num = bill.get("bill_number") or "Bill"
+                        b_title = bill.get("title") or ""
+                        b_act = bill.get("last_action") or ""
+                        b_url = bill.get("url") or ""
+                        if _is_safe_http_url(b_url):
+                            st.markdown(f"- **[{b_num}]({b_url})**: {b_title} *(Last action: {b_act})*")
+                        else:
+                            st.markdown(f"- **{b_num}**: {b_title} *(Last action: {b_act})*")
+
+        with arch_right:
+            with st.container(border=True):
+                st.markdown("#### Pre-Launch Benefits-Cliff & Waiver Checklist")
+                for item in blueprint["waiver_checklist"]:
+                    st.markdown(f"- {item}")
+
+        st.markdown("#### Closest Verified Precedent Pilots")
+        prec_cols = st.columns(max(1, len(blueprint["precedents"])))
+        for idx, prec in enumerate(blueprint["precedents"]):
+            with prec_cols[idx]:
+                with st.container(border=True):
+                    st.markdown(f"**{prec['jurisdiction']}**")
+                    st.caption(
+                        f"Match: {prec['match_score']:.0f}/100 · {prec['status']} · {prec['funding_category']}"
+                    )
+                    cohort_disp = f"{prec['cohort_size']:,}" if prec["cohort_size"] is not None else "N/A"
+                    st.markdown(
+                        f"- **Demographic:** {prec['demographic']}\n"
+                        f"- **Scale:** {cohort_disp} @ {prec['disbursement_monthly']}\n"
+                        f"- **Stack:** `{prec['intake_partner']}` → `{prec['disbursement_partner']}`"
+                    )
+                    if _is_populated(prec.get("eval_summary")):
+                        st.success(str(prec["eval_summary"]))
+                    if _is_safe_http_url(prec.get("eval_link")):
+                        st.markdown(f"[Official Evaluation Report]({prec['eval_link']})")
+                    elif _is_safe_http_url(prec.get("source_url")):
+                        st.markdown(f"[Program Source]({prec['source_url']})")
+
+        bp_md = build_blueprint_markdown(blueprint, legal_risk_data)
+        slug = re.sub(r"[^a-z0-9]+", "_", bp_target_name.lower()).strip("_") or "blueprint"
+        st.download_button(
+            "Download Cited Program Architecture Blueprint (Markdown)",
+            data=bp_md.encode("utf-8"),
+            file_name=f"gbi_blueprint_{slug}.md",
+            mime="text/markdown",
+            type="primary",
+        )
+
+        st.divider()
+
+        # -----------------------------------------------------
+        # 4C. HISTORICAL REANALYSIS & EVIDENCE REGISTRY
+        # -----------------------------------------------------
+        st.markdown("### 3. Historical Program Reanalysis & Evidence Registry")
+
+        r_left, r_right = st.columns([7, 5])
+        with r_left:
+            reanalysis_df = build_reanalysis_table(df, evaluations_list)
+            if reanalysis_df.empty:
+                st.info(
+                    "Upload `data/pilot_evaluations.json` (and run `scripts/extract_eval_pdf.py` on new reports) "
+                    "to populate the normalized quantitative evaluation registry."
+                )
+            else:
+                st.dataframe(
+                    reanalysis_df,
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "Est. Direct Outlay ($)": st.column_config.NumberColumn(format="$%d"),
+                        "Report URL": st.column_config.LinkColumn("Report", display_text="Open"),
+                    },
+                )
+
+        with r_right:
+            mode_counts = (
+                df.groupby(["Funding_Category", "Status"])
+                .size()
+                .reset_index(name="Programs")
+            )
+            fig_modes = px.bar(
+                mode_counts,
+                x="Funding_Category",
+                y="Programs",
+                color="Status",
+                barmode="stack",
+                title="Historical Outcomes by Funding Mechanism",
+                color_discrete_map=STATUS_COLOR_MAP,
+                labels={"Funding_Category": "Funding Source", "Programs": "Verified Pilots"},
+            )
+            fig_modes.update_layout(
+                height=360,
+                margin={"r": 12, "t": 44, "l": 12, "b": 60},
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                legend={"orientation": "h", "yanchor": "top", "y": -0.28, "xanchor": "center", "x": 0.5},
+            )
+            st.plotly_chart(fig_modes, width="stretch", key="reanalysis_funding_status_chart")
+
+        # Mandatory Attribution Footer (CC BY 4.0 LegiScan + Federal Open Data)
+        st.caption(
+            "Data Attribution: U.S. Census Bureau ACS 5-Year API; U.S. Bureau of Labor Statistics (BLS); "
+            "HUD ArcGIS FeatureServers (Qualified Census Tracts & Opportunity Zones); "
+            "CDC PLACES County Data (2025 Release); State legislative tracking powered by "
+            "[LegiScan LLC](https://legiscan.com/) under Creative Commons Attribution 4.0 (CC BY 4.0)."
+        )
 
     # Sync non-default URL query parameters at end of rerun
     sync_query_params(all_statuses)
