@@ -1,0 +1,157 @@
+{
+  "metadata": {
+    "version": "2026.1",
+    "effective_year": 2026,
+    "sources": [
+      "U.S. Department of Health and Human Services (HHS) 2026 Federal Poverty Guidelines",
+      "USDA Food and Nutrition Service (FNS) FY2026 SNAP Income Limits, Deductions, and Maximum Allotments",
+      "Centers for Medicare & Medicaid Services (CMS) Medicaid and CHIP MAGI Eligibility Thresholds",
+      "HHS Administration for Children and Families (ACF) TANF State Benefit Parameters",
+      "IRS Revenue Procedure 2026 Earned Income Tax Credit (EITC) Parameters"
+    ],
+    "disclaimer": "Policy estimates packaged for offline guaranteed basic income pilot design and benefit-waiver analysis. Results reflect simplified federal and state guidelines and do not constitute legal advice or individual benefit eligibility determinations."
+  },
+  "federal_poverty_level": {
+    "contiguous_48": {
+      "base_1_person_annual": 15650,
+      "per_additional_person_annual": 5500
+    },
+    "AK": {
+      "base_1_person_annual": 19550,
+      "per_additional_person_annual": 6880
+    },
+    "HI": {
+      "base_1_person_annual": 17990,
+      "per_additional_person_annual": 6330
+    }
+  },
+  "snap": {
+    "default_gross_income_fpl_pct": 130,
+    "net_income_fpl_pct": 100,
+    "earned_income_deduction_rate": 0.2,
+    "benefit_reduction_rate": 0.3,
+    "min_monthly_benefit_1_2": 23,
+    "standard_deduction_monthly": {
+      "1": 204,
+      "2": 204,
+      "3": 204,
+      "4": 217,
+      "5": 254,
+      "6": 291
+    },
+    "shelter_deduction_assumed_monthly": {
+      "1": 260,
+      "2": 320,
+      "3": 380,
+      "4": 430,
+      "5": 470,
+      "6": 510
+    },
+    "max_monthly_allotment": {
+      "1": 292,
+      "2": 536,
+      "3": 768,
+      "4": 975,
+      "5": 1158,
+      "6": 1390
+    }
+  },
+  "medicaid": {
+    "expansion_adult_fpl_pct": 138,
+    "default_child_chip_fpl_pct": 212,
+    "estimated_monthly_value_adult": 420,
+    "estimated_monthly_value_child": 200
+  },
+  "tanf": {
+    "size_scale_factors": {
+      "1": 0.0,
+      "2": 0.78,
+      "3": 1.0,
+      "4": 1.18,
+      "5": 1.35,
+      "6": 1.52
+    },
+    "unearned_income_reduction_rate": 1.0
+  },
+  "eitc": {
+    "by_children": {
+      "0": {
+        "phase_in_rate": 0.0765,
+        "max_credit_annual": 649,
+        "phase_out_start_annual": 10620,
+        "phase_out_rate": 0.0765
+      },
+      "1": {
+        "phase_in_rate": 0.34,
+        "max_credit_annual": 4328,
+        "phase_out_start_annual": 23350,
+        "phase_out_rate": 0.1598
+      },
+      "2": {
+        "phase_in_rate": 0.4,
+        "max_credit_annual": 7152,
+        "phase_out_start_annual": 23350,
+        "phase_out_rate": 0.2106
+      },
+      "3": {
+        "phase_in_rate": 0.45,
+        "max_credit_annual": 8046,
+        "phase_out_start_annual": 23350,
+        "phase_out_rate": 0.2106
+      }
+    }
+  },
+  "states": {
+    "AL": {"name": "Alabama", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 18, "medicaid_child_fpl_pct": 317, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 215, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.2, "state_eitc_pct_of_federal": 0.0},
+    "AK": {"name": "Alaska", "fpl_region": "AK", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 208, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 923, "tanf_earned_disregard_flat": 150, "tanf_earned_disregard_pct": 0.33, "state_eitc_pct_of_federal": 0.0},
+    "AZ": {"name": "Arizona", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 230, "snap_gross_fpl_pct": 185, "tanf_max_grant_3": 278, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.3, "state_eitc_pct_of_federal": 0.0},
+    "AR": {"name": "Arkansas", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 216, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 204, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.2, "state_eitc_pct_of_federal": 0.0},
+    "CA": {"name": "California", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 266, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 1171, "tanf_earned_disregard_flat": 600, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.45},
+    "CO": {"name": "Colorado", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 265, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 599, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.67, "state_eitc_pct_of_federal": 0.38},
+    "CT": {"name": "Connecticut", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 323, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 786, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.4},
+    "DE": {"name": "Delaware", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 217, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 420, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.33, "state_eitc_pct_of_federal": 0.045},
+    "DC": {"name": "District of Columbia", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 215, "medicaid_child_fpl_pct": 324, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 712, "tanf_earned_disregard_flat": 160, "tanf_earned_disregard_pct": 0.67, "state_eitc_pct_of_federal": 0.7},
+    "FL": {"name": "Florida", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 27, "medicaid_child_fpl_pct": 215, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 303, "tanf_earned_disregard_flat": 200, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.0},
+    "GA": {"name": "Georgia", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 31, "medicaid_child_fpl_pct": 252, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 280, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.25, "state_eitc_pct_of_federal": 0.0},
+    "HI": {"name": "Hawaii", "fpl_region": "HI", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 313, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 763, "tanf_earned_disregard_flat": 250, "tanf_earned_disregard_pct": 0.36, "state_eitc_pct_of_federal": 0.4},
+    "ID": {"name": "Idaho", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 190, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 309, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.4, "state_eitc_pct_of_federal": 0.0},
+    "IL": {"name": "Illinois", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 318, "snap_gross_fpl_pct": 165, "tanf_max_grant_3": 760, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.75, "state_eitc_pct_of_federal": 0.2},
+    "IN": {"name": "Indiana", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 255, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 456, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.75, "state_eitc_pct_of_federal": 0.1},
+    "IA": {"name": "Iowa", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 307, "snap_gross_fpl_pct": 160, "tanf_max_grant_3": 426, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.58, "state_eitc_pct_of_federal": 0.15},
+    "KS": {"name": "Kansas", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 38, "medicaid_child_fpl_pct": 250, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 429, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.6, "state_eitc_pct_of_federal": 0.17},
+    "KY": {"name": "Kentucky", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 218, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 524, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.33, "state_eitc_pct_of_federal": 0.0},
+    "LA": {"name": "Louisiana", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 255, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 484, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.25, "state_eitc_pct_of_federal": 0.05},
+    "ME": {"name": "Maine", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 300, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 768, "tanf_earned_disregard_flat": 108, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.25},
+    "MD": {"name": "Maryland", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 322, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 769, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.4, "state_eitc_pct_of_federal": 0.45},
+    "MA": {"name": "Massachusetts", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 305, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 783, "tanf_earned_disregard_flat": 200, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.4},
+    "MI": {"name": "Michigan", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 217, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 492, "tanf_earned_disregard_flat": 200, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.3},
+    "MN": {"name": "Minnesota", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 280, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 747, "tanf_earned_disregard_flat": 65, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.35},
+    "MS": {"name": "Mississippi", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 28, "medicaid_child_fpl_pct": 214, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 260, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.2, "state_eitc_pct_of_federal": 0.0},
+    "MO": {"name": "Missouri", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 305, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 292, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.67, "state_eitc_pct_of_federal": 0.2},
+    "MT": {"name": "Montana", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 266, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 686, "tanf_earned_disregard_flat": 200, "tanf_earned_disregard_pct": 0.25, "state_eitc_pct_of_federal": 0.1},
+    "NE": {"name": "Nebraska", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 218, "snap_gross_fpl_pct": 165, "tanf_max_grant_3": 572, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.1},
+    "NV": {"name": "Nevada", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 205, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 420, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.0},
+    "NH": {"name": "New Hampshire", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 323, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 1152, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.0},
+    "NJ": {"name": "New Jersey", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 355, "snap_gross_fpl_pct": 185, "tanf_max_grant_3": 559, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.4},
+    "NM": {"name": "New Mexico", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 305, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 502, "tanf_earned_disregard_flat": 125, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.25},
+    "NY": {"name": "New York", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 405, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 789, "tanf_earned_disregard_flat": 150, "tanf_earned_disregard_pct": 0.55, "state_eitc_pct_of_federal": 0.3},
+    "NC": {"name": "North Carolina", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 216, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 272, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.28, "state_eitc_pct_of_federal": 0.0},
+    "ND": {"name": "North Dakota", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 175, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 486, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.27, "state_eitc_pct_of_federal": 0.0},
+    "OH": {"name": "Ohio", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 211, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 599, "tanf_earned_disregard_flat": 250, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.3},
+    "OK": {"name": "Oklahoma", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 210, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 292, "tanf_earned_disregard_flat": 240, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.05},
+    "OR": {"name": "Oregon", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 305, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 569, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.12},
+    "PA": {"name": "Pennsylvania", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 319, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 403, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.0},
+    "RI": {"name": "Rhode Island", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 266, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 721, "tanf_earned_disregard_flat": 170, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.16},
+    "SC": {"name": "South Carolina", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 67, "medicaid_child_fpl_pct": 213, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 366, "tanf_earned_disregard_flat": 100, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.0},
+    "SD": {"name": "South Dakota", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 209, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 756, "tanf_earned_disregard_flat": 90, "tanf_earned_disregard_pct": 0.2, "state_eitc_pct_of_federal": 0.0},
+    "TN": {"name": "Tennessee", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 105, "medicaid_child_fpl_pct": 255, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 424, "tanf_earned_disregard_flat": 250, "tanf_earned_disregard_pct": 0.25, "state_eitc_pct_of_federal": 0.0},
+    "TX": {"name": "Texas", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 16, "medicaid_child_fpl_pct": 206, "snap_gross_fpl_pct": 165, "tanf_max_grant_3": 347, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.33, "state_eitc_pct_of_federal": 0.0},
+    "UT": {"name": "Utah", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 205, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 599, "tanf_earned_disregard_flat": 100, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.2},
+    "VT": {"name": "Vermont", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 317, "snap_gross_fpl_pct": 185, "tanf_max_grant_3": 798, "tanf_earned_disregard_flat": 250, "tanf_earned_disregard_pct": 0.25, "state_eitc_pct_of_federal": 0.38},
+    "VA": {"name": "Virginia", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 205, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 664, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.2, "state_eitc_pct_of_federal": 0.15},
+    "WA": {"name": "Washington", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 317, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 686, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.5, "state_eitc_pct_of_federal": 0.0},
+    "WV": {"name": "West Virginia", "fpl_region": "contiguous_48", "medicaid_expansion": true, "medicaid_adult_fpl_pct": 138, "medicaid_child_fpl_pct": 305, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 453, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.4, "state_eitc_pct_of_federal": 0.0},
+    "WI": {"name": "Wisconsin", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 100, "medicaid_child_fpl_pct": 306, "snap_gross_fpl_pct": 200, "tanf_max_grant_3": 653, "tanf_earned_disregard_flat": 120, "tanf_earned_disregard_pct": 0.33, "state_eitc_pct_of_federal": 0.11},
+    "WY": {"name": "Wyoming", "fpl_region": "contiguous_48", "medicaid_expansion": false, "medicaid_adult_fpl_pct": 48, "medicaid_child_fpl_pct": 205, "snap_gross_fpl_pct": 130, "tanf_max_grant_3": 763, "tanf_earned_disregard_flat": 600, "tanf_earned_disregard_pct": 0.2, "state_eitc_pct_of_federal": 0.0}
+  }
+}

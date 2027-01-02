@@ -7,6 +7,9 @@
     { containerId: "demo-filter", labelId: "demo-filter-label" },
     { containerId: "funding-filter", labelId: "funding-filter-label" },
     { containerId: "outcome-themes-filter", labelId: "outcome-themes-filter-label" },
+    { containerId: "cliff-pilot-preset", labelId: "cliff-pilot-preset-label" },
+    { containerId: "cliff-state-select", labelId: "cliff-state-select-label" },
+    { containerId: "cliff-household-size", labelId: "cliff-household-size-label" },
   ];
 
   const RANGE_SLIDER_LABEL_MAP = [

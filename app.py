@@ -27,6 +27,57 @@ from a11y_helpers import (
     render_summary_text,
     semantic_heading,
 )
+from benefits_cliff import (
+    DEFAULT_EARNED_INCOME as CLIFF_DEFAULT_EARNED_INCOME,
+)
+from benefits_cliff import (
+    DEFAULT_HOUSEHOLD_SIZE as CLIFF_DEFAULT_HOUSEHOLD_SIZE,
+)
+from benefits_cliff import (
+    DEFAULT_RULE_MODE as CLIFF_DEFAULT_RULE_MODE,
+)
+from benefits_cliff import (
+    DEFAULT_STATE as CLIFF_DEFAULT_STATE,
+)
+from benefits_cliff import (
+    DEFAULT_STIPEND as CLIFF_DEFAULT_STIPEND,
+)
+from benefits_cliff import (
+    EARNED_INCOME_STEP as CLIFF_EARNED_INCOME_STEP,
+)
+from benefits_cliff import (
+    HOUSEHOLD_SIZE_OPTIONS as CLIFF_HOUSEHOLD_SIZE_OPTIONS,
+)
+from benefits_cliff import (
+    MAX_EARNED_INCOME as CLIFF_MAX_EARNED_INCOME,
+)
+from benefits_cliff import (
+    MAX_STIPEND as CLIFF_MAX_STIPEND,
+)
+from benefits_cliff import (
+    MIN_EARNED_INCOME as CLIFF_MIN_EARNED_INCOME,
+)
+from benefits_cliff import (
+    MIN_STIPEND as CLIFF_MIN_STIPEND,
+)
+from benefits_cliff import (
+    build_benefits_cliff_breakdown_table,
+    build_benefits_cliff_curve_df,
+    build_benefits_cliff_figure,
+    build_benefits_cliff_summary_text,
+    calculate_household_snapshot,
+    extract_pilot_stipend,
+    extract_state_from_jurisdiction,
+    get_state_options,
+    infer_household_size,
+    load_benefit_rules,
+    normalize_earned_income,
+    normalize_household_size,
+    normalize_rule_mode,
+    normalize_state_code,
+    normalize_stipend,
+    simulate_income_curve,
+)
 from theme_tokens import (
     ACCESSIBLE_CHART_PALETTE,
     ACCESSIBLE_PLASMA_SCALE,
@@ -685,9 +736,32 @@ def validate_metric(selected_metric, default: str = DEFAULT_METRIC) -> str:
 DEFAULT_TAB = "tab-1"
 ALLOWED_TABS = frozenset({"tab-1", "tab-market", "tab-2"})
 DEFAULT_PRIMARY_VIEW = "map"
-ALLOWED_PRIMARY_VIEWS = frozenset({"map", "timeline", "outcomes"})
+ALLOWED_PRIMARY_VIEWS = frozenset({"map", "timeline", "outcomes", "cliff"})
 DEFAULT_PARTNER_LAYER = "Intake_Partner"
 ALLOWED_PARTNER_LAYERS = frozenset({"Intake_Partner", "Disbursement_Partner"})
+BENEFIT_RULES = load_benefit_rules()
+CLIFF_STATE_OPTIONS = get_state_options(BENEFIT_RULES)
+CLIFF_CUSTOM_PRESET = "__custom__"
+CLIFF_DEFAULT_PILOT = (
+    "Flint, MI (Rx Kids)" if "Flint, MI (Rx Kids)" in ALLOWED_JURISDICTIONS else CLIFF_CUSTOM_PRESET
+)
+
+
+def _build_cliff_pilot_preset_options() -> list[dict[str, str]]:
+    """Build dropdown options for Benefits Cliff Simulator pilot presets."""
+    options = [{"label": "Custom Scenario (Manual Parameters)", "value": CLIFF_CUSTOM_PRESET}]
+    for _, row in df.sort_values("Jurisdiction").iterrows():
+        jurisdiction = str(row["Jurisdiction"])
+        stipend_val, used_default = extract_pilot_stipend(
+            row.get("Monthly_Amount_Min"),
+            row.get("Monthly_Amount_Max"),
+        )
+        suffix = f"default ${stipend_val:,}/mo" if used_default else f"${stipend_val:,}/mo"
+        options.append({"label": f"{jurisdiction} — {suffix}", "value": jurisdiction})
+    return options
+
+
+CLIFF_PILOT_PRESET_OPTIONS = _build_cliff_pilot_preset_options()
 URL_PARAM_ORDER = (
     "tab",
     "view",
@@ -2990,6 +3064,23 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
         )
     )
 
+    content_elements.append(
+        dbc.Button(
+            [
+                decorative_icon("bi bi-graph-down-arrow me-2"),
+                "Simulate Benefits Cliff",
+            ],
+            id={
+                "type": "offcanvas-simulate-cliff-btn",
+                "jurisdiction": str(loc_data["Jurisdiction"]),
+            },
+            color="success",
+            size="sm",
+            className="w-100 mb-3 fw-semibold",
+            title="Open the Benefits Cliff Simulator pre-filled with this pilot's state and monthly stipend",
+        )
+    )
+
     has_unverified_link = _record_has_unverified_link(loc_data)
     if record_stale:
         verification_badge = dbc.Badge("Stale", color="danger", className="ms-1")
@@ -3882,6 +3973,10 @@ app.layout = dbc.Container(
                                                                             "label": "Outcomes Synthesis",
                                                                             "value": "outcomes",
                                                                         },
+                                                                        {
+                                                                            "label": "Benefits Cliff Simulator",
+                                                                            "value": "cliff",
+                                                                        },
                                                                     ],
                                                                     value="map",
                                                                     className="btn-group",
@@ -4031,6 +4126,232 @@ app.layout = dbc.Container(
                                                                             id="outcomes-synthesis-table-container",
                                                                         ),
                                                                     ],
+                                                                ),
+                                                            ],
+                                                        ),
+                                                        html.Div(
+                                                            id="cliff-view-container",
+                                                            style={"display": "none"},
+                                                            children=[
+                                                                html.P(
+                                                                    "Model household net income and public benefit phase-outs under waived versus counted cash stipends.",
+                                                                    className="small text-muted mb-3",
+                                                                ),
+                                                                html.Div(
+                                                                    [
+                                                                        dbc.Row(
+                                                                            [
+                                                                                dbc.Col(
+                                                                                    [
+                                                                                        html.Label(
+                                                                                            "Pilot Preset",
+                                                                                            id="cliff-pilot-preset-label",
+                                                                                            htmlFor="cliff-pilot-preset",
+                                                                                            className="small fw-semibold text-dark mb-1 d-block",
+                                                                                        ),
+                                                                                        dcc.Dropdown(
+                                                                                            id="cliff-pilot-preset",
+                                                                                            options=CLIFF_PILOT_PRESET_OPTIONS,
+                                                                                            value=CLIFF_DEFAULT_PILOT,
+                                                                                            clearable=False,
+                                                                                            className="small",
+                                                                                        ),
+                                                                                    ],
+                                                                                    md=4,
+                                                                                ),
+                                                                                dbc.Col(
+                                                                                    [
+                                                                                        html.Label(
+                                                                                            "Jurisdiction / State",
+                                                                                            id="cliff-state-select-label",
+                                                                                            htmlFor="cliff-state-select",
+                                                                                            className="small fw-semibold text-dark mb-1 d-block",
+                                                                                        ),
+                                                                                        dcc.Dropdown(
+                                                                                            id="cliff-state-select",
+                                                                                            options=CLIFF_STATE_OPTIONS,
+                                                                                            value=CLIFF_DEFAULT_STATE,
+                                                                                            clearable=False,
+                                                                                            className="small",
+                                                                                        ),
+                                                                                    ],
+                                                                                    md=4,
+                                                                                ),
+                                                                                dbc.Col(
+                                                                                    [
+                                                                                        html.Label(
+                                                                                            "Household Size",
+                                                                                            id="cliff-household-size-label",
+                                                                                            htmlFor="cliff-household-size",
+                                                                                            className="small fw-semibold text-dark mb-1 d-block",
+                                                                                        ),
+                                                                                        dcc.Dropdown(
+                                                                                            id="cliff-household-size",
+                                                                                            options=CLIFF_HOUSEHOLD_SIZE_OPTIONS,
+                                                                                            value=CLIFF_DEFAULT_HOUSEHOLD_SIZE,
+                                                                                            clearable=False,
+                                                                                            className="small",
+                                                                                        ),
+                                                                                    ],
+                                                                                    md=4,
+                                                                                ),
+                                                                            ],
+                                                                            className="g-3 mb-3",
+                                                                        ),
+                                                                        dbc.Row(
+                                                                            [
+                                                                                dbc.Col(
+                                                                                    [
+                                                                                        html.Div(
+                                                                                            [
+                                                                                                html.Label(
+                                                                                                    "Monthly Earned Income",
+                                                                                                    id="cliff-earned-income-label",
+                                                                                                    htmlFor="cliff-earned-income-slider",
+                                                                                                    className="small fw-semibold text-dark mb-0",
+                                                                                                ),
+                                                                                                dbc.Badge(
+                                                                                                    f"${CLIFF_DEFAULT_EARNED_INCOME:,}/mo",
+                                                                                                    id="cliff-earned-income-value",
+                                                                                                    color="success",
+                                                                                                    className="ms-2",
+                                                                                                ),
+                                                                                            ],
+                                                                                            className="d-flex justify-content-between align-items-center mb-1",
+                                                                                        ),
+                                                                                        dcc.Slider(
+                                                                                            id="cliff-earned-income-slider",
+                                                                                            min=CLIFF_MIN_EARNED_INCOME,
+                                                                                            max=CLIFF_MAX_EARNED_INCOME,
+                                                                                            step=CLIFF_EARNED_INCOME_STEP,
+                                                                                            value=CLIFF_DEFAULT_EARNED_INCOME,
+                                                                                            marks={
+                                                                                                0: "$0",
+                                                                                                2000: "$2k",
+                                                                                                4000: "$4k",
+                                                                                                6000: "$6k",
+                                                                                            },
+                                                                                            tooltip={
+                                                                                                "placement": "bottom",
+                                                                                                "always_visible": False,
+                                                                                            },
+                                                                                        ),
+                                                                                    ],
+                                                                                    md=5,
+                                                                                ),
+                                                                                dbc.Col(
+                                                                                    [
+                                                                                        html.Label(
+                                                                                            "Monthly Cash Stipend ($0-$1,500)",
+                                                                                            id="cliff-stipend-label",
+                                                                                            htmlFor="cliff-stipend-input",
+                                                                                            className="small fw-semibold text-dark mb-1 d-block",
+                                                                                        ),
+                                                                                        dbc.InputGroup(
+                                                                                            [
+                                                                                                dbc.InputGroupText(
+                                                                                                    "$"
+                                                                                                ),
+                                                                                                dbc.Input(
+                                                                                                    id="cliff-stipend-input",
+                                                                                                    type="number",
+                                                                                                    min=CLIFF_MIN_STIPEND,
+                                                                                                    max=CLIFF_MAX_STIPEND,
+                                                                                                    step=25,
+                                                                                                    value=CLIFF_DEFAULT_STIPEND,
+                                                                                                    size="sm",
+                                                                                                ),
+                                                                                                dbc.InputGroupText(
+                                                                                                    "/mo"
+                                                                                                ),
+                                                                                            ],
+                                                                                            size="sm",
+                                                                                        ),
+                                                                                    ],
+                                                                                    md=3,
+                                                                                ),
+                                                                                dbc.Col(
+                                                                                    [
+                                                                                        html.Span(
+                                                                                            "Stipend Treatment Rule",
+                                                                                            id="cliff-rule-mode-label",
+                                                                                            className="small fw-semibold text-dark mb-1 d-block",
+                                                                                        ),
+                                                                                        html.Div(
+                                                                                            dbc.RadioItems(
+                                                                                                id="cliff-rule-mode",
+                                                                                                options=[
+                                                                                                    {
+                                                                                                        "label": "Compare: Waived vs. Counted",
+                                                                                                        "value": "compare",
+                                                                                                    },
+                                                                                                    {
+                                                                                                        "label": "Stipend Waived",
+                                                                                                        "value": "waived",
+                                                                                                    },
+                                                                                                    {
+                                                                                                        "label": "Stipend Counted",
+                                                                                                        "value": "counted",
+                                                                                                    },
+                                                                                                ],
+                                                                                                value=CLIFF_DEFAULT_RULE_MODE,
+                                                                                                className="btn-group w-100",
+                                                                                                inputClassName="btn-check",
+                                                                                                labelClassName="btn btn-sm btn-outline-success",
+                                                                                                labelCheckedClassName="active",
+                                                                                            ),
+                                                                                            role="group",
+                                                                                            **{
+                                                                                                "aria-labelledby": "cliff-rule-mode-label"
+                                                                                            },
+                                                                                        ),
+                                                                                    ],
+                                                                                    md=4,
+                                                                                ),
+                                                                            ],
+                                                                            className="g-3 align-items-end",
+                                                                        ),
+                                                                    ],
+                                                                    className="bg-light border rounded p-3 mb-3",
+                                                                ),
+                                                                html.Div(
+                                                                    id="cliff-default-stipend-note",
+                                                                    className="mb-2",
+                                                                ),
+                                                                accessible_graph_region(
+                                                                    dcc.Loading(
+                                                                        id="loading-cliff-chart",
+                                                                        type="circle",
+                                                                        color="#0f6b58",
+                                                                        children=dcc.Graph(
+                                                                            id="cliff-simulator-chart",
+                                                                            style={
+                                                                                "minHeight": "400px",
+                                                                            },
+                                                                        ),
+                                                                    ),
+                                                                    region_label="Household Benefits Cliff Simulator Chart",
+                                                                    summary_id="cliff-summary",
+                                                                    table_id="cliff-table",
+                                                                ),
+                                                                html.Div(
+                                                                    id="cliff-breakdown-table",
+                                                                    className="mt-3",
+                                                                ),
+                                                                html.Div(
+                                                                    [
+                                                                        decorative_icon(
+                                                                            "bi bi-info-circle me-2 text-primary"
+                                                                        ),
+                                                                        html.Strong(
+                                                                            "Methodology & Policy Estimate Disclaimer: "
+                                                                        ),
+                                                                        html.Span(
+                                                                            "Estimates are computed offline from packaged 2026 HHS Federal Poverty Guidelines, USDA FNS SNAP deductions and BBCE state gross-income rules, CMS Medicaid/CHIP MAGI thresholds, HHS ACF TANF grant formulas, and IRS EITC phase-out schedules. Results are policy estimates for pilot design and waiver planning, not individualized legal advice or official benefit eligibility determinations."
+                                                                        ),
+                                                                    ],
+                                                                    id="cliff-methodology-disclaimer",
+                                                                    className="small text-dark bg-light border rounded p-2 mt-3",
                                                                 ),
                                                             ],
                                                         ),
@@ -5439,7 +5760,7 @@ def update_dashboard_a11y_summaries(
 def toggle_primary_view(selected_view):
     if selected_view == "timeline":
         return {"display": "none"}, {"display": "block"}
-    if selected_view == "outcomes":
+    if selected_view in {"outcomes", "cliff"}:
         return {"display": "none"}, {"display": "none"}
     return {"display": "block"}, {"display": "none"}
 
@@ -5452,6 +5773,159 @@ def toggle_outcomes_view(selected_view):
     if selected_view == "outcomes":
         return {"display": "block"}
     return {"display": "none"}
+
+
+@app.callback(
+    Output("cliff-view-container", "style"),
+    [Input("primary-view-toggle", "value")],
+)
+def toggle_cliff_view(selected_view):
+    if selected_view == "cliff":
+        return {"display": "block"}
+    return {"display": "none"}
+
+
+@app.callback(
+    [
+        Output("tabs", "active_tab", allow_duplicate=True),
+        Output("primary-view-toggle", "value", allow_duplicate=True),
+        Output("cliff-pilot-preset", "value", allow_duplicate=True),
+        Output("offcanvas-details", "is_open", allow_duplicate=True),
+    ],
+    [Input({"type": "offcanvas-simulate-cliff-btn", "jurisdiction": ALL}, "n_clicks")],
+    prevent_initial_call=True,
+)
+def launch_cliff_simulator_from_offcanvas(btn_clicks):
+    """Switch to the Benefits Cliff Simulator pre-filled from the active offcanvas pilot."""
+    if not btn_clicks or not any(isinstance(c, int) and c > 0 for c in btn_clicks):
+        raise PreventUpdate
+    trigger_id = ctx.triggered_id
+    if not isinstance(trigger_id, dict) or trigger_id.get("type") != "offcanvas-simulate-cliff-btn":
+        raise PreventUpdate
+    jurisdiction = trigger_id.get("jurisdiction")
+    if not isinstance(jurisdiction, str) or jurisdiction not in ALLOWED_JURISDICTIONS:
+        raise PreventUpdate
+    return "tab-1", "cliff", jurisdiction, False
+
+
+@app.callback(
+    [
+        Output("cliff-state-select", "value"),
+        Output("cliff-household-size", "value"),
+        Output("cliff-stipend-input", "value"),
+        Output("cliff-default-stipend-note", "children"),
+    ],
+    [Input("cliff-pilot-preset", "value")],
+    prevent_initial_call=False,
+)
+def apply_cliff_pilot_preset(selected_preset):
+    """Pre-fill state, inferred household size, and monthly stipend from a selected pilot preset."""
+    if not isinstance(selected_preset, str) or selected_preset not in ALLOWED_JURISDICTIONS:
+        return dash.no_update, dash.no_update, dash.no_update, ""
+
+    matching_rows = df[df["Jurisdiction"] == selected_preset]
+    if matching_rows.empty:
+        return dash.no_update, dash.no_update, dash.no_update, ""
+
+    row = matching_rows.iloc[0]
+    state_code = extract_state_from_jurisdiction(selected_preset, rules=BENEFIT_RULES)
+    household_size = infer_household_size(row.get("Demographic"))
+    stipend, used_default = extract_pilot_stipend(
+        row.get("Monthly_Amount_Min"),
+        row.get("Monthly_Amount_Max"),
+    )
+
+    note = ""
+    if used_default:
+        note = dbc.Alert(
+            [
+                decorative_icon("bi bi-exclamation-triangle me-2"),
+                f"{selected_preset} does not list a fixed numeric recurring monthly stipend; "
+                f"defaulting cleanly to ${stipend:,}/mo for simulation.",
+            ],
+            color="warning",
+            className="small py-2 px-3 mb-0",
+        )
+    return state_code, household_size, stipend, note
+
+
+@app.callback(
+    [
+        Output("cliff-earned-income-value", "children"),
+        Output("cliff-simulator-chart", "figure"),
+        Output("cliff-summary", "children"),
+        Output("cliff-table", "children"),
+        Output("cliff-breakdown-table", "children"),
+    ],
+    [
+        Input("cliff-state-select", "value"),
+        Input("cliff-household-size", "value"),
+        Input("cliff-earned-income-slider", "value"),
+        Input("cliff-stipend-input", "value"),
+        Input("cliff-rule-mode", "value"),
+        Input("cliff-pilot-preset", "value"),
+        Input("primary-view-toggle", "value"),
+    ],
+)
+def update_benefits_cliff_simulator(
+    state_code=CLIFF_DEFAULT_STATE,
+    household_size=CLIFF_DEFAULT_HOUSEHOLD_SIZE,
+    earned_income=CLIFF_DEFAULT_EARNED_INCOME,
+    stipend=CLIFF_DEFAULT_STIPEND,
+    rule_mode=CLIFF_DEFAULT_RULE_MODE,
+    pilot_preset=CLIFF_DEFAULT_PILOT,
+    primary_view="cliff",
+):
+    """Render offline Benefits Cliff Simulator chart, summary, and synchronized breakdown table."""
+    valid_state = normalize_state_code(state_code, rules=BENEFIT_RULES)
+    valid_size = normalize_household_size(household_size)
+    valid_income = normalize_earned_income(earned_income)
+    valid_stipend = normalize_stipend(stipend)
+    valid_mode = normalize_rule_mode(rule_mode)
+
+    pilot_label = (
+        pilot_preset
+        if isinstance(pilot_preset, str) and pilot_preset in ALLOWED_JURISDICTIONS
+        else None
+    )
+
+    simulation = simulate_income_curve(
+        stipend=valid_stipend,
+        household_size=valid_size,
+        state_code=valid_state,
+        rules=BENEFIT_RULES,
+    )
+    snapshot = calculate_household_snapshot(
+        earned_income=valid_income,
+        stipend=valid_stipend,
+        household_size=valid_size,
+        state_code=valid_state,
+        rules=BENEFIT_RULES,
+    )
+    fig = build_benefits_cliff_figure(
+        simulation=simulation,
+        selected_earned_income=valid_income,
+        rule_mode=valid_mode,
+        pilot_label=pilot_label,
+    )
+    summary = render_summary_text(
+        build_benefits_cliff_summary_text(simulation, snapshot, rule_mode=valid_mode)
+    )
+    curve_df = build_benefits_cliff_curve_df(simulation)
+    companion_table = render_accessible_table(
+        curve_df,
+        caption=f"Monthly Net Household Resources by Earned Income ({snapshot['state_name']})",
+        columns=[
+            ("Earned_Income", "Monthly Earned Income"),
+            ("Baseline_Resources", "Baseline Resources"),
+            ("Counted_Resources", "Stipend Counted"),
+            ("Waived_Resources", "Stipend Waived"),
+            ("Waiver_Savings", "Waiver Savings"),
+        ],
+        max_rows=20,
+    )
+    breakdown_table = build_benefits_cliff_breakdown_table(snapshot, rule_mode=valid_mode)
+    return f"${valid_income:,}/mo", fig, summary, companion_table, breakdown_table
 
 
 @app.callback(
@@ -6728,12 +7202,16 @@ def hydrate_state_from_url(
         matching_rows = df[df["Jurisdiction"] == target_pilot]
         if not matching_rows.empty:
             next_pilot = target_pilot if target_pilot != cur_pilot else dash.no_update
-            next_offcanvas_open = True if not current_offcanvas_open else dash.no_update
-            next_offcanvas_content = (
-                build_offcanvas_content(matching_rows.iloc[0])
-                if (target_pilot != cur_pilot or not current_offcanvas_open)
-                else dash.no_update
-            )
+            if parsed["primary_view"] == "cliff":
+                next_offcanvas_open = False if current_offcanvas_open else dash.no_update
+                next_offcanvas_content = dash.no_update
+            else:
+                next_offcanvas_open = True if not current_offcanvas_open else dash.no_update
+                next_offcanvas_content = (
+                    build_offcanvas_content(matching_rows.iloc[0])
+                    if (target_pilot != cur_pilot or not current_offcanvas_open)
+                    else dash.no_update
+                )
         else:
             next_pilot = None if cur_pilot is not None else dash.no_update
             next_offcanvas_open = False if current_offcanvas_open else dash.no_update
@@ -6798,6 +7276,23 @@ def hydrate_state_from_url(
 
 
 @app.callback(
+    Output("cliff-pilot-preset", "value", allow_duplicate=True),
+    [Input("url", "search")],
+    [State("cliff-pilot-preset", "value")],
+    prevent_initial_call="initial_duplicate",
+)
+def hydrate_cliff_preset_from_url(search, current_preset=CLIFF_DEFAULT_PILOT):
+    """Hydrate the Benefits Cliff Simulator pilot preset when ``view=cliff`` and ``pilot=`` are in the URL."""
+    parsed = parse_url_state(search)
+    if parsed["primary_view"] != "cliff":
+        return dash.no_update
+    target_pilot = parsed["pilot"]
+    if target_pilot and target_pilot != current_preset:
+        return target_pilot
+    return dash.no_update
+
+
+@app.callback(
     Output("url", "search"),
     [
         Input("tabs", "active_tab"),
@@ -6817,6 +7312,7 @@ def hydrate_state_from_url(
         Input("launch-year-filter", "value"),
         Input("primary-view-toggle", "value"),
         Input("partner-layer-selector", "value"),
+        Input("cliff-pilot-preset", "value"),
     ],
     [State("url", "search")],
     prevent_initial_call=True,
@@ -6839,9 +7335,19 @@ def sync_state_to_url(
     launch_year_range=None,
     primary_view=DEFAULT_PRIMARY_VIEW,
     partner_layer=DEFAULT_PARTNER_LAYER,
+    cliff_pilot=None,
     current_search="",
 ):
     """Serialize non-default dashboard state to ``url.search`` without callback loops."""
+    if primary_view == "cliff":
+        effective_pilot = (
+            cliff_pilot
+            if isinstance(cliff_pilot, str) and cliff_pilot in ALLOWED_JURISDICTIONS
+            else (active_jurisdiction if offcanvas_is_open else None)
+        )
+    else:
+        effective_pilot = active_jurisdiction if offcanvas_is_open else None
+
     next_search = serialize_url_state(
         tab=active_tab,
         metric=selected_metric,
@@ -6849,7 +7355,7 @@ def sync_state_to_url(
         demos=selected_demos,
         funding=selected_funding,
         donut=donut_funding,
-        pilot=active_jurisdiction if offcanvas_is_open else None,
+        pilot=effective_pilot,
         compare=pinned_pilots,
         evaluated_only=evaluated_only,
         themes=selected_themes,
