@@ -18,7 +18,7 @@ An interactive **Plotly Dash + Bootstrap** intelligence dashboard tracking Guara
 
 ## Live Demo
 
-> **Status:** `pending_deployment` (see [`portfolio-metadata.json`](portfolio-metadata.json)). A verified public deployment URL has not yet been linked. Deploy to any WSGI-compatible Python host (such as Render, Railway, or Heroku) using `gunicorn app:server`. Once a public deployment URL is confirmed live, update `homepage_url` and `live_demo_status` in `portfolio-metadata.json`, link it here, and merge to `main` (which automatically runs [`.github/workflows/sync-metadata.yml`](.github/workflows/sync-metadata.yml) using a short-lived GitHub App token via `vars.DATA_REFRESH_APP_ID` / `secrets.DATA_REFRESH_APP_PRIVATE_KEY` with `Administration: write`, or optional fallback `secrets.METADATA_SYNC_TOKEN`); you can also trigger that workflow manually via `workflow_dispatch` or run `python scripts/sync_github_metadata.py --check-homepage` locally.
+> **Status:** `pending_deployment` (see [`portfolio-metadata.json`](portfolio-metadata.json)). A verified public deployment URL has not yet been linked. Deploy to any WSGI-compatible Python host (such as Render, Railway, or Heroku) using `gunicorn app:server`. Once a public deployment URL is confirmed live, update `homepage_url` and `live_demo_status` in `portfolio-metadata.json`, link it here, and merge to `main` (which automatically runs [`.github/workflows/sync-metadata.yml`](.github/workflows/sync-metadata.yml) using a short-lived GitHub App token via `vars.METADATA_SYNC_APP_ID` / `secrets.METADATA_SYNC_APP_PRIVATE_KEY` or `vars.DATA_REFRESH_APP_ID` / `secrets.DATA_REFRESH_APP_PRIVATE_KEY` with `Administration: write`, optional fallback `secrets.METADATA_SYNC_TOKEN`, or `--dry-run` with a warning annotation on `push` if credentials are not configured); you can also trigger a live sync manually via `workflow_dispatch` or verify locally with `python scripts/sync_github_metadata.py --dry-run` (or `--check-homepage`).
 
 ## Repository Contents
 
@@ -34,7 +34,7 @@ An interactive **Plotly Dash + Bootstrap** intelligence dashboard tracking Guara
 | `portfolio-metadata.json` | Standardized GitHub repository metadata manifest (`description`, `topics`, `homepage_url`, `entrypoint`, `live_demo_status`). |
 | `scripts/validate_readme_and_metadata.py` | Zero-dependency CI validator checking README structure and `portfolio-metadata.json`. |
 | `scripts/sync_github_metadata.py` | Script syncing `portfolio-metadata.json` to GitHub repository settings (automated via `sync-metadata.yml` or invoked manually). |
-| `.github/workflows/sync-metadata.yml` | Automated GitHub Actions workflow syncing `portfolio-metadata.json` on pushes to `main` touching metadata or sync files (and manual `workflow_dispatch`) using a short-lived GitHub App token (`Administration: write`) with optional `METADATA_SYNC_TOKEN` fallback. |
+| `.github/workflows/sync-metadata.yml` | Automated GitHub Actions workflow syncing `portfolio-metadata.json` on pushes to `main` touching metadata or sync files (falling back to `--dry-run` with a warning if App credentials are absent) and manual `workflow_dispatch` using a short-lived GitHub App token (`Administration: write`). |
 | `tests/` | Automated unit, accessibility, data validation, and security tests for the Dash application. |
 | `requirements.txt` | Pinned Python 3.11 dependencies. |
 | `LICENSE` | MIT License. |
