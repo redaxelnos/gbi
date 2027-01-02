@@ -8,6 +8,7 @@ Reads directly from `gbi_master_database.csv` (falling back to `data/gbi_program
 
 from __future__ import annotations
 
+import base64
 import csv
 import datetime
 import html
@@ -50,6 +51,50 @@ PILOT_EVALUATIONS_FILENAME = os.path.join(BASE_DIR, "data", "pilot_evaluations.j
 MASTER_EXPANSION_FILENAME = os.path.join(BASE_DIR, "data", "national_pilots_master.json")
 PILOT_SYNC_REPORT_FILENAME = os.path.join(BASE_DIR, "data", "pilot_directory_sync_report.json")
 STALE_THRESHOLD_DAYS = 180
+DEFAULT_VIABILITY_WEIGHT_PCT = 60
+DEFAULT_AUDIT_WEIGHT_PCT = 0
+DEFAULT_BRAND_ORG = "GBI Strategic Evaluation Engine"
+DEFAULT_BRAND_SUBTITLE = "Institutional Partnership, Capital Underwriting & Policy Evaluation"
+MAX_LOGO_UPLOAD_BYTES = 2 * 1024 * 1024
+
+INSTITUTIONAL_THEMES: dict[str, dict[str, str]] = {
+    "Institutional Emerald": {
+        "primary": "#0f6b58",
+        "primary_dark": "#134e4a",
+        "gradient": "linear-gradient(135deg, #0f172a 0%, #134e4a 100%)",
+        "eyebrow": "#99f6e4",
+        "soft": "#ecfdf5",
+        "border_soft": "#a7f3d0",
+        "text_on_soft": "#065f46",
+    },
+    "Private Bank Navy": {
+        "primary": "#1e3a8a",
+        "primary_dark": "#172554",
+        "gradient": "linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)",
+        "eyebrow": "#bfdbfe",
+        "soft": "#eff6ff",
+        "border_soft": "#bfdbfe",
+        "text_on_soft": "#1e3a8a",
+    },
+    "Executive Slate": {
+        "primary": "#334155",
+        "primary_dark": "#1e293b",
+        "gradient": "linear-gradient(135deg, #0f172a 0%, #334155 100%)",
+        "eyebrow": "#cbd5e1",
+        "soft": "#f1f5f9",
+        "border_soft": "#cbd5e1",
+        "text_on_soft": "#1e293b",
+    },
+    "Civic Burgundy": {
+        "primary": "#881337",
+        "primary_dark": "#4c0519",
+        "gradient": "linear-gradient(135deg, #1f1218 0%, #881337 100%)",
+        "eyebrow": "#fecdd3",
+        "soft": "#fff1f2",
+        "border_soft": "#fecdd3",
+        "text_on_soft": "#881337",
+    },
+}
 
 SOFTWARE_INTAKE_PLATFORMS = {
     "AidKit",
@@ -78,96 +123,21 @@ GOV_INTAKE_AGENCIES = {
 }
 
 BASELINE_STATE_LEGAL_RISK: dict[str, dict] = {
-    "IA": {
-        "status": "Statutory Ban",
-        "deduction": 100,
-        "note": "Iowa HF 2319 prohibits local guaranteed income programs.",
-        "active_bills": [],
-    },
-    "SD": {
-        "status": "Statutory Ban",
-        "deduction": 100,
-        "note": "South Dakota enacted statutory restriction on local UBI/GBI.",
-        "active_bills": [],
-    },
-    "ID": {
-        "status": "Statutory Ban",
-        "deduction": 100,
-        "note": "Idaho enacted statutory restriction on local guaranteed income.",
-        "active_bills": [],
-    },
-    "AR": {
-        "status": "Statutory Ban",
-        "deduction": 100,
-        "note": "Arkansas enacted statutory restriction on municipal GBI.",
-        "active_bills": [],
-    },
-    "TX": {
-        "status": "Active Litigation / Injunction",
-        "deduction": 80,
-        "note": "Texas AG & Supreme Court gift-clause challenges halted public pilots.",
-        "active_bills": [],
-    },
-    "MO": {
-        "status": "State Scrutiny / Preemption Risk",
-        "deduction": 20,
-        "note": "Recurring state preemption proposals targeting municipal cash pilots.",
-        "active_bills": [],
-    },
-    "AL": {
-        "status": "State Opposition Risk",
-        "deduction": 20,
-        "note": "Hostile state environment for public cash; private philanthropy preferred.",
-        "active_bills": [],
-    },
-    "SC": {
-        "status": "Preemption Risk",
-        "deduction": 18,
-        "note": "State-level legislative scrutiny on municipal unconditional cash.",
-        "active_bills": [],
-    },
-    "NC": {
-        "status": "Preemption Risk",
-        "deduction": 20,
-        "note": "Dillon's Rule constraints require careful statutory framing.",
-        "active_bills": [],
-    },
-    "GA": {
-        "status": "State Opposition Risk",
-        "deduction": 15,
-        "note": "Private philanthropic models bypass state restrictions.",
-        "active_bills": [],
-    },
-    "FL": {
-        "status": "State Opposition Risk",
-        "deduction": 15,
-        "note": "Private nonprofit models bypass state preemption scrutiny.",
-        "active_bills": [],
-    },
-    "MS": {
-        "status": "Preemption Risk",
-        "deduction": 15,
-        "note": "Private philanthropic funding structure recommended.",
-        "active_bills": [],
-    },
-    "VA": {
-        "status": "Dillon's Rule Scrutiny",
-        "deduction": 10,
-        "note": "Dillon's Rule authority check needed for public municipal funds.",
-        "active_bills": [],
-    },
-    "PA": {
-        "status": "Moderate Regulatory Friction",
-        "deduction": 8,
-        "note": "Requires state TANF/SNAP benefit waiver coordination.",
-        "active_bills": [],
-    },
-    "MD": {
-        "status": "Low Preemption Risk",
-        "deduction": 5,
-        "note": "Requires state public-benefit disregard verification.",
-        "active_bills": [],
-    },
+    "IA": {"status": "Statutory Ban", "deduction": 100, "note": "Iowa HF 2319 prohibits local guaranteed income programs.", "active_bills": []},
+    "SD": {"status": "Statutory Ban", "deduction": 100, "note": "South Dakota enacted statutory restriction on local UBI/GBI.", "active_bills": []},
+    "ID": {"status": "Statutory Ban", "deduction": 100, "note": "Idaho enacted statutory restriction on local guaranteed income.", "active_bills": []},
+    "AR": {"status": "Statutory Ban", "deduction": 100, "note": "Arkansas enacted statutory restriction on municipal GBI.", "active_bills": []},
+    "TX": {"status": "Active Litigation / Injunction", "deduction": 80, "note": "Texas AG & Supreme Court gift-clause challenges halted public pilots.", "active_bills": []},
+    "MO": {"status": "State Scrutiny / Preemption Risk", "deduction": 20, "note": "Recurring state preemption proposals targeting municipal cash pilots.", "active_bills": []},
+    "AL": {"status": "State Opposition Risk", "deduction": 20, "note": "Hostile state environment for public cash; private philanthropy preferred.", "active_bills": []},
+    "SC": {"status": "Preemption Risk", "deduction": 18, "note": "State-level legislative scrutiny on municipal unconditional cash.", "active_bills": []},
+    "NC": {"status": "Preemption Risk", "deduction": 20, "note": "Dillon's Rule constraints require careful statutory framing.", "active_bills": []},
+    "GA": {"status": "State Opposition Risk", "deduction": 15, "note": "Private philanthropic models bypass state restrictions.", "active_bills": []},
+    "FL": {"status": "State Opposition Risk", "deduction": 15, "note": "Private nonprofit models bypass state preemption scrutiny.", "active_bills": []},
+    "MS": {"status": "Preemption Risk", "deduction": 15, "note": "Private philanthropic funding structure recommended.", "active_bills": []},
+    "VA": {"status": "Dillon's Rule Scrutiny", "deduction": 10, "note": "Dillon's Rule authority check needed for public municipal funds.", "active_bills": []},
+    "PA": {"status": "Moderate Regulatory Friction", "deduction": 8, "note": "Requires state TANF/SNAP benefit waiver coordination.", "active_bills": []},
+    "MD": {"status": "Low Preemption Risk", "deduction": 5, "note": "Requires state public-benefit disregard verification.", "active_bills": []},
 }
 
 REQUIRED_COLUMNS = (
@@ -389,30 +359,18 @@ POLICY_GLOSSARY = [
 ]
 
 _MONTH_MAP: dict[str, int] = {
-    "jan": 1,
-    "january": 1,
-    "feb": 2,
-    "february": 2,
-    "mar": 3,
-    "march": 3,
-    "apr": 4,
-    "april": 4,
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
     "may": 5,
-    "jun": 6,
-    "june": 6,
-    "jul": 7,
-    "july": 7,
-    "aug": 8,
-    "august": 8,
-    "sep": 9,
-    "sept": 9,
-    "september": 9,
-    "oct": 10,
-    "october": 10,
-    "nov": 11,
-    "november": 11,
-    "dec": 12,
-    "december": 12,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
 }
 
 _MONTH_YEAR_RE = re.compile(r"^([A-Za-z]+)\s+(\d{4})$")
@@ -517,6 +475,102 @@ def _derive_funding_track_2027(funding_cat: object, funding_detail: object, name
     if fc == "Private Philanthropy":
         return "Private Philanthropy"
     return fc or "Pending / Seeking Funds"
+
+
+def _extract_org_initials(org_name: str) -> str:
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", (org_name or "").strip()) if w]
+    if not words:
+        return "GBI"
+    if len(words) == 1:
+        return words[0][:3].upper()
+    return "".join(w[0].upper() for w in words[:3])
+
+
+def _build_monogram_seal_data_uri(org_name: str, primary_hex: str, eyebrow_hex: str) -> str:
+    """Create a crisp offline SVG institutional seal encoded as a base64 data URI."""
+    initials = html.escape(_extract_org_initials(org_name))
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
+        f'<rect x="2" y="2" width="60" height="60" rx="12" fill="{primary_hex}" '
+        f'stroke="{eyebrow_hex}" stroke-width="2.5"/>'
+        f'<rect x="7" y="7" width="50" height="50" rx="8" fill="none" '
+        f'stroke="{eyebrow_hex}" stroke-opacity="0.45" stroke-width="1"/>'
+        f'<text x="32" y="38" text-anchor="middle" font-family="Georgia, serif" '
+        f'font-size="20" font-weight="700" letter-spacing="1" fill="#ffffff">{initials}</text>'
+        "</svg>"
+    )
+    b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    return f"data:image/svg+xml;base64,{b64}"
+
+
+def _encode_uploaded_logo(uploaded_file) -> str | None:
+    """Safely encode an uploaded PNG/JPG/SVG file as a base64 data URI (<= 2 MB)."""
+    if uploaded_file is None:
+        return None
+    raw_bytes = uploaded_file.getvalue()
+    if not raw_bytes or len(raw_bytes) > MAX_LOGO_UPLOAD_BYTES:
+        return None
+    fname = str(getattr(uploaded_file, "name", "")).lower()
+    if fname.endswith(".png"):
+        mime = "image/png"
+    elif fname.endswith((".jpg", ".jpeg")):
+        mime = "image/jpeg"
+    elif fname.endswith(".svg"):
+        mime = "image/svg+xml"
+    else:
+        return None
+    b64 = base64.b64encode(raw_bytes).decode("ascii")
+    return f"data:{mime};base64,{b64}"
+
+
+def build_brand_profile(
+    org_name: str = DEFAULT_BRAND_ORG,
+    subtitle: str = DEFAULT_BRAND_SUBTITLE,
+    prepared_for: str = "",
+    theme_name: str = "Institutional Emerald",
+    logo_data_uri: str | None = None,
+) -> dict[str, str]:
+    """Assemble validated institutional branding tokens + offline logo URI."""
+    clean_org = (org_name or "").strip() or DEFAULT_BRAND_ORG
+    clean_sub = (subtitle or "").strip() or DEFAULT_BRAND_SUBTITLE
+    clean_prep = (prepared_for or "").strip()
+    resolved_theme_name = (
+        theme_name if theme_name in INSTITUTIONAL_THEMES else "Institutional Emerald"
+    )
+    theme = INSTITUTIONAL_THEMES[resolved_theme_name]
+    seal_uri = logo_data_uri or _build_monogram_seal_data_uri(
+        clean_org, theme["primary"], theme["eyebrow"]
+    )
+    return {
+        "org_name": clean_org,
+        "subtitle": clean_sub,
+        "prepared_for": clean_prep,
+        "theme_name": resolved_theme_name,
+        "primary": theme["primary"],
+        "primary_dark": theme["primary_dark"],
+        "gradient": theme["gradient"],
+        "eyebrow": theme["eyebrow"],
+        "soft": theme["soft"],
+        "border_soft": theme["border_soft"],
+        "text_on_soft": theme["text_on_soft"],
+        "logo_uri": seal_uri,
+        "has_custom_logo": "1" if logo_data_uri else "0",
+    }
+
+
+def apply_custom_opportunity_weights(
+    dataframe: pd.DataFrame,
+    viability_weight_pct: int = DEFAULT_VIABILITY_WEIGHT_PCT,
+) -> pd.DataFrame:
+    """Return a copy of the dataset with Opportunity_Score computed from custom Viability/Need weights."""
+    v_pct = max(0, min(100, int(viability_weight_pct)))
+    v_w = v_pct / 100.0
+    n_w = (100 - v_pct) / 100.0
+    out = dataframe.copy()
+    out["Opportunity_Score"] = (
+        (out["Viability_Score"] * v_w) + (out["Need_Index"] * n_w)
+    ).round(1)
+    return out
 
 
 def _last_day_of_month(year: int, month: int) -> int:
@@ -695,7 +749,9 @@ def load_dataset(
 
     missing_columns = [col for col in REQUIRED_COLUMNS if col not in dataframe.columns]
     if missing_columns:
-        raise ValueError(f"Dataset is missing required column(s): {', '.join(missing_columns)}")
+        raise ValueError(
+            f"Dataset is missing required column(s): {', '.join(missing_columns)}"
+        )
 
     # Merge unified national_pilots_master.json expansion & post-ARPA status overrides if present
     if "Program_Era" not in dataframe.columns:
@@ -713,8 +769,9 @@ def load_dataset(
                     idx_mask = dataframe["Jurisdiction"] == j_name
                     if idx_mask.any():
                         for col_k, col_v in patch.items():
-                            if col_k in dataframe.columns:
-                                dataframe.loc[idx_mask, col_k] = col_v
+                            if col_k not in dataframe.columns:
+                                dataframe[col_k] = None
+                            dataframe.loc[idx_mask, col_k] = col_v
 
             additions = supp.get("additional_programs", []) if isinstance(supp, dict) else []
             if isinstance(additions, list) and additions:
@@ -730,14 +787,18 @@ def load_dataset(
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
             pass
 
-    dataframe["Program_Era"] = dataframe["Program_Era"].fillna("Modern Pilot (2018+)").astype(str)
+    dataframe["Program_Era"] = (
+        dataframe["Program_Era"].fillna("Modern Pilot (2018+)").astype(str)
+    )
     dataframe["Vendor_Type_Intake"] = [
         _classify_intake_vendor_type(v) for v in dataframe["Intake_Partner"]
     ]
     if "Funding_Track_2027" not in dataframe.columns:
         dataframe["Funding_Track_2027"] = None
     dataframe["Funding_Track_2027"] = [
-        str(ft).strip() if _is_populated(ft) else _derive_funding_track_2027(fc, fd, nm)
+        str(ft).strip()
+        if _is_populated(ft)
+        else _derive_funding_track_2027(fc, fd, nm)
         for ft, fc, fd, nm in zip(
             dataframe["Funding_Track_2027"],
             dataframe["Funding_Category"],
@@ -917,11 +978,7 @@ def filter_dataframe(
     modern_only: bool = True,
 ) -> pd.DataFrame:
     statuses = list(selected_statuses)
-    demos = (
-        list(selected_demos)
-        if selected_demos
-        else base_df["Demographic"].dropna().unique().tolist()
-    )
+    demos = list(selected_demos) if selected_demos else base_df["Demographic"].dropna().unique().tolist()
     funding = (
         list(selected_funding)
         if selected_funding
@@ -955,7 +1012,9 @@ def filter_dataframe(
         cohort_mask = (
             base_df["Cohort_Size"].between(cohort_low, cohort_high, inclusive="both") | is_hist
         )
-        year_mask = base_df["Launch_Year"].between(year_low, year_high, inclusive="both") | is_hist
+        year_mask = (
+            base_df["Launch_Year"].between(year_low, year_high, inclusive="both") | is_hist
+        )
     eval_mask = (
         base_df["Effectiveness_Score"].notna()
         if evaluated_only
@@ -1228,6 +1287,8 @@ def compute_pilot_audit_profile(
     legal_risk_data: dict | None = None,
     evaluations_lookup: dict[str, dict] | None = None,
     economic_context: dict | None = None,
+    viability_weight_pct: int = DEFAULT_VIABILITY_WEIGHT_PCT,
+    audit_weight_pct: int = DEFAULT_AUDIT_WEIGHT_PCT,
 ) -> dict[str, object]:
     """Compute a deterministic, bank-grade audit & scrutiny profile for a single pilot record."""
     jurisdiction = str(row.get("Jurisdiction", "Unknown")).strip()
@@ -1348,9 +1409,7 @@ def compute_pilot_audit_profile(
             "Non-standard or tiered payment structure; unit-cost comparisons require cadence review."
         )
     if not is_fresh:
-        risk_flags.append(
-            f"Verification date ({verified_date}) exceeds 180-day freshness threshold."
-        )
+        risk_flags.append(f"Verification date ({verified_date}) exceeds 180-day freshness threshold.")
     if not risk_flags:
         risk_flags.append(
             "No material provenance, vendor-disclosure, or post-ARPA compliance gaps flagged."
@@ -1359,6 +1418,44 @@ def compute_pilot_audit_profile(
     macro_ctx = _lookup_launch_macro_context(
         row.get("Launch_Year"), row.get("Timeline_Start"), economic_context
     )
+
+    v_pct = max(0, min(100, int(viability_weight_pct)))
+    n_pct = 100 - v_pct
+    a_pct = max(0, min(30, int(audit_weight_pct)))
+    need_v = float(row["Need_Index"]) if _is_populated(row.get("Need_Index")) else None
+    viab_v = float(row["Viability_Score"]) if _is_populated(row.get("Viability_Score")) else None
+    if viab_v is not None and need_v is not None:
+        weighted_opp = round((viab_v * (v_pct / 100.0)) + (need_v * (n_pct / 100.0)), 1)
+    elif _is_populated(row.get("Opportunity_Score")):
+        weighted_opp = float(row["Opportunity_Score"])
+    else:
+        weighted_opp = None
+
+    if weighted_opp is not None:
+        if a_pct > 0:
+            eff_v = (v_pct / 100.0) * (1.0 - a_pct / 100.0)
+            eff_n = (n_pct / 100.0) * (1.0 - a_pct / 100.0)
+            eff_a = a_pct / 100.0
+            decision_score = round(
+                (weighted_opp * (1.0 - eff_a)) + (float(completeness_pct) * eff_a), 1
+            )
+            score_formula = (
+                f"({viab_v:.0f} x {eff_v:.2f}) + ({need_v:.0f} x {eff_n:.2f}) + "
+                f"(Audit {completeness_pct}% x {eff_a:.2f}) = {decision_score}"
+                if (viab_v is not None and need_v is not None)
+                else f"Weighted Decision Score = {decision_score}"
+            )
+        else:
+            decision_score = weighted_opp
+            score_formula = (
+                f"({viab_v:.0f} x {v_pct / 100.0:.2f}) + ({need_v:.0f} x {n_pct / 100.0:.2f}) "
+                f"= {decision_score}"
+                if (viab_v is not None and need_v is not None)
+                else f"Opportunity Score = {decision_score}"
+            )
+    else:
+        decision_score = None
+        score_formula = "N/A"
 
     return {
         "jurisdiction": jurisdiction,
@@ -1390,9 +1487,12 @@ def compute_pilot_audit_profile(
         "viability_score": (
             float(row["Viability_Score"]) if _is_populated(row.get("Viability_Score")) else None
         ),
-        "opportunity_score": (
-            float(row["Opportunity_Score"]) if _is_populated(row.get("Opportunity_Score")) else None
-        ),
+        "opportunity_score": weighted_opp,
+        "decision_score": decision_score,
+        "score_formula": score_formula,
+        "viability_weight_pct": v_pct,
+        "need_weight_pct": n_pct,
+        "audit_weight_pct": a_pct,
         "effectiveness_score": (
             float(row["Effectiveness_Score"])
             if _is_populated(row.get("Effectiveness_Score"))
@@ -1597,6 +1697,9 @@ def build_executive_comparison_html(
     legal_risk_data: dict | None = None,
     evaluations_list: list[dict] | None = None,
     economic_context: dict | None = None,
+    brand: dict[str, str] | None = None,
+    viability_weight_pct: int = DEFAULT_VIABILITY_WEIGHT_PCT,
+    audit_weight_pct: int = DEFAULT_AUDIT_WEIGHT_PCT,
 ) -> str:
     """Generate a self-contained, bank-grade HTML Executive Comparative Decision Dossier."""
     pinned_df = get_pinned_dataframe(base_df, pinned_pilots)
@@ -1608,12 +1711,23 @@ def build_executive_comparison_html(
         for e in (evaluations_list or [])
         if isinstance(e, dict) and e.get("jurisdiction")
     }
+    active_brand = brand or build_brand_profile()
+    v_pct = max(0, min(100, int(viability_weight_pct)))
+    n_pct = 100 - v_pct
+    a_pct = max(0, min(30, int(audit_weight_pct)))
+    weight_summary = (
+        f"{v_pct}% Viability / {n_pct}% Need (Audit Blend: {a_pct}%)"
+        if a_pct > 0
+        else f"{v_pct}% Viability / {n_pct}% Need"
+    )
     profiles = [
         compute_pilot_audit_profile(
             row,
             legal_risk_data=legal_risk_data,
             evaluations_lookup=eval_lookup,
             economic_context=economic_context,
+            viability_weight_pct=v_pct,
+            audit_weight_pct=a_pct,
         )
         for _, row in pinned_df.iterrows()
     ]
@@ -1625,22 +1739,22 @@ def build_executive_comparison_html(
     ]
     total_outlay_str = _format_compact_usd(sum(calc_outlays)) if calc_outlays else "N/A"
     opp_scores = [
-        float(p["opportunity_score"]) for p in profiles if p["opportunity_score"] is not None
+        float(p["decision_score"]) for p in profiles if p["decision_score"] is not None
     ]
     avg_opp_str = f"{sum(opp_scores) / len(opp_scores):.1f} / 100" if opp_scores else "N/A"
     avg_prov_pct = round(sum(int(p["completeness_pct"]) for p in profiles) / len(profiles))
     ranked_profiles = sorted(
         profiles,
         key=lambda p: (
-            p["opportunity_score"] if p["opportunity_score"] is not None else -1.0,
+            p["decision_score"] if p["decision_score"] is not None else -1.0,
             int(p["completeness_pct"]),
         ),
         reverse=True,
     )
     top_rec = ranked_profiles[0]
     top_opp_str = (
-        f"{_format_score(top_rec['opportunity_score'])}/100"
-        if top_rec["opportunity_score"] is not None
+        f"{_format_score(top_rec['decision_score'])}/100"
+        if top_rec["decision_score"] is not None
         else "N/A"
     )
 
@@ -1666,8 +1780,8 @@ def build_executive_comparison_html(
     cards_html = []
     for rank_idx, prof in enumerate(ranked_profiles, start=1):
         opp_txt = (
-            f"{_format_score(prof['opportunity_score'])} / 100"
-            if prof["opportunity_score"] is not None
+            f"{_format_score(prof['decision_score'])} / 100"
+            if prof["decision_score"] is not None
             else "N/A"
         )
         outlay_txt = (
@@ -1686,27 +1800,23 @@ def build_executive_comparison_html(
         tier_cls = {"tier1": "badge-green", "tier2": "badge-amber", "tier3": "badge-red"}[
             str(prof["tier_code"])
         ]
-        formula_str = (
-            f"({prof['viability_score']} x 0.6) + ({prof['need_index']} x 0.4) = {prof['opportunity_score']}"
-            if (prof["viability_score"] is not None and prof["need_index"] is not None)
-            else "N/A"
-        )
+        formula_str = str(prof["score_formula"])
         cards_html.append(
             f"""
             <div class="card">
               <div class="card-head">
                 <span class="rank-pill">Rank #{rank_idx}</span>
-                <span class="badge {tier_cls}">{_e(prof["confidence_tier"])} ({prof["checks_passed"]}/{prof["checks_total"]})</span>
+                <span class="badge {tier_cls}">{_e(prof['confidence_tier'])} ({prof['checks_passed']}/{prof['checks_total']})</span>
               </div>
-              <h3>{_e(prof["jurisdiction"])}</h3>
-              <div class="meta-line">{_e(prof["status"])} &middot; {_e(prof["demographic"])} &middot; {_e(prof["timeline"])}</div>
+              <h3>{_e(prof['jurisdiction'])}</h3>
+              <div class="meta-line">{_e(prof['status'])} &middot; {_e(prof['demographic'])} &middot; {_e(prof['timeline'])}</div>
               <div class="card-kpis">
                 <div><span class="lbl">Opportunity Score</span><strong>{opp_txt}</strong><small>{html.escape(formula_str)}</small></div>
-                <div><span class="lbl">Implied Direct Cash</span><strong>{html.escape(outlay_txt)}</strong><small>Cohort: {cohort_fmt} @ {_e(prof["disbursement_monthly"])}</small></div>
+                <div><span class="lbl">Implied Direct Cash</span><strong>{html.escape(outlay_txt)}</strong><small>Cohort: {cohort_fmt} @ {_e(prof['disbursement_monthly'])}</small></div>
               </div>
               <div class="badge-row">
-                <span class="badge {sev_cls}">Legal ({_e(prof["state_abbr"])}): {_e(prof["legal_severity"])}</span>
-                <span class="badge {arpa_cls}">{_e(prof["replicability_2027"])}</span>
+                <span class="badge {sev_cls}">Legal ({_e(prof['state_abbr'])}): {_e(prof['legal_severity'])}</span>
+                <span class="badge {arpa_cls}">{_e(prof['replicability_2027'])}</span>
               </div>
             </div>
             """
@@ -1742,11 +1852,9 @@ def build_executive_comparison_html(
                 ("Published Timeline", lambda p: _e(p["timeline"])),
                 (
                     "Parsed Duration (Months)",
-                    lambda p: (
-                        f"{p['duration_months']} months"
-                        if p["duration_months"]
-                        else '<span class="muted">Milestone / Open</span>'
-                    ),
+                    lambda p: f"{p['duration_months']} months"
+                    if p["duration_months"]
+                    else '<span class="muted">Milestone / Open</span>',
                 ),
                 ("Launch-Quarter BLS Macro Context", _fmt_macro_cell),
             ],
@@ -1761,11 +1869,9 @@ def build_executive_comparison_html(
                 ("Disclosed Monthly Transfer", lambda p: _e(p["disbursement_monthly"])),
                 (
                     "Implied Direct Cash Outlay",
-                    lambda p: (
-                        f"${p['implied_direct_usd']:,}"
-                        if p["implied_direct_usd"] is not None
-                        else '<span class="muted">Not calculable</span>'
-                    ),
+                    lambda p: f"${p['implied_direct_usd']:,}"
+                    if p["implied_direct_usd"] is not None
+                    else '<span class="muted">Not calculable</span>',
                 ),
                 ("Benchmark Admin Overhead (10%-15%)", _fmt_admin_cell),
                 ("2027 Post-ARPA Funding Track", lambda p: _e(p["replicability_2027"])),
@@ -1777,9 +1883,7 @@ def build_executive_comparison_html(
             [
                 (
                     "State Legal Climate",
-                    lambda p: (
-                        f"{_e(p['state_abbr'])}: {_e(p['legal_status'])} (Severity: {_e(p['legal_severity'])})"
-                    ),
+                    lambda p: f"{_e(p['state_abbr'])}: {_e(p['legal_status'])} (Severity: {_e(p['legal_severity'])})",
                 ),
                 (
                     "Tracked State GBI Bills (LegiScan)",
@@ -1788,32 +1892,26 @@ def build_executive_comparison_html(
                 (
                     "Structural Need Index (40% wt)",
                     lambda p: (
-                        (
-                            f"<strong>{_format_score(p['need_index'])}/100</strong><br>"
-                            f"<small>{_e(p['need_math'])}</small>"
-                        )
-                        if p["need_index"] is not None
-                        else "N/A"
-                    ),
+                        f"<strong>{_format_score(p['need_index'])}/100</strong><br>"
+                        f"<small>{_e(p['need_math'])}</small>"
+                    )
+                    if p["need_index"] is not None
+                    else "N/A",
                 ),
                 (
                     "Launch Viability Score (60% wt)",
                     lambda p: (
-                        (
-                            f"<strong>{_format_score(p['viability_score'])}/100</strong><br>"
-                            f"<small>{_e(p['viability_math'])}</small>"
-                        )
-                        if p["viability_score"] is not None
-                        else "N/A"
-                    ),
+                        f"<strong>{_format_score(p['viability_score'])}/100</strong><br>"
+                        f"<small>{_e(p['viability_math'])}</small>"
+                    )
+                    if p["viability_score"] is not None
+                    else "N/A",
                 ),
                 (
                     "Composite Opportunity Score",
-                    lambda p: (
-                        f"<strong>{_format_score(p['opportunity_score'])} / 100</strong>"
-                        if p["opportunity_score"] is not None
-                        else "N/A"
-                    ),
+                    lambda p: f"<strong>{_format_score(p['opportunity_score'])} / 100</strong>"
+                    if p["opportunity_score"] is not None
+                    else "N/A",
                 ),
             ],
         ),
@@ -1822,9 +1920,7 @@ def build_executive_comparison_html(
             [
                 (
                     "Intake Partner / Platform",
-                    lambda p: (
-                        f"{_e(p['intake_partner'])} <small>({_e(p['vendor_type_intake'])})</small>"
-                    ),
+                    lambda p: f"{_e(p['intake_partner'])} <small>({_e(p['vendor_type_intake'])})</small>",
                 ),
                 ("Disbursement / Payment Rail", lambda p: _e(p["disbursement_partner"])),
                 ("Vendor Selection Rationale", lambda p: _e(p["vendor_rationale"])),
@@ -1836,11 +1932,9 @@ def build_executive_comparison_html(
             [
                 (
                     "Effectiveness Score",
-                    lambda p: (
-                        f"<strong>{_format_score(p['effectiveness_score'])} / 100</strong>"
-                        if p["effectiveness_score"] is not None
-                        else '<span class="muted">Not yet evaluated</span>'
-                    ),
+                    lambda p: f"<strong>{_format_score(p['effectiveness_score'])} / 100</strong>"
+                    if p["effectiveness_score"] is not None
+                    else '<span class="muted">Not yet evaluated</span>',
                 ),
                 ("Study Design & Evaluator", _fmt_eval_design),
                 (
@@ -1869,14 +1963,14 @@ def build_executive_comparison_html(
     for p in profiles:
         checks_badges = "".join(
             f'<span class="chk {"chk-pass" if ok else "chk-fail"}">'
-            f"{'&#10003;' if ok else '&#10007;'} {html.escape(cname)}</span>"
+            f'{"&#10003;" if ok else "&#10007;"} {html.escape(cname)}</span>'
             for cname, ok in p["checks"].items()
         )
         flags_list = "".join(f"<li>{html.escape(flg)}</li>" for flg in p["risk_flags"])
         scrutiny_rows_html.append(
             f"""
             <tr>
-              <td><strong>{_e(p["jurisdiction"])}</strong><br><small>{_e(p["confidence_tier"])} ({p["completeness_pct"]}%)</small></td>
+              <td><strong>{_e(p['jurisdiction'])}</strong><br><small>{_e(p['confidence_tier'])} ({p['completeness_pct']}%)</small></td>
               <td><div class="chk-grid">{checks_badges}</div></td>
               <td><ul class="risk-list">{flags_list}</ul></td>
             </tr>
@@ -1899,10 +1993,10 @@ def build_executive_comparison_html(
         citation_rows_html.append(
             f"""
             <tr>
-              <td><strong>{_e(p["jurisdiction"])}</strong></td>
-              <td>{_e(p["last_verified_date"])} {fresh_tag}</td>
-              <td>{_link(p["source_url"], p["source_url"] or "N/A")}</td>
-              <td>{_link(best_eval_url, best_eval_url or "N/A")}</td>
+              <td><strong>{_e(p['jurisdiction'])}</strong></td>
+              <td>{_e(p['last_verified_date'])} {fresh_tag}</td>
+              <td>{_link(p['source_url'], p['source_url'] or 'N/A')}</td>
+              <td>{_link(best_eval_url, best_eval_url or 'N/A')}</td>
             </tr>
             """
         )
@@ -1924,8 +2018,8 @@ def build_executive_comparison_html(
       --border: #cbd5e1;
       --bg: #f8fafc;
       --card: #ffffff;
-      --emerald: #0f6b58;
-      --emerald-soft: #ecfdf5;
+      --emerald: {active_brand['primary']};
+      --emerald-soft: {active_brand['soft']};
       --amber: #b45309;
       --amber-soft: #fffbeb;
       --red: #b91c1c;
@@ -1943,19 +2037,34 @@ def build_executive_comparison_html(
     }}
     .wrap {{ max-width: 1180px; margin: 0 auto; }}
     .masthead {{
-      background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+      background: {active_brand['gradient']};
       color: #ffffff;
-      padding: 28px 32px;
+      padding: 26px 32px;
       border-radius: 12px;
       margin-bottom: 20px;
+    }}
+    .masthead-top {{
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      margin-bottom: 12px;
+    }}
+    .brand-logo {{
+      width: 58px;
+      height: 58px;
+      object-fit: contain;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.96);
+      padding: 4px;
+      flex-shrink: 0;
     }}
     .masthead .eyebrow {{
       text-transform: uppercase;
       letter-spacing: 0.08em;
       font-size: 11px;
       font-weight: 700;
-      color: #99f6e4;
-      margin-bottom: 6px;
+      color: {active_brand['eyebrow']};
+      margin-bottom: 4px;
     }}
     .masthead h1 {{ margin: 0 0 8px 0; font-size: 24px; line-height: 1.25; }}
     .masthead .sub {{ color: #e2e8f0; margin: 0 0 14px 0; font-size: 13.5px; }}
@@ -2084,14 +2193,20 @@ def build_executive_comparison_html(
 <body>
   <div class="wrap">
     <header class="masthead">
-      <div class="eyebrow">Guaranteed Basic Income (GBI) Strategic Evaluation Engine &middot; Institutional Decision Dossier</div>
-      <h1>Executive Comparative Decision Analysis ({len(profiles)} Selected Jurisdictions)</h1>
-      <p class="sub">Bank-grade side-by-side underwriting of capital scale, post-ARPA 2027 replicability, state preemption risk, operational vendor stack, and empirical RCT outcomes.</p>
+      <div class="masthead-top">
+        <img class="brand-logo" src="{active_brand['logo_uri']}" alt="{html.escape(active_brand['org_name'])} Logo" />
+        <div>
+          <div class="eyebrow">{html.escape(active_brand['org_name'])} &middot; Institutional Decision Dossier</div>
+          <h1>Executive Comparative Decision Analysis ({len(profiles)} Selected Jurisdictions)</h1>
+          <p class="sub">{html.escape(active_brand['subtitle'])}{f" &middot; Prepared for {html.escape(active_brand['prepared_for'])}" if active_brand['prepared_for'] else ""}</p>
+        </div>
+      </div>
       <div class="meta-strip">
         <span><strong>Generated:</strong> {generated_utc}</span>
+        <span><strong>Scoring Model:</strong> {html.escape(weight_summary)}</span>
         <span><strong>Latest Dataset Verification:</strong> {_e(latest_verified_date)}</span>
         <span><strong>Macro Reference (BLS):</strong> {html.escape(latest_macro_txt)}</span>
-        <span><strong>Top Composite Ranked:</strong> {_e(top_rec["jurisdiction"])} ({top_opp_str})</span>
+        <span><strong>Top Ranked:</strong> {_e(top_rec['jurisdiction'])} ({top_opp_str})</span>
       </div>
     </header>
 
@@ -2103,7 +2218,7 @@ def build_executive_comparison_html(
       <div class="kpi"><div class="k-lbl">Jurisdictions Compared</div><div class="k-val">{len(profiles)}</div><div class="k-sub">Deterministic side-by-side cohort</div></div>
       <div class="kpi"><div class="k-lbl">Combined Verified Cohort</div><div class="k-val">{total_cohort:,}</div><div class="k-sub">Direct recipient households / individuals</div></div>
       <div class="kpi"><div class="k-lbl">Implied Direct Cash Outlay</div><div class="k-val">{html.escape(total_outlay_str)}</div><div class="k-sub">{len(calc_outlays)} of {len(profiles)} calculable from disclosed terms</div></div>
-      <div class="kpi"><div class="k-lbl">Avg Opportunity Score</div><div class="k-val">{html.escape(avg_opp_str)}</div><div class="k-sub">60% Launch Viability + 40% Need</div></div>
+      <div class="kpi"><div class="k-lbl">Avg Decision Score</div><div class="k-val">{html.escape(avg_opp_str)}</div><div class="k-sub">{html.escape(weight_summary)}</div></div>
       <div class="kpi"><div class="k-lbl">Avg Provenance Completeness</div><div class="k-val">{avg_prov_pct}%</div><div class="k-sub">6-point institutional audit rubric</div></div>
     </section>
 
@@ -2167,9 +2282,14 @@ def build_executive_comparison_html(
 """
 
 
-def build_blueprint_html(bp: dict, legal_risk_data: dict) -> str:
+def build_blueprint_html(
+    bp: dict,
+    legal_risk_data: dict,
+    brand: dict[str, str] | None = None,
+) -> str:
     """Serialize a Tab 4 Prospective County Blueprint into a bank-grade standalone HTML dossier."""
     generated_utc = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
+    active_brand = brand or build_brand_profile()
 
     def _e(val: object, fallback: str = "Not reported") -> str:
         if val is None or (isinstance(val, str) and not val.strip()):
@@ -2314,12 +2434,14 @@ def build_blueprint_html(bp: dict, legal_risk_data: dict) -> str:
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GBI Program Architecture Blueprint: {_e(bp["target_name"])}</title>
+  <title>GBI Program Architecture Blueprint: {_e(bp['target_name'])}</title>
   <style>
     body {{ margin: 0; padding: 28px; background: #f8fafc; color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13.5px; line-height: 1.5; }}
     .wrap {{ max-width: 1060px; margin: 0 auto; }}
-    .masthead {{ background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%); color: #fff; padding: 26px 30px; border-radius: 12px; margin-bottom: 20px; }}
-    .masthead h1 {{ margin: 0 0 6px 0; font-size: 22px; }}
+    .masthead {{ background: {active_brand['gradient']}; color: #fff; padding: 26px 30px; border-radius: 12px; margin-bottom: 20px; }}
+    .masthead-top {{ display: flex; align-items: center; gap: 16px; }}
+    .brand-logo {{ width: 54px; height: 54px; object-fit: contain; border-radius: 10px; background: rgba(255,255,255,0.96); padding: 4px; flex-shrink: 0; }}
+    .masthead h1 {{ margin: 0 0 4px 0; font-size: 22px; }}
     .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; margin-bottom: 20px; }}
     .kpi {{ background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; }}
     .kpi .lbl {{ font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; }}
@@ -2342,23 +2464,28 @@ def build_blueprint_html(bp: dict, legal_risk_data: dict) -> str:
 <body>
   <div class="wrap">
     <header class="masthead">
-      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#99f6e4;font-weight:700;">GBI Program Architecture Blueprint &middot; 2027 Post-ARPA Institutional Underwriting</div>
-      <h1>{_e(bp["target_name"])}</h1>
-      <div style="color:#e2e8f0;font-size:13px;">Generated: {generated_utc} &middot; Target Cohort: {_e(bp["target_demographic"])} &middot; Pathway: {_e(bp["desired_funding"])}</div>
+      <div class="masthead-top">
+        <img class="brand-logo" src="{active_brand['logo_uri']}" alt="{html.escape(active_brand['org_name'])} Logo" />
+        <div>
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:{active_brand['eyebrow']};font-weight:700;">{html.escape(active_brand['org_name'])} &middot; 2027 Post-ARPA Program Blueprint</div>
+          <h1>{_e(bp['target_name'])}</h1>
+          <div style="color:#e2e8f0;font-size:13px;">Generated: {generated_utc} &middot; Target Cohort: {_e(bp['target_demographic'])} &middot; Pathway: {_e(bp['desired_funding'])}{f" &middot; Prepared for {html.escape(active_brand['prepared_for'])}" if active_brand['prepared_for'] else ""}</div>
+        </div>
+      </div>
     </header>
     <div class="kpi-grid">
-      <div class="kpi"><div class="lbl">Direct Cash (100%)</div><div class="val">${bp["direct_transfer_usd"]:,}</div><div>{bp["cohort_size"]:,} recipients &times; ${bp["monthly_payment"]:,}/mo &times; {bp["duration_months"]}m</div></div>
-      <div class="kpi"><div class="lbl">Est. Admin &amp; Tech (10&ndash;15%)</div><div class="val">${bp["admin_low_usd"]:,} &ndash; ${bp["admin_high_usd"]:,}</div><div>Compliance SaaS, rails &amp; eval</div></div>
-      <div class="kpi"><div class="lbl">Total Capital Required</div><div class="val">${bp["total_low_usd"]:,} &ndash; ${bp["total_high_usd"]:,}</div><div>Deterministic capital envelope</div></div>
-      <div class="kpi"><div class="lbl">State Legal Climate ({_e(bp["state_abbr"])})</div><div class="val"><span class="badge {sev_cls}">{_e(bp["legal_severity"])}</span></div><div>{_e(bp["legal_status"])}</div></div>
+      <div class="kpi"><div class="lbl">Direct Cash (100%)</div><div class="val">${bp['direct_transfer_usd']:,}</div><div>{bp['cohort_size']:,} recipients &times; ${bp['monthly_payment']:,}/mo &times; {bp['duration_months']}m</div></div>
+      <div class="kpi"><div class="lbl">Est. Admin &amp; Tech (10&ndash;15%)</div><div class="val">${bp['admin_low_usd']:,} &ndash; ${bp['admin_high_usd']:,}</div><div>Compliance SaaS, rails &amp; eval</div></div>
+      <div class="kpi"><div class="lbl">Total Capital Required</div><div class="val">${bp['total_low_usd']:,} &ndash; ${bp['total_high_usd']:,}</div><div>Deterministic capital envelope</div></div>
+      <div class="kpi"><div class="lbl">State Legal Climate ({_e(bp['state_abbr'])})</div><div class="val"><span class="badge {sev_cls}">{_e(bp['legal_severity'])}</span></div><div>{_e(bp['legal_status'])}</div></div>
     </div>
     {baseline_section}
     <h2>2. Legal Wrapper, Technology Stack &amp; Waiver Guardrails</h2>
     <div class="box">
-      <p><strong>Statutory Assessment:</strong> {_e(bp["legal_note"])}</p>
-      <p><strong>Recommended Funding Wrapper:</strong> {_e(bp["recommended_wrapper"])}</p>
-      <p><strong>Intake &amp; Compliance Layer:</strong> {_e(bp["intake_arch"])}</p>
-      <p><strong>Disbursement Rail:</strong> {_e(bp["disbursement_arch"])}</p>
+      <p><strong>Statutory Assessment:</strong> {_e(bp['legal_note'])}</p>
+      <p><strong>Recommended Funding Wrapper:</strong> {_e(bp['recommended_wrapper'])}</p>
+      <p><strong>Intake &amp; Compliance Layer:</strong> {_e(bp['intake_arch'])}</p>
+      <p><strong>Disbursement Rail:</strong> {_e(bp['disbursement_arch'])}</p>
       {bills_html}
       <h3>Pre-Launch Benefits-Cliff &amp; Public Waiver Checklist</h3>
       <ul>{waivers_html}</ul>
@@ -2609,9 +2736,7 @@ def build_risk_matrix_figure(filtered_df: pd.DataFrame) -> go.Figure:
         return build_empty_figure("Strategic Evaluation: Need vs. Pilot Viability")
 
     matrix_df = filtered_df.copy()
-    matrix_df["Bubble_Size"] = np.log1p(
-        matrix_df["Cohort_Size"].fillna(100).clip(lower=25, upper=10_000)
-    )
+    matrix_df["Bubble_Size"] = np.log1p(matrix_df["Cohort_Size"].fillna(100).clip(lower=25, upper=10_000))
     fig_matrix = px.scatter(
         matrix_df,
         x="Need_Index",
@@ -2813,10 +2938,7 @@ def build_comparison_scores_figure(profiles: list[dict[str, object]]) -> go.Figu
     fig.update_layout(
         barmode="group",
         height=310,
-        title={
-            "text": "Multi-Dimension Executive Score Benchmark (0\u2013100)",
-            "font": {"size": 13.5},
-        },
+        title={"text": "Multi-Dimension Executive Score Benchmark (0\u2013100)", "font": {"size": 13.5}},
         yaxis={"range": [0, 112], "title": "Score"},
         margin={"r": 16, "t": 44, "l": 16, "b": 48},
         paper_bgcolor="rgba(0,0,0,0)",
@@ -3332,11 +3454,7 @@ def _extract_selected_jurisdiction(event, allowed: set[str]) -> str | None:
         selection = event.get("selection")
     if not selection:
         return None
-    points = (
-        selection.get("points", [])
-        if isinstance(selection, dict)
-        else getattr(selection, "points", [])
-    )
+    points = selection.get("points", []) if isinstance(selection, dict) else getattr(selection, "points", [])
     if not points:
         return None
     pt = points[0]
@@ -3407,10 +3525,7 @@ def load_county_candidates(csv_path: str = COUNTY_CANDIDATES_FILENAME) -> pd.Dat
         ("County_Name", "Unknown County"),
         ("State_Abbr", ""),
         ("State_Legal_Status", "Neutral / No Known Ban"),
-        (
-            "Recommended_Funding_Wrapper",
-            "Public Municipal / County General Fund or Public-Private Mix",
-        ),
+        ("Recommended_Funding_Wrapper", "Public Municipal / County General Fund or Public-Private Mix"),
     ):
         if str_col not in cdf.columns:
             cdf[str_col] = default_val
@@ -3473,6 +3588,7 @@ def load_pilot_evaluations(json_path: str = PILOT_EVALUATIONS_FILENAME) -> list[
 def apply_optional_cdc_health_weighting(
     county_df: pd.DataFrame,
     include_cdc_in_need: bool = False,
+    viability_weight_pct: int = DEFAULT_VIABILITY_WEIGHT_PCT,
 ) -> pd.DataFrame:
     """Return county DataFrame with active Need & Opportunity scores (optional 15% CDC PLACES blend)."""
     if county_df.empty:
@@ -3480,7 +3596,8 @@ def apply_optional_cdc_health_weighting(
 
     out = county_df.copy()
     has_cdc = (
-        out["CDC_Uninsured_18_64_Pct"].notna().any() or out["CDC_Mental_Distress_Pct"].notna().any()
+        out["CDC_Uninsured_18_64_Pct"].notna().any()
+        or out["CDC_Mental_Distress_Pct"].notna().any()
     )
     if include_cdc_in_need and has_cdc:
         unins_pct = out["CDC_Uninsured_18_64_Pct"].rank(pct=True, na_option="bottom") * 100.0
@@ -3492,9 +3609,11 @@ def apply_optional_cdc_health_weighting(
     else:
         out["Active_Need_Index"] = out["Computed_Need_Index"].round(1)
 
+    v_w = max(0, min(100, int(viability_weight_pct))) / 100.0
+    n_w = 1.0 - v_w
     out["Active_Opportunity_Score"] = (
-        (out["Computed_Viability_Score"].fillna(0.0) * 0.60)
-        + (out["Active_Need_Index"].fillna(0.0) * 0.40)
+        (out["Computed_Viability_Score"].fillna(0.0) * v_w)
+        + (out["Active_Need_Index"].fillna(0.0) * n_w)
     ).round(1)
     return out
 
@@ -3638,9 +3757,7 @@ def match_precedent_pilots(
         pts = 0.0
         if str(r.get("Demographic", "")).strip() == target_demographic:
             pts += 40.0
-        elif target_demographic in ("Families / Parents", "Families / ALICE") and "Families" in str(
-            r.get("Demographic", "")
-        ):
+        elif target_demographic in ("Families / Parents", "Families / ALICE") and "Families" in str(r.get("Demographic", "")):
             pts += 25.0
 
         fund_cat = str(r.get("Funding_Category", ""))
@@ -3749,9 +3866,7 @@ def recommend_program_architecture(
         disbursement_arch = "Automated prenatal lump-sum + monthly ACH or prepaid debit rail (Usio, MoCaFi, or GiveDirectly)"
     elif target_demographic == "Formerly Incarcerated":
         intake_arch = "Community-Based Organization (CBO) Trust-Based Platform divorced from law-enforcement databases (Precedent: Gainesville Just Income GNV / UpTogether)"
-        disbursement_arch = (
-            "Low-barrier prepaid debit card or direct deposit with no-fee unbanked access"
-        )
+        disbursement_arch = "Low-barrier prepaid debit card or direct deposit with no-fee unbanked access"
     elif effective_funding_for_stack == "Private Philanthropy":
         intake_arch = "Low-friction, privacy-preserving social capital platform or local CBO intake (e.g., UpTogether, GiveDirectly, or local foundation partner) minimizing government data exposure"
         disbursement_arch = "Direct ACH, local credit union partnership (e.g., Magnolia FCU model), or commercial prepaid fintech card (Usio / MoCaFi)"
@@ -3872,69 +3987,19 @@ def build_blueprint_markdown(bp: dict, legal_risk_data: dict) -> str:
             ]
         )
         for lbl, key, fmt, src_lbl in (
-            (
-                "Median Household Income",
-                "Median_Household_Income",
-                "${:,.0f}",
-                "U.S. Census ACS 5-Year",
-            ),
+            ("Median Household Income", "Median_Household_Income", "${:,.0f}", "U.S. Census ACS 5-Year"),
             ("Median Gross Rent", "Median_Gross_Rent", "${:,.0f}/mo", "U.S. Census ACS 5-Year"),
             ("Overall Poverty Rate", "Poverty_Rate_Pct", "{:.1f}%", "U.S. Census ACS 5-Year"),
-            (
-                "Child Poverty Rate (<18)",
-                "Child_Poverty_Rate_Pct",
-                "{:.1f}%",
-                "U.S. Census ACS S1701",
-            ),
-            (
-                "Severe Rent Burden (≥50% of income)",
-                "Severe_Rent_Burden_50Plus_Pct",
-                "{:.1f}%",
-                "U.S. Census ACS B25070",
-            ),
-            (
-                "Qualified Census Tracts (QCT)",
-                "QCT_Tract_Count",
-                "{:.0f} tracts",
-                "HUD ArcGIS FeatureServer",
-            ),
-            (
-                "Opportunity Zones (OZ)",
-                "OZ_Tract_Count",
-                "{:.0f} tracts",
-                "HUD ArcGIS FeatureServer",
-            ),
+            ("Child Poverty Rate (<18)", "Child_Poverty_Rate_Pct", "{:.1f}%", "U.S. Census ACS S1701"),
+            ("Severe Rent Burden (≥50% of income)", "Severe_Rent_Burden_50Plus_Pct", "{:.1f}%", "U.S. Census ACS B25070"),
+            ("Qualified Census Tracts (QCT)", "QCT_Tract_Count", "{:.0f} tracts", "HUD ArcGIS FeatureServer"),
+            ("Opportunity Zones (OZ)", "OZ_Tract_Count", "{:.0f} tracts", "HUD ArcGIS FeatureServer"),
             ("HUD 2-Bedroom Fair Market Rent", "HUD_FMR_2BR", "${:,.0f}/mo", "HUD User FMR API"),
-            (
-                "HUD Area Median Income (AMI)",
-                "HUD_AMI_Median",
-                "${:,.0f}",
-                "HUD User Income Limits API",
-            ),
-            (
-                "HUD Very Low-Income Limit (50% AMI, 4-Person)",
-                "HUD_IL50_4Person",
-                "${:,.0f}",
-                "HUD User Income Limits API",
-            ),
-            (
-                "Adults Uninsured (18\u201364)",
-                "CDC_Uninsured_18_64_Pct",
-                "{:.1f}%",
-                "CDC PLACES 2025",
-            ),
-            (
-                "Frequent Mental Distress (Adults)",
-                "CDC_Mental_Distress_Pct",
-                "{:.1f}%",
-                "CDC PLACES 2025",
-            ),
-            (
-                "Computed Need / Viability / Opportunity",
-                "Active_Opportunity_Score",
-                "{:.1f} / 100",
-                "GBI Deterministic Model",
-            ),
+            ("HUD Area Median Income (AMI)", "HUD_AMI_Median", "${:,.0f}", "HUD User Income Limits API"),
+            ("HUD Very Low-Income Limit (50% AMI, 4-Person)", "HUD_IL50_4Person", "${:,.0f}", "HUD User Income Limits API"),
+            ("Adults Uninsured (18\u201364)", "CDC_Uninsured_18_64_Pct", "{:.1f}%", "CDC PLACES 2025"),
+            ("Frequent Mental Distress (Adults)", "CDC_Mental_Distress_Pct", "{:.1f}%", "CDC PLACES 2025"),
+            ("Computed Need / Viability / Opportunity", "Active_Opportunity_Score", "{:.1f} / 100", "GBI Deterministic Model"),
         ):
             val = crow.get(key)
             val_str = fmt.format(float(val)) if pd.notna(val) else "Not reported"
@@ -4036,11 +4101,7 @@ def build_reanalysis_table(programs_df: pd.DataFrame, evaluations_list: list[dic
         m_min = ev.get("monthly_usd_min")
         m_max = ev.get("monthly_usd_max")
         lump = ev.get("lump_sum_usd") or 0
-        avg_mo = (
-            ((float(m_min) + float(m_max)) / 2.0)
-            if (m_min is not None and m_max is not None)
-            else None
-        )
+        avg_mo = ((float(m_min) + float(m_max)) / 2.0) if (m_min is not None and m_max is not None) else None
         est_outlay = (
             round(int(cohort) * ((avg_mo * int(dur)) + float(lump)))
             if (cohort is not None and dur is not None and avg_mo is not None)
@@ -4049,19 +4110,13 @@ def build_reanalysis_table(programs_df: pd.DataFrame, evaluations_list: list[dic
 
         verified_deltas = []
         if metrics.get("full_time_employment_delta_pp") is not None:
-            verified_deltas.append(
-                f"Full-time employment: +{metrics['full_time_employment_delta_pp']:.1f} pp"
-            )
+            verified_deltas.append(f"Full-time employment: +{metrics['full_time_employment_delta_pp']:.1f} pp")
         if metrics.get("housing_stability_pct") is not None:
             verified_deltas.append(f"Housing stability: {metrics['housing_stability_pct']:.0f}%")
         if metrics.get("food_insecurity_delta_pp") is not None:
-            verified_deltas.append(
-                f"Food insecurity: {metrics['food_insecurity_delta_pp']:+.1f} pp"
-            )
+            verified_deltas.append(f"Food insecurity: {metrics['food_insecurity_delta_pp']:+.1f} pp")
         if metrics.get("income_volatility_cushion_pct") is not None:
-            verified_deltas.append(
-                f"Volatility cushion: +{metrics['income_volatility_cushion_pct']:.0f}%"
-            )
+            verified_deltas.append(f"Volatility cushion: +{metrics['income_volatility_cushion_pct']:.0f}%")
         if metrics.get("recidivism_rate_pct") is not None:
             verified_deltas.append(f"Recidivism: {metrics['recidivism_rate_pct']:.1f}%")
         if metrics.get("food_spending_share_pct") is not None:
@@ -4077,9 +4132,7 @@ def build_reanalysis_table(programs_df: pd.DataFrame, evaluations_list: list[dic
                 "Duration (Mo)": dur,
                 "Payment Structure": ev.get("payment_structure") or "N/A",
                 "Est. Direct Outlay ($)": est_outlay,
-                "Verified Quantitative Metrics": "; ".join(verified_deltas)
-                if verified_deltas
-                else "Qualitative / pending PDF audit",
+                "Verified Quantitative Metrics": "; ".join(verified_deltas) if verified_deltas else "Qualitative / pending PDF audit",
                 "Report URL": ev.get("report_url") or "",
             }
         )
@@ -4090,7 +4143,9 @@ def build_reanalysis_table(programs_df: pd.DataFrame, evaluations_list: list[dic
 # 3. Cached Data & Streamlit State Management
 # ---------------------------------------------------------
 @st.cache_data
-def get_cached_data() -> tuple[pd.DataFrame, dict, dict, pd.DataFrame, dict, list[dict], dict]:
+def get_cached_data() -> tuple[
+    pd.DataFrame, dict, dict, pd.DataFrame, dict, list[dict], dict
+]:
     dataframe = load_dataset(CSV_FILENAME, PROGRAMS_JSON_FILENAME, MASTER_EXPANSION_FILENAME)
     econ = load_economic_context(ECONOMIC_CONTEXT_FILENAME)
     freshness = compute_freshness_summary(dataframe)
@@ -4128,7 +4183,9 @@ def init_session_state(
         return [v for v in vals if v in allowed]
 
     metric_qp = qp.get("metric")
-    st.session_state["metric_toggle"] = metric_qp if metric_qp in METRIC_OPTIONS else DEFAULT_METRIC
+    st.session_state["metric_toggle"] = (
+        metric_qp if metric_qp in METRIC_OPTIONS else DEFAULT_METRIC
+    )
 
     view_qp = qp.get("view")
     st.session_state["primary_view"] = PARAM_TO_PRIMARY_VIEW.get(view_qp, DEFAULT_PRIMARY_VIEW)
@@ -4160,6 +4217,21 @@ def init_session_state(
     econ_qp = str(qp.get("econ", "0")).strip().lower()
     st.session_state["_econ_overlay_enabled"] = econ_qp in {"1", "true", "yes"}
     st.session_state["modern_only"] = True
+    try:
+        w_viab_qp = int(qp.get("w_viab", DEFAULT_VIABILITY_WEIGHT_PCT))
+    except (TypeError, ValueError):
+        w_viab_qp = DEFAULT_VIABILITY_WEIGHT_PCT
+    st.session_state["_weight_viability_pct"] = max(0, min(100, w_viab_qp))
+    try:
+        w_audit_qp = int(qp.get("w_audit", DEFAULT_AUDIT_WEIGHT_PCT))
+    except (TypeError, ValueError):
+        w_audit_qp = DEFAULT_AUDIT_WEIGHT_PCT
+    st.session_state["_weight_audit_pct"] = max(0, min(30, w_audit_qp))
+    st.session_state["_brand_org_name"] = DEFAULT_BRAND_ORG
+    st.session_state["_brand_subtitle"] = DEFAULT_BRAND_SUBTITLE
+    st.session_state["_brand_prepared_for"] = ""
+    st.session_state["_brand_theme_name"] = "Institutional Emerald"
+    st.session_state["_brand_logo_data_uri"] = None
 
     pilot_qp = qp.get("pilot")
     st.session_state["active_jurisdiction"] = (
@@ -4209,6 +4281,10 @@ def sync_query_params(all_statuses: list[str]) -> None:
         target["pilot"] = st.session_state["active_jurisdiction"]
     if st.session_state.get("_econ_overlay_enabled"):
         target["econ"] = "1"
+    if st.session_state.get("_weight_viability_pct", DEFAULT_VIABILITY_WEIGHT_PCT) != DEFAULT_VIABILITY_WEIGHT_PCT:
+        target["w_viab"] = str(st.session_state["_weight_viability_pct"])
+    if st.session_state.get("_weight_audit_pct", DEFAULT_AUDIT_WEIGHT_PCT) != DEFAULT_AUDIT_WEIGHT_PCT:
+        target["w_audit"] = str(st.session_state["_weight_audit_pct"])
     if st.session_state.get("pinned_pilots"):
         target["compare"] = st.session_state["pinned_pilots"]
 
@@ -4220,18 +4296,14 @@ def sync_query_params(all_statuses: list[str]) -> None:
             st.query_params[k] = v
 
 
-def build_active_filter_parts(
-    all_statuses: list[str], all_demos: list[str], all_funding: list[str]
-) -> list[tuple[str, str]]:
+def build_active_filter_parts(all_statuses: list[str], all_demos: list[str], all_funding: list[str]) -> list[tuple[str, str]]:
     parts: list[tuple[str, str]] = []
     if set(st.session_state["status_filter"]) != set(all_statuses):
         txt = ", ".join(st.session_state["status_filter"]) or "None selected"
         parts.append(("Status", txt))
     if st.session_state["demo_filter"] and set(st.session_state["demo_filter"]) != set(all_demos):
         parts.append(("Demographic", ", ".join(st.session_state["demo_filter"])))
-    if st.session_state["funding_filter"] and set(st.session_state["funding_filter"]) != set(
-        all_funding
-    ):
+    if st.session_state["funding_filter"] and set(st.session_state["funding_filter"]) != set(all_funding):
         parts.append(("Funding", ", ".join(st.session_state["funding_filter"])))
     if tuple(st.session_state["payment_range"]) != DEFAULT_PAYMENT_RANGE:
         lo, hi = st.session_state["payment_range"]
@@ -4285,6 +4357,9 @@ def render_comparison_dialog(
     legal_risk_data: dict | None = None,
     evaluations_list: list[dict] | None = None,
     economic_context: dict | None = None,
+    brand: dict[str, str] | None = None,
+    viability_weight_pct: int = DEFAULT_VIABILITY_WEIGHT_PCT,
+    audit_weight_pct: int = DEFAULT_AUDIT_WEIGHT_PCT,
 ) -> None:
     @st.dialog("Executive Comparative Decision Analysis", width="large")
     def _show_modal():
@@ -4293,6 +4368,74 @@ def render_comparison_dialog(
         if len(pinned_df) < 2:
             st.info("Pin at least 2 pilots to compare them side by side.")
             return
+
+        base_brand = brand or build_brand_profile()
+        with st.expander("Weighting Sliders & Institutional Dossier Branding", expanded=False):
+            w_c1, w_c2 = st.columns(2)
+            with w_c1:
+                modal_viab_pct = st.slider(
+                    "Launch Viability Weight (%) — Need auto-balances to 100%",
+                    min_value=0,
+                    max_value=100,
+                    value=int(viability_weight_pct),
+                    step=5,
+                    key="modal_viab_weight_slider",
+                )
+                st.caption(
+                    f"Active Base Split: **{modal_viab_pct}% Launch Viability** / "
+                    f"**{100 - modal_viab_pct}% Structural Need**"
+                )
+            with w_c2:
+                modal_audit_pct = st.slider(
+                    "Provenance / Audit-Rigor Weight (%)",
+                    min_value=0,
+                    max_value=30,
+                    value=int(audit_weight_pct),
+                    step=5,
+                    key="modal_audit_weight_slider",
+                    help="Blends each pilot's 6-point Provenance Completeness score into the Executive Decision Score.",
+                )
+                st.caption(
+                    "0% = pure Opportunity Score; >0% penalizes undisclosed vendors or unverified pilots."
+                )
+
+            b_c1, b_c2, b_c3 = st.columns(3)
+            with b_c1:
+                modal_org = st.text_input(
+                    "Institution / Organization Name",
+                    value=base_brand["org_name"],
+                    key="modal_brand_org",
+                )
+            with b_c2:
+                modal_prep = st.text_input(
+                    "Prepared For (Board / Committee)",
+                    value=base_brand["prepared_for"],
+                    placeholder="e.g., Investment Committee",
+                    key="modal_brand_prep",
+                )
+            with b_c3:
+                theme_keys = list(INSTITUTIONAL_THEMES.keys())
+                modal_theme = st.selectbox(
+                    "Executive Theme",
+                    options=theme_keys,
+                    index=theme_keys.index(base_brand["theme_name"]),
+                    key="modal_brand_theme",
+                )
+            modal_logo_file = st.file_uploader(
+                "Upload Custom Institutional Logo for HTML Dossier (PNG, JPG, SVG)",
+                type=["png", "jpg", "jpeg", "svg"],
+                key="modal_brand_logo",
+            )
+            modal_logo_uri = _encode_uploaded_logo(modal_logo_file) or (
+                base_brand["logo_uri"] if base_brand.get("has_custom_logo") == "1" else None
+            )
+            active_brand = build_brand_profile(
+                org_name=modal_org,
+                subtitle=base_brand["subtitle"],
+                prepared_for=modal_prep,
+                theme_name=modal_theme,
+                logo_data_uri=modal_logo_uri,
+            )
 
         eval_lookup = {
             str(e["jurisdiction"]): e
@@ -4305,6 +4448,8 @@ def render_comparison_dialog(
                 legal_risk_data=legal_risk_data,
                 evaluations_lookup=eval_lookup,
                 economic_context=economic_context,
+                viability_weight_pct=modal_viab_pct,
+                audit_weight_pct=modal_audit_pct,
             )
             for _, row in pinned_df.iterrows()
         ]
@@ -4316,8 +4461,8 @@ def render_comparison_dialog(
                 with st.container(border=True):
                     st.markdown(f"**{prof['jurisdiction']}**")
                     opp_txt = (
-                        f"{_format_score(prof['opportunity_score'])} / 100"
-                        if prof["opportunity_score"] is not None
+                        f"{_format_score(prof['decision_score'])} / 100"
+                        if prof["decision_score"] is not None
                         else "N/A"
                     )
                     outlay_txt = (
@@ -4325,8 +4470,9 @@ def render_comparison_dialog(
                         if prof["implied_direct_usd"] is not None
                         else "Variable/Open"
                     )
+                    score_lbl = "Decision Score" if modal_audit_pct > 0 else "Weighted Opportunity"
                     st.metric(
-                        "Opportunity Score",
+                        score_lbl,
                         opp_txt,
                         f"Audit: {prof['completeness_pct']}% ({prof['checks_passed']}/{prof['checks_total']})",
                         delta_color="off",
@@ -4368,54 +4514,32 @@ def render_comparison_dialog(
         field_specs = [
             ("Status", lambda p: p["status"]),
             ("Demographic", lambda p: p["demographic"]),
-            (
-                "Cohort Size",
-                lambda p: f"{p['cohort_size']:,}" if p["cohort_size"] is not None else "N/A",
-            ),
+            ("Cohort Size", lambda p: f"{p['cohort_size']:,}" if p["cohort_size"] is not None else "N/A"),
             ("Monthly Disbursement", lambda p: p["disbursement_monthly"]),
-            (
-                "Parsed Duration",
-                lambda p: (
-                    f"{p['duration_months']} months" if p["duration_months"] else "Milestone / Open"
-                ),
-            ),
-            (
-                "Implied Direct Outlay",
-                lambda p: (
-                    f"${p['implied_direct_usd']:,}"
-                    if p["implied_direct_usd"] is not None
-                    else "Not calculable"
-                ),
-            ),
+            ("Parsed Duration", lambda p: f"{p['duration_months']} months" if p["duration_months"] else "Milestone / Open"),
+            ("Implied Direct Outlay", lambda p: f"${p['implied_direct_usd']:,}" if p["implied_direct_usd"] is not None else "Not calculable"),
             ("2027 Funding Track", lambda p: p["replicability_2027"]),
-            (
-                "State Legal Risk",
-                lambda p: f"{p['state_abbr']}: {p['legal_status']} ({p['legal_severity']})",
-            ),
+            ("State Legal Risk", lambda p: f"{p['state_abbr']}: {p['legal_status']} ({p['legal_severity']})"),
             ("Intake Partner", lambda p: f"{p['intake_partner']} ({p['vendor_type_intake']})"),
             ("Disbursement Rail", lambda p: p["disbursement_partner"]),
             (
                 "Need / Viability / Opp.",
                 lambda p: (
-                    (
-                        f"{_format_score(p['need_index'])} / {_format_score(p['viability_score'])} / "
-                        f"{_format_score(p['opportunity_score'])}"
-                    )
-                    if (
-                        p["need_index"] is not None
-                        and p["viability_score"] is not None
-                        and p["opportunity_score"] is not None
-                    )
-                    else "N/A"
-                ),
+                    f"{_format_score(p['need_index'])} / {_format_score(p['viability_score'])} / "
+                    f"{_format_score(p['opportunity_score'])}"
+                )
+                if (
+                    p["need_index"] is not None
+                    and p["viability_score"] is not None
+                    and p["opportunity_score"] is not None
+                )
+                else "N/A",
             ),
             (
                 "Effectiveness Score",
-                lambda p: (
-                    f"{_format_score(p['effectiveness_score'])} / 100"
-                    if p["effectiveness_score"] is not None
-                    else "Not yet evaluated"
-                ),
+                lambda p: f"{_format_score(p['effectiveness_score'])} / 100"
+                if p["effectiveness_score"] is not None
+                else "Not yet evaluated",
             ),
             ("Evaluation Summary", lambda p: p["eval_summary"] or "Not yet evaluated"),
             ("Last Verified Date", lambda p: p["last_verified_date"]),
@@ -4442,6 +4566,9 @@ def render_comparison_dialog(
             legal_risk_data=legal_risk_data,
             evaluations_list=evaluations_list,
             economic_context=economic_context,
+            brand=active_brand,
+            viability_weight_pct=modal_viab_pct,
+            audit_weight_pct=modal_audit_pct,
         )
         md_text = build_cited_comparison_markdown(base_df, pinned, latest_verified_date)
         csv_text = build_cited_comparison_csv(base_df, pinned)
@@ -4478,7 +4605,12 @@ def render_comparison_dialog(
     _show_modal()
 
 
-def render_program_details(base_df: pd.DataFrame, loc_name: str, key_prefix: str = "main") -> None:
+def render_program_details(
+    base_df: pd.DataFrame,
+    loc_name: str,
+    key_prefix: str = "main",
+    viability_weight_pct: int = DEFAULT_VIABILITY_WEIGHT_PCT,
+) -> None:
     matches = base_df[base_df["Jurisdiction"] == loc_name]
     if matches.empty:
         return
@@ -4529,9 +4661,7 @@ def render_program_details(base_df: pd.DataFrame, loc_name: str, key_prefix: str
                 if min_i == max_i
                 else f" (${min_i:,}\u2013${max_i:,}/mo recurring)"
             )
-        disb_str = (
-            row["Disbursement_Monthly"] if _is_populated(row["Disbursement_Monthly"]) else "N/A"
-        )
+        disb_str = row["Disbursement_Monthly"] if _is_populated(row["Disbursement_Monthly"]) else "N/A"
         st.markdown(f"**Monthly Disbursement:** {disb_str}{numeric_range_label}")
 
         col_a, col_b, col_c = st.columns(3)
@@ -4591,12 +4721,12 @@ def render_program_details(base_df: pd.DataFrame, loc_name: str, key_prefix: str
 
         with st.expander("Score Calculations, Formulas & Methodology"):
             need_math = str(row["Need_Math"]) if _is_populated(row.get("Need_Math")) else "N/A"
-            viab_math = (
-                str(row["Viability_Math"]) if _is_populated(row.get("Viability_Math")) else "N/A"
-            )
+            viab_math = str(row["Viability_Math"]) if _is_populated(row.get("Viability_Math")) else "N/A"
+            v_dec = viability_weight_pct / 100.0
+            n_dec = (100 - viability_weight_pct) / 100.0
             opp_math = (
-                f"Viability ({_format_score(row['Viability_Score'])} \u00d7 0.6) + "
-                f"Need ({_format_score(row['Need_Index'])} \u00d7 0.4) = "
+                f"Viability ({_format_score(row['Viability_Score'])} \u00d7 {v_dec:.2f}) + "
+                f"Need ({_format_score(row['Need_Index'])} \u00d7 {n_dec:.2f}) = "
                 f"{_format_score(row['Opportunity_Score'])}"
             )
             st.markdown(
@@ -4698,6 +4828,8 @@ def main() -> None:
         st.session_state["evaluated_only"] = False
         st.session_state["outcome_themes"] = []
         st.session_state["modern_only"] = True
+        st.session_state["_weight_viability_pct"] = DEFAULT_VIABILITY_WEIGHT_PCT
+        st.session_state["_weight_audit_pct"] = DEFAULT_AUDIT_WEIGHT_PCT
 
     # ---------------------------------------------------------
     # SIDEBAR: EVALUATION FILTERS
@@ -4783,9 +4915,85 @@ def main() -> None:
         )
 
         st.divider()
+        with st.expander("Institutional Branding & Model Weights"):
+            sb_viab_pct = st.slider(
+                "Launch Viability Weight (%)",
+                min_value=0,
+                max_value=100,
+                value=int(st.session_state.get("_weight_viability_pct", DEFAULT_VIABILITY_WEIGHT_PCT)),
+                step=5,
+                key="sb_viab_weight_widget",
+                help="Adjusts the Opportunity Score split live across all charts, tables, and HTML dossiers (Need auto-balances to 100%).",
+            )
+            st.session_state["_weight_viability_pct"] = int(sb_viab_pct)
+            st.caption(
+                f"Active Formula: **{sb_viab_pct}% Viability** + **{100 - sb_viab_pct}% Need**"
+            )
+            sb_audit_pct = st.slider(
+                "Executive Audit-Rigor Blend (%)",
+                min_value=0,
+                max_value=30,
+                value=int(st.session_state.get("_weight_audit_pct", DEFAULT_AUDIT_WEIGHT_PCT)),
+                step=5,
+                key="sb_audit_weight_widget",
+                help="Blends 6-point provenance completeness into Executive Comparison rankings and HTML dossiers.",
+            )
+            st.session_state["_weight_audit_pct"] = int(sb_audit_pct)
+
+            sb_org = st.text_input(
+                "Organization / Header Title",
+                value=str(st.session_state.get("_brand_org_name", DEFAULT_BRAND_ORG)),
+                key="sb_brand_org_widget",
+            )
+            st.session_state["_brand_org_name"] = sb_org
+            sb_sub = st.text_input(
+                "Institutional Subtitle",
+                value=str(st.session_state.get("_brand_subtitle", DEFAULT_BRAND_SUBTITLE)),
+                key="sb_brand_sub_widget",
+            )
+            st.session_state["_brand_subtitle"] = sb_sub
+            sb_prep = st.text_input(
+                "Prepared For (Optional)",
+                value=str(st.session_state.get("_brand_prepared_for", "")),
+                placeholder="e.g., Executive Investment Committee",
+                key="sb_brand_prep_widget",
+            )
+            st.session_state["_brand_prepared_for"] = sb_prep
+            theme_names = list(INSTITUTIONAL_THEMES.keys())
+            cur_theme = str(st.session_state.get("_brand_theme_name", "Institutional Emerald"))
+            sb_theme = st.selectbox(
+                "Institutional Palette",
+                options=theme_names,
+                index=theme_names.index(cur_theme) if cur_theme in theme_names else 0,
+                key="sb_brand_theme_widget",
+            )
+            st.session_state["_brand_theme_name"] = sb_theme
+            sb_logo = st.file_uploader(
+                "Custom Logo (PNG, JPG, SVG)",
+                type=["png", "jpg", "jpeg", "svg"],
+                key="sb_brand_logo_widget",
+            )
+            encoded_logo = _encode_uploaded_logo(sb_logo)
+            if encoded_logo is not None:
+                st.session_state["_brand_logo_data_uri"] = encoded_logo
+            elif sb_logo is None:
+                st.session_state["_brand_logo_data_uri"] = None
+
+        st.divider()
         with st.expander("Policy Terms & Acronym Glossary"):
             for term, definition in POLICY_GLOSSARY:
                 st.markdown(f"**{term}:** {definition}")
+
+    active_viab_pct = int(st.session_state.get("_weight_viability_pct", DEFAULT_VIABILITY_WEIGHT_PCT))
+    active_audit_pct = int(st.session_state.get("_weight_audit_pct", DEFAULT_AUDIT_WEIGHT_PCT))
+    brand_profile = build_brand_profile(
+        org_name=str(st.session_state.get("_brand_org_name", DEFAULT_BRAND_ORG)),
+        subtitle=str(st.session_state.get("_brand_subtitle", DEFAULT_BRAND_SUBTITLE)),
+        prepared_for=str(st.session_state.get("_brand_prepared_for", "")),
+        theme_name=str(st.session_state.get("_brand_theme_name", "Institutional Emerald")),
+        logo_data_uri=st.session_state.get("_brand_logo_data_uri"),
+    )
+    df = apply_custom_opportunity_weights(df, viability_weight_pct=active_viab_pct)
 
     # Filter dataset once per rerun
     filtered_df = filter_dataframe(
@@ -4819,41 +5027,65 @@ def main() -> None:
             st.session_state["active_jurisdiction"] = quick_pick
 
     # ---------------------------------------------------------
-    # GLOBAL HEADER & FRESHNESS BADGES
+    # GLOBAL INSTITUTIONAL MASTHEAD & FRESHNESS BADGES
     # ---------------------------------------------------------
-    h_left, h_right = st.columns([8, 4])
-    with h_left:
-        st.title("🏛️ Guaranteed Basic Income (GBI): Strategic Partnership & Evaluation Engine")
-        st.caption(
-            "National directory tracking verified municipal partnerships, software market share, and compliance frameworks."
-        )
-    with h_right:
-        stale_cnt = freshness_summary["stale_count"]
-        latest_dt = freshness_summary["latest_date"]
-        threshold = freshness_summary["stale_threshold_days"]
-        if stale_cnt == 0:
-            st.success(
-                f"Data Verified: **{latest_dt}** · All {freshness_summary['total_count']} records current (≤{threshold}d)"
-            )
-        else:
-            st.warning(
-                f"Data Verified: **{latest_dt}** · {stale_cnt} of {freshness_summary['total_count']} records stale (>{threshold}d)"
-            )
+    stale_cnt = freshness_summary["stale_count"]
+    latest_dt = freshness_summary["latest_date"]
+    threshold = freshness_summary["stale_threshold_days"]
+    fresh_pill = (
+        f"Data Verified: {latest_dt} &middot; All {freshness_summary['total_count']} records current (&le;{threshold}d)"
+        if stale_cnt == 0
+        else f"Data Verified: {latest_dt} &middot; {stale_cnt} of {freshness_summary['total_count']} stale (&gt;{threshold}d)"
+    )
+    weight_pill = (
+        f"Model Weights: {active_viab_pct}% Viability / {100 - active_viab_pct}% Need"
+        + (f" &middot; {active_audit_pct}% Audit Blend" if active_audit_pct > 0 else "")
+    )
+    prep_pill = (
+        f" &middot; Prepared for {html.escape(brand_profile['prepared_for'])}"
+        if brand_profile["prepared_for"]
+        else ""
+    )
+    st.markdown(
+        f"""
+        <div style="background:{brand_profile['gradient']};color:#ffffff;padding:20px 24px;border-radius:12px;margin-bottom:14px;box-shadow:0 4px 12px rgba(15,23,42,0.12);">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+            <div style="display:flex;align-items:center;gap:16px;min-width:260px;flex:1;">
+              <img src="{brand_profile['logo_uri']}" alt="{html.escape(brand_profile['org_name'])} Logo"
+                   style="width:54px;height:54px;object-fit:contain;border-radius:10px;background:rgba(255,255,255,0.96);padding:4px;flex-shrink:0;" />
+              <div>
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:{brand_profile['eyebrow']};">
+                  Guaranteed Basic Income &middot; Institutional Intelligence Suite{prep_pill}
+                </div>
+                <div style="font-size:clamp(1.25rem, 2.2vw, 1.75rem);font-weight:800;line-height:1.2;margin-top:2px;">
+                  {html.escape(brand_profile['org_name'])}
+                </div>
+                <div style="font-size:13px;color:#e2e8f0;margin-top:3px;">
+                  {html.escape(brand_profile['subtitle'])}
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+              <span style="background:rgba(255,255,255,0.14);border:1px solid rgba(255,255,255,0.28);color:#ffffff;padding:5px 11px;border-radius:999px;font-size:11.5px;font-weight:600;">
+                {fresh_pill}
+              </span>
+              <span style="background:rgba(255,255,255,0.10);border:1px solid rgba(255,255,255,0.20);color:{brand_profile['eyebrow']};padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600;">
+                {weight_pill}
+              </span>
+            </div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     # ---------------------------------------------------------
     # GLOBAL DYNAMIC 5-CARD KPI STRIP
     # ---------------------------------------------------------
     kpis = compute_kpis(filtered_df)
     k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric(
-        "Matching Pilots",
-        f"{kpis['pilot_count']:,}",
-        f"of {total_programs} total pilots",
-        delta_color="off",
-    )
-    k2.metric(
-        "Total Cohort Size", f"{kpis['total_cohort']:,}", "verified participants", delta_color="off"
-    )
+    k1.metric("Matching Pilots", f"{kpis['pilot_count']:,}", f"of {total_programs} total pilots", delta_color="off")
+    k2.metric("Total Cohort Size", f"{kpis['total_cohort']:,}", "verified participants", delta_color="off")
 
     if kpis["avg_disbursement"] is not None:
         disb_val = f"${kpis['avg_disbursement']:,.0f}/mo"
@@ -4871,12 +5103,8 @@ def main() -> None:
         )
     k3.metric("Avg Monthly Payment", disb_val, disb_sub, delta_color="off")
 
-    opp_val = (
-        f"{kpis['avg_opportunity_score']:.1f} / 100"
-        if kpis["avg_opportunity_score"] is not None
-        else "N/A"
-    )
-    k4.metric("Avg Opportunity Score", opp_val, "weighted viability & need", delta_color="off")
+    opp_val = f"{kpis['avg_opportunity_score']:.1f} / 100" if kpis["avg_opportunity_score"] is not None else "N/A"
+    k4.metric("Avg Opportunity Score", opp_val, f"{active_viab_pct}% viab / {100 - active_viab_pct}% need", delta_color="off")
 
     eff_val = (
         f"{kpis['avg_effectiveness_score']:.1f} / 100"
@@ -4884,12 +5112,7 @@ def main() -> None:
         else "N/A"
     )
     eval_noun = "pilot" if kpis["evaluated_count"] == 1 else "pilots"
-    k5.metric(
-        "Avg Effectiveness Score",
-        eff_val,
-        f"{kpis['evaluated_count']} evaluated {eval_noun}",
-        delta_color="off",
-    )
+    k5.metric("Avg Effectiveness Score", eff_val, f"{kpis['evaluated_count']} evaluated {eval_noun}", delta_color="off")
 
     # ---------------------------------------------------------
     # PERSISTENT PINNED COMPARISON TRAY
@@ -4900,9 +5123,7 @@ def main() -> None:
         with tray_left:
             st.markdown(f"**📌 Compare Tray (`{len(pinned_pilots)} / {MAX_PINNED_PILOTS}`)**")
             if not pinned_pilots:
-                st.caption(
-                    "Inspect any pilot below and click **Pin for Comparison** to compare 2 to 4 pilots side by side."
-                )
+                st.caption("Inspect any pilot below and click **Pin for Comparison** to compare 2 to 4 pilots side by side.")
             else:
                 chip_cols = st.columns(len(pinned_pilots))
                 for idx, p_name in enumerate(pinned_pilots):
@@ -4927,6 +5148,9 @@ def main() -> None:
                         legal_risk_data=legal_risk_data,
                         evaluations_list=evaluations_list,
                         economic_context=economic_context,
+                        brand=brand_profile,
+                        viability_weight_pct=active_viab_pct,
+                        audit_weight_pct=active_audit_pct,
                     )
             with b2:
                 exec_html = (
@@ -4937,6 +5161,9 @@ def main() -> None:
                         legal_risk_data=legal_risk_data,
                         evaluations_list=evaluations_list,
                         economic_context=economic_context,
+                        brand=brand_profile,
+                        viability_weight_pct=active_viab_pct,
+                        audit_weight_pct=active_audit_pct,
                     )
                     if can_compare
                     else ""
@@ -4951,9 +5178,7 @@ def main() -> None:
                 )
             with b3:
                 md_brief = (
-                    build_cited_comparison_markdown(
-                        df, pinned_pilots, freshness_summary["latest_date"]
-                    )
+                    build_cited_comparison_markdown(df, pinned_pilots, freshness_summary["latest_date"])
                     if can_compare
                     else ""
                 )
@@ -4973,9 +5198,7 @@ def main() -> None:
     # Active Filter Summary String
     active_parts = build_active_filter_parts(all_statuses, all_demos, all_funding)
     if not active_parts:
-        filter_banner_text = (
-            f"All **{len(filtered_df)} / {total_programs}** programs · No active filters"
-        )
+        filter_banner_text = f"All **{len(filtered_df)} / {total_programs}** programs · No active filters"
     else:
         detail = " · ".join(f"**{lbl}:** {val}" for lbl, val in active_parts)
         f_word = "filter" if len(active_parts) == 1 else "filters"
@@ -4984,14 +5207,12 @@ def main() -> None:
     # ---------------------------------------------------------
     # 4 MAIN DASHBOARD TABS
     # ---------------------------------------------------------
-    tab1, tab2, tab3, tab4 = st.tabs(
-        [
-            "🗺️ Forecast Matrix",
-            "⚙️ Software & Funding",
-            "📋 National Directory",
-            "🎯 Screener & Blueprints",
-        ]
-    )
+    tab1, tab2, tab3, tab4 = st.tabs([
+        "🗺️ Forecast Matrix",
+        "⚙️ Software & Funding",
+        "📋 National Directory",
+        "🎯 Screener & Blueprints",
+    ])
 
     # =========================================================
     # TAB 1: STRATEGIC FORECAST MATRIX
@@ -5009,9 +5230,7 @@ def main() -> None:
                 label_visibility="collapsed",
             )
         with hint_col:
-            st.caption(
-                "Click any pilot marker, timeline bar, or outcome score bar to inspect full provenance & evaluation details."
-            )
+            st.caption("Click any pilot marker, timeline bar, or outcome score bar to inspect full provenance & evaluation details.")
 
         selected_view = st.session_state["primary_view"]
         selected_metric = st.session_state["metric_toggle"]
@@ -5046,9 +5265,7 @@ def main() -> None:
                         hide_index=True,
                     )
                 else:
-                    st.write(
-                        f"Map showing {len(filtered_df)} guaranteed income programs colored by {metric_lbl}."
-                    )
+                    st.write(f"Map showing {len(filtered_df)} guaranteed income programs colored by {metric_lbl}.")
                     st.dataframe(
                         filtered_df[["Jurisdiction", "Status", selected_metric]],
                         width="stretch",
@@ -5065,18 +5282,14 @@ def main() -> None:
                 )
                 st.session_state["_econ_overlay_enabled"] = bool(show_econ)
             with ov_note:
-                st.caption(
-                    "BLS LNS14000000 & CUSR0000SA0 (2018\u20132026) with COVID-19 & ARPA milestones"
-                )
+                st.caption("BLS LNS14000000 & CUSR0000SA0 (2018\u20132026) with COVID-19 & ARPA milestones")
 
             valid_tl_years = filtered_df["Launch_Year"].dropna()
             tl_min_yr = int(valid_tl_years.min()) if not valid_tl_years.empty else 2018
             aligned_x_start = f"{min(2018, tl_min_yr)}-01-01"
 
             if show_econ:
-                econ_series = (
-                    economic_context.get("series", []) if isinstance(economic_context, dict) else []
-                )
+                econ_series = economic_context.get("series", []) if isinstance(economic_context, dict) else []
                 if not econ_series:
                     st.warning(
                         "BLS macroeconomic data (`data/economic_context.json`) is empty or unavailable. "
@@ -5132,19 +5345,10 @@ def main() -> None:
             with st.expander("Accessible Pilot Timelines Summary & Data Table"):
                 counts = filtered_df["Timeline_Category"].value_counts().to_dict()
                 breakdown = ", ".join(f"{cnt} {cat}" for cat, cnt in counts.items())
-                st.write(
-                    f"Pilot timelines across 2018\u20132027 covering {len(filtered_df)} programs ({breakdown})."
-                )
+                st.write(f"Pilot timelines across 2018\u20132027 covering {len(filtered_df)} programs ({breakdown}).")
                 st.dataframe(
                     filtered_df[
-                        [
-                            "Jurisdiction",
-                            "Status",
-                            "Timeline",
-                            "Timeline_Category",
-                            "Disbursement_Monthly",
-                            "Cohort_Size",
-                        ]
+                        ["Jurisdiction", "Status", "Timeline", "Timeline_Category", "Disbursement_Monthly", "Cohort_Size"]
                     ],
                     width="stretch",
                     hide_index=True,
@@ -5176,25 +5380,15 @@ def main() -> None:
                         st.session_state["_last_outcomes_loc"] = out_loc
                         clicked_jurisdiction = out_loc
 
-                st.markdown(
-                    f"#### Published Evaluation Findings & Reports ({len(evaluated_df)} Evaluated Pilots)"
-                )
+                st.markdown(f"#### Published Evaluation Findings & Reports ({len(evaluated_df)} Evaluated Pilots)")
                 eval_display = (
-                    evaluated_df.sort_values(
-                        by=["Effectiveness_Score", "Jurisdiction"], ascending=[False, True]
-                    )
+                    evaluated_df.sort_values(by=["Effectiveness_Score", "Jurisdiction"], ascending=[False, True])
                     .assign(
                         Outcome_Themes_Text=lambda d: d["Outcome_Themes"].apply(
                             lambda ts: ", ".join(ts) if ts else "—"
                         )
                     )[
-                        [
-                            "Jurisdiction",
-                            "Effectiveness_Score",
-                            "Outcome_Themes_Text",
-                            "Eval_Summary",
-                            "Eval_Link",
-                        ]
+                        ["Jurisdiction", "Effectiveness_Score", "Outcome_Themes_Text", "Eval_Summary", "Eval_Link"]
                     ]
                     .rename(
                         columns={
@@ -5210,9 +5404,7 @@ def main() -> None:
                     width="stretch",
                     hide_index=True,
                     column_config={
-                        "Report URL": st.column_config.LinkColumn(
-                            "Report", display_text="Open Report"
-                        ),
+                        "Report URL": st.column_config.LinkColumn("Report", display_text="Open Report"),
                     },
                 )
 
@@ -5222,9 +5414,7 @@ def main() -> None:
             fig_donut = build_donut_figure(filtered_df)
             st.plotly_chart(fig_donut, width="stretch", key="funding_donut_chart")
             with st.expander("Funding Distribution Table"):
-                f_counts = (
-                    filtered_df.groupby("Funding_Category").size().reset_index(name="Programs")
-                )
+                f_counts = filtered_df.groupby("Funding_Category").size().reset_index(name="Programs")
                 st.dataframe(f_counts, width="stretch", hide_index=True)
 
         with c_matrix:
@@ -5242,9 +5432,7 @@ def main() -> None:
                 clicked_jurisdiction = mat_loc
             with st.expander("Strategic Evaluation Matrix Table"):
                 st.dataframe(
-                    filtered_df[
-                        ["Jurisdiction", "Status", "Need_Index", "Viability_Score", "Cohort_Size"]
-                    ],
+                    filtered_df[["Jurisdiction", "Status", "Need_Index", "Viability_Score", "Cohort_Size"]],
                     width="stretch",
                     hide_index=True,
                 )
@@ -5271,7 +5459,7 @@ def main() -> None:
                 key="tab1_detail_selector",
             )
             st.session_state["active_jurisdiction"] = chosen_loc
-            render_program_details(df, chosen_loc, key_prefix="tab1")
+            render_program_details(df, chosen_loc, key_prefix="tab1", viability_weight_pct=active_viab_pct)
         else:
             st.info("No jurisdictions match the current filters.")
 
@@ -5318,9 +5506,7 @@ def main() -> None:
                 layer,
                 software_only=software_only_toggle,
             )
-            disclosed_shown = (
-                int(partner_table["Program Count"].sum()) if not partner_table.empty else 0
-            )
+            disclosed_shown = int(partner_table["Program Count"].sum()) if not partner_table.empty else 0
             st.caption(
                 f"**Sample Coverage Notice:** Showing **{disclosed_shown}** pilots with publicly "
                 f"disclosed partners out of **{len(filtered_df)}** filtered records "
@@ -5408,9 +5594,7 @@ def main() -> None:
                 width="stretch",
             )
         with d3:
-            full_csv_bytes = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS).encode(
-                "utf-8"
-            )
+            full_csv_bytes = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS).encode("utf-8")
             st.download_button(
                 "Download Full Cited CSV (27 cols)",
                 data=full_csv_bytes,
@@ -5442,23 +5626,19 @@ def main() -> None:
         selected_rows = []
         if table_event and getattr(table_event, "selection", None):
             sel = table_event.selection
-            selected_rows = (
-                sel.get("rows", []) if isinstance(sel, dict) else getattr(sel, "rows", [])
-            )
+            selected_rows = sel.get("rows", []) if isinstance(sel, dict) else getattr(sel, "rows", [])
 
         if selected_rows and 0 <= selected_rows[0] < len(df_dir):
             row_jurisdiction = str(df_dir.iloc[selected_rows[0]]["Jurisdiction"])
             st.session_state["active_jurisdiction"] = row_jurisdiction
             st.divider()
-            render_program_details(df, row_jurisdiction, key_prefix="tab3")
+            render_program_details(df, row_jurisdiction, key_prefix="tab3", viability_weight_pct=active_viab_pct)
 
     # =========================================================
     # TAB 4: PROSPECTIVE COUNTY SCREENER & BLUEPRINT GENERATOR
     # =========================================================
     with tab4:
-        st.subheader(
-            "Prospective County Screener, Program Blueprint Generator & Historical Reanalysis"
-        )
+        st.subheader("Prospective County Screener, Program Blueprint Generator & Historical Reanalysis")
         st.caption(
             "Combines live U.S. Census ACS 5-Year, HUD Qualified Census Tracts & Opportunity Zones, "
             f"CDC PLACES 2025 health indicators, and LegiScan state legislative risk with {total_programs} verified GBI precedents."
@@ -5482,9 +5662,7 @@ def main() -> None:
         else:
             with st.container(border=True):
                 sc1, sc2, sc3, sc4 = st.columns([3, 3, 3, 3])
-                all_states = sorted(
-                    s for s in county_df["State_Abbr"].dropna().unique().tolist() if s
-                )
+                all_states = sorted(s for s in county_df["State_Abbr"].dropna().unique().tolist() if s)
                 with sc1:
                     selected_states = st.multiselect(
                         "Filter by State",
@@ -5497,9 +5675,7 @@ def main() -> None:
                         "Minimum County Population",
                         options=[0, 25_000, 50_000, 100_000, 250_000, 500_000],
                         index=2,
-                        format_func=lambda n: (
-                            "All counties (no min)" if n == 0 else f"≥ {n:,} residents"
-                        ),
+                        format_func=lambda n: "All counties (no min)" if n == 0 else f"≥ {n:,} residents",
                         key="screener_min_pop",
                     )
                 with sc3:
@@ -5527,11 +5703,11 @@ def main() -> None:
                     )
 
             weighted_counties = apply_optional_cdc_health_weighting(
-                county_df, include_cdc_in_need=include_cdc_weight
+                county_df,
+                include_cdc_in_need=include_cdc_weight,
+                viability_weight_pct=active_viab_pct,
             )
-            weighted_counties["Has_Tracked_Pilot"] = flag_existing_pilot_overlap(
-                weighted_counties, df
-            )
+            weighted_counties["Has_Tracked_Pilot"] = flag_existing_pilot_overlap(weighted_counties, df)
 
             mask = weighted_counties["Population"].fillna(0) >= min_pop
             if selected_states:
@@ -5545,32 +5721,21 @@ def main() -> None:
 
             screened_counties = (
                 weighted_counties[mask]
-                .sort_values(
-                    by=["Active_Opportunity_Score", "Active_Need_Index"], ascending=[False, False]
-                )
+                .sort_values(by=["Active_Opportunity_Score", "Active_Need_Index"], ascending=[False, False])
                 .reset_index(drop=True)
             )
 
             sk1, sk2, sk3, sk4 = st.columns(4)
-            sk1.metric(
-                "Candidate Counties",
-                f"{len(screened_counties):,}",
-                f"of {len(county_df):,} total",
-                delta_color="off",
-            )
+            sk1.metric("Candidate Counties", f"{len(screened_counties):,}", f"of {len(county_df):,} total", delta_color="off")
             sk2.metric(
                 "Median Need Index",
-                f"{screened_counties['Active_Need_Index'].median():.1f}"
-                if not screened_counties.empty
-                else "N/A",
+                f"{screened_counties['Active_Need_Index'].median():.1f}" if not screened_counties.empty else "N/A",
                 "15% CDC weighted" if include_cdc_weight else "Census ACS + HUD QCT/OZ",
                 delta_color="off",
             )
             sk3.metric(
                 "Median Viability",
-                f"{screened_counties['Computed_Viability_Score'].median():.1f}"
-                if not screened_counties.empty
-                else "N/A",
+                f"{screened_counties['Computed_Viability_Score'].median():.1f}" if not screened_counties.empty else "N/A",
                 "State legal & waiver baseline",
                 delta_color="off",
             )
@@ -5605,9 +5770,7 @@ def main() -> None:
                 "Recommended_Funding_Wrapper",
             ]
             st.dataframe(
-                screened_counties[[c for c in display_cols if c in screened_counties.columns]].head(
-                    200
-                ),
+                screened_counties[[c for c in display_cols if c in screened_counties.columns]].head(200),
                 width="stretch",
                 hide_index=True,
             )
@@ -5648,9 +5811,7 @@ def main() -> None:
                     bp_target_name = str(selected_county_row["County_Name"])
                     bp_state_abbr = str(selected_county_row["State_Abbr"])
                 else:
-                    avail_states = sorted(
-                        (legal_risk_data.get("states") or BASELINE_STATE_LEGAL_RISK).keys()
-                    )
+                    avail_states = sorted((legal_risk_data.get("states") or BASELINE_STATE_LEGAL_RISK).keys())
                     default_st_idx = avail_states.index("PA") if "PA" in avail_states else 0
                     bp_state_abbr = st.selectbox(
                         "Target State (Preview Mode)",
@@ -5786,9 +5947,7 @@ def main() -> None:
                         b_act = bill.get("last_action") or ""
                         b_url = bill.get("url") or ""
                         if _is_safe_http_url(b_url):
-                            st.markdown(
-                                f"- **[{b_num}]({b_url})**: {b_title} *(Last action: {b_act})*"
-                            )
+                            st.markdown(f"- **[{b_num}]({b_url})**: {b_title} *(Last action: {b_act})*")
                         else:
                             st.markdown(f"- **{b_num}**: {b_title} *(Last action: {b_act})*")
 
@@ -5807,9 +5966,7 @@ def main() -> None:
                     st.caption(
                         f"Match: {prec['match_score']:.0f}/100 · {prec['status']} · {prec['funding_category']}"
                     )
-                    cohort_disp = (
-                        f"{prec['cohort_size']:,}" if prec["cohort_size"] is not None else "N/A"
-                    )
+                    cohort_disp = f"{prec['cohort_size']:,}" if prec["cohort_size"] is not None else "N/A"
                     st.markdown(
                         f"- **Demographic:** {prec['demographic']}\n"
                         f"- **Scale:** {cohort_disp} @ {prec['disbursement_monthly']}\n"
@@ -5823,7 +5980,7 @@ def main() -> None:
                         st.markdown(f"[Program Source]({prec['source_url']})")
 
         bp_md = build_blueprint_markdown(blueprint, legal_risk_data)
-        bp_html = build_blueprint_html(blueprint, legal_risk_data)
+        bp_html = build_blueprint_html(blueprint, legal_risk_data, brand=brand_profile)
         slug = re.sub(r"[^a-z0-9]+", "_", bp_target_name.lower()).strip("_") or "blueprint"
         dl_html_col, dl_md_col = st.columns(2)
         with dl_html_col:
@@ -5872,7 +6029,9 @@ def main() -> None:
 
         with r_right:
             mode_counts = (
-                df.groupby(["Funding_Category", "Status"]).size().reset_index(name="Programs")
+                df.groupby(["Funding_Category", "Status"])
+                .size()
+                .reset_index(name="Programs")
             )
             fig_modes = px.bar(
                 mode_counts,
@@ -5889,13 +6048,7 @@ def main() -> None:
                 margin={"r": 12, "t": 44, "l": 12, "b": 60},
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
-                legend={
-                    "orientation": "h",
-                    "yanchor": "top",
-                    "y": -0.28,
-                    "xanchor": "center",
-                    "x": 0.5,
-                },
+                legend={"orientation": "h", "yanchor": "top", "y": -0.28, "xanchor": "center", "x": 0.5},
             )
             st.plotly_chart(fig_modes, width="stretch", key="reanalysis_funding_status_chart")
 
