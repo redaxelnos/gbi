@@ -54,6 +54,9 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 ECONOMIC_CONTEXT_PATH = os.path.join(DATA_DIR, "economic_context.json")
 STATE_LEGAL_RISK_PATH = os.path.join(DATA_DIR, "state_legal_risk.json")
 COUNTY_CANDIDATES_PATH = os.path.join(DATA_DIR, "county_candidates.csv")
+MASTER_EXPANSION_PATH = os.path.join(DATA_DIR, "national_pilots_master.json")
+PILOT_SYNC_REPORT_PATH = os.path.join(DATA_DIR, "pilot_directory_sync_report.json")
+STANFORD_BIL_DASHBOARD_URL = "https://guaranteedincome.us/"
 
 DEFAULT_QCT_URL = (
     "https://services.arcgis.com/VTyQ9soqVukalItT/arcgis/rest/services/"
@@ -713,6 +716,127 @@ def build_state_legal_risk(
 
 
 # ---------------------------------------------------------
+# 5B. Monthly Pilot Lifecycle Audit & Stanford BIL Monitor
+# ---------------------------------------------------------
+def _extract_year_end(timeline_text: str) -> int | None:
+    if not timeline_text or "present" in timeline_text.lower():
+        return None
+    years = [int(y) for y in re.findall(r"\b(19\d{2}|20\d{2})\b", timeline_text)]
+    return max(years) if years else None
+
+
+def monitor_pilot_directory_and_sbil(
+    master_path: str = MASTER_EXPANSION_PATH,
+    sbil_url: str = STANFORD_BIL_DASHBOARD_URL,
+) -> dict[str, Any]:
+    """Run monthly post-ARPA lifecycle audit and detect new Stanford BIL dashboard updates.
+
+    Performs at most one lightweight GET against guaranteedincome.us to read its public
+    'Data last updated <Month Year>' banner and pilot navigation slugs.
+    """
+    now_utc = datetime.datetime.now(datetime.UTC)
+    now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_year = now_utc.year
+
+    sbil_last_updated: str | None = None
+    sbil_pilot_slugs: list[str] = []
+    sbil_status = "skipped"
+
+    try:
+        resp = SESSION.get(sbil_url, timeout=HTTP_TIMEOUT)
+        resp.raise_for_status()
+        html = resp.text
+        m_upd = re.search(
+            r"Data\s+last\s+updated\s+([A-Za-z]+\s+\d{4})",
+            html,
+            flags=re.IGNORECASE,
+        )
+        if m_upd:
+            sbil_last_updated = m_upd.group(1).strip()
+
+        raw_hrefs = re.findall(r'href="/([a-z0-9-]+)/"', html)
+        ignored = {
+            "about",
+            "in-the-news",
+            "stories",
+            "partners",
+            "contact",
+            "methodology",
+            "faq",
+            "press",
+            "privacy",
+            "terms",
+        }
+        sbil_pilot_slugs = sorted({slug for slug in raw_hrefs if slug not in ignored})
+        sbil_status = "OK"
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        print(f"[WARN] Stanford BIL dashboard check skipped: {exc}")
+        sbil_status = f"error: {exc}"
+
+    tracked_urls: set[str] = set()
+    expired_active_flags: list[dict[str, str]] = []
+    expanded_count = 0
+
+    if os.path.exists(master_path):
+        try:
+            with open(master_path, encoding="utf-8") as fh:
+                supp = json.load(fh)
+            progs = supp.get("additional_programs", []) if isinstance(supp, dict) else []
+            expanded_count = len(progs)
+            for p in progs:
+                if not isinstance(p, dict):
+                    continue
+                for u_key in ("Source_URL", "Eval_Link"):
+                    u_val = str(p.get(u_key) or "").strip().lower()
+                    if u_val:
+                        tracked_urls.add(u_val)
+                if str(p.get("Status", "")) == "Active Pilot":
+                    end_yr = _extract_year_end(str(p.get("Timeline", "")))
+                    if end_yr is not None and end_yr < today_year:
+                        expired_active_flags.append(
+                            {
+                                "jurisdiction": str(p.get("Jurisdiction", "")),
+                                "timeline": str(p.get("Timeline", "")),
+                                "reason": f"Timeline ended in {end_yr}; review status -> Completed",
+                            }
+                        )
+        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            print(f"[WARN] Could not audit {master_path}: {exc}")
+
+    base_json_path = os.path.join(DATA_DIR, "gbi_programs.json")
+    if os.path.exists(base_json_path):
+        try:
+            with open(base_json_path, encoding="utf-8") as fh:
+                base_data = json.load(fh)
+            for p in base_data.get("programs", []):
+                if not isinstance(p, dict):
+                    continue
+                for u_key in ("Source_URL", "Eval_Link"):
+                    u_val = str(p.get(u_key) or "").strip().lower()
+                    if u_val:
+                        tracked_urls.add(u_val)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+
+    untracked_sbil_slugs = [
+        slug
+        for slug in sbil_pilot_slugs
+        if not any(f"guaranteedincome.us/{slug}" in url for url in tracked_urls)
+    ]
+
+    return {
+        "last_checked_utc": now_iso,
+        "arpa_expenditure_deadline": "2026-12-31",
+        "sbil_dashboard_status": sbil_status,
+        "sbil_data_last_updated": sbil_last_updated,
+        "sbil_discovered_pilot_slugs_count": len(sbil_pilot_slugs),
+        "sbil_untracked_pilot_slugs": untracked_sbil_slugs,
+        "expanded_programs_count": expanded_count,
+        "expired_active_pilot_flags": expired_active_flags,
+    }
+
+
+# ---------------------------------------------------------
 # 6. Deterministic County Scoring (Need, Viability, Opportunity)
 # ---------------------------------------------------------
 def score_county_candidates(
@@ -885,6 +1009,22 @@ def main() -> int:
     )
     scored_df.to_csv(COUNTY_CANDIDATES_PATH, index=False)
     print(f"[OK] Wrote {COUNTY_CANDIDATES_PATH} ({len(scored_df):,} counties).")
+
+    # 4. Run monthly pilot-directory lifecycle audit & Stanford BIL update check
+    try:
+        sync_report = monitor_pilot_directory_and_sbil()
+        with open(PILOT_SYNC_REPORT_PATH, "w", encoding="utf-8") as fh:
+            json.dump(sync_report, fh, indent=2)
+            fh.write("\n")
+        print(
+            f"[OK] Wrote {PILOT_SYNC_REPORT_PATH} "
+            f"(SBIL={sync_report['sbil_dashboard_status']}, "
+            f"untracked_slugs={len(sync_report['sbil_untracked_pilot_slugs'])}, "
+            f"expired_flags={len(sync_report['expired_active_pilot_flags'])})."
+        )
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"[WARN] Pilot directory monitor skipped: {exc}")
+
     return 0
 
 
