@@ -1,0 +1,121 @@
+name: Cleanup Legacy Dash Files
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview deletions without committing (uncheck to delete)"
+        type: boolean
+        required: false
+        default: false
+      delete_benefit_rules:
+        description: "Also delete data/benefit_rules.json (only if unused by validate_data.py)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  delete-legacy-dash:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Remove legacy Dash files in one commit
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          DELETE_BENEFIT_RULES: ${{ inputs.delete_benefit_rules }}
+        run: |
+          set -euo pipefail
+
+          TARGETS=(
+            "app.py"
+            "a11y_helpers.py"
+            "benefits_cliff.py"
+            "assets/a11y.js"
+            "assets/accessible_theme.css"
+            "assets/gbi_bootstrap_aa.css"
+            "scripts/theme/gbi_theme.scss"
+            "tests/test_a11y.py"
+            "tests/test_a11y_controls.py"
+            "tests/test_accessibility.py"
+            "tests/test_app.py"
+            "tests/test_app_a11y.py"
+            "tests/test_app_loading.py"
+            "tests/test_app_security.py"
+            "tests/test_benefits_cliff.py"
+            "tests/test_callback_performance.py"
+            "tests/test_callback_sync_and_table_reset.py"
+            "tests/test_callback_validation.py"
+            "tests/test_eval_filters_outcomes_synthesis.py"
+            "tests/test_layout_ids_and_callbacks.py"
+            "tests/test_loading_and_empty_states.py"
+            "tests/test_pilot_outlay_and_estimator.py"
+            "tests/test_policy_risk_filters.py"
+            "tests/test_range_filters_timeline_exports.py"
+            "tests/test_reflow_layout.py"
+            "tests/test_risk_matrix_a11y.py"
+            "tests/test_tab1_kpi_search_compare.py"
+            "tests/test_url_state_sync.py"
+          )
+
+          if [ "${DELETE_BENEFIT_RULES}" = "true" ]; then
+            TARGETS+=("data/benefit_rules.json")
+          fi
+
+          FOUND=()
+          MISSING=()
+          for path in "${TARGETS[@]}"; do
+            if [ -e "${path}" ]; then
+              FOUND+=("${path}")
+            else
+              MISSING+=("${path}")
+            fi
+          done
+
+          echo "### Legacy Dash Cleanup Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Dry run:** \`${DRY_RUN}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Matched files:** ${#FOUND[@]}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Already absent:** ${#MISSING[@]}" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${#FOUND[@]}" -eq 0 ]; then
+            echo "No legacy Dash files remain to delete."
+            exit 0
+          fi
+
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "DRY RUN — would delete:"
+            printf '  - %s
+' "${FOUND[@]}"
+            {
+              echo ""
+              echo "#### Would Delete (Dry Run)"
+              printf -- '- `%s`
+' "${FOUND[@]}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git rm -f -- "${FOUND[@]}"
+
+          if git diff --cached --quiet; then
+            echo "Nothing staged for commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: retire legacy Dash app, assets, helpers, and Dash-only tests"
+          git push origin HEAD:main
+
+          {
+            echo ""
+            echo "#### Deleted Files (${#FOUND[@]})"
+            printf -- '- `%s`
+' "${FOUND[@]}"
+          } >> "$GITHUB_STEP_SUMMARY"
