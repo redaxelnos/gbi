@@ -9,6 +9,6 @@
     "civic-tech"
   ],
   "homepage_url": "",
-  "entrypoint": "app.py",
+  "entrypoint": "streamlit_app.py",
   "live_demo_status": "pending_deployment"
 }
