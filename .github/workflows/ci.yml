@@ -32,27 +32,26 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install ruff==0.17.6
+          pip install streamlit ruff==0.17.6
 
       - name: Lint and format check with Ruff
         run: |
           ruff check .
           ruff format --check .
 
-      - name: Compile application entrypoint
-        run: python -m py_compile app.py
+      - name: Compile Streamlit application entrypoint
+        run: python -m py_compile streamlit_app.py theme_tokens.py
 
       - name: Verify dependency and module imports
         run: |
           python -c "
-          import dash
-          import dash_bootstrap_components
+          import streamlit
           import plotly
           import pandas
           import numpy
-          import gunicorn
-          import app
-          print('All gbi dependencies and app module imported successfully')
+          import theme_tokens
+          import streamlit_app
+          print('All gbi Streamlit dependencies and streamlit_app module imported successfully')
           "
 
   verify-lockfile:
