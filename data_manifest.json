@@ -1,6 +1,6 @@
 {
   "repository": "redaxelnos/gbi",
-  "generated_at": "2027-01-02T02:15:07.310812+00:00",
+  "generated_at": "2027-01-02T06:32:11.266290+00:00",
   "datasets_validated": 2,
   "datasets": [
     {
@@ -45,7 +45,7 @@
         "Target Opportunity": 2
       },
       "file_size_bytes": 30323,
-      "refreshed_at": "2027-01-02T02:15:07.310812+00:00",
+      "refreshed_at": "2027-01-02T06:32:11.266290+00:00",
       "status": "ok"
     },
     {
@@ -58,8 +58,8 @@
         "https://data.bls.gov/timeseries/LNS14000000",
         "https://data.bls.gov/timeseries/CUSR0000SA0"
       ],
-      "file_size_bytes": 5130,
-      "refreshed_at": "2027-01-02T02:15:07.310812+00:00",
+      "file_size_bytes": 6260,
+      "refreshed_at": "2027-01-02T06:32:11.266290+00:00",
       "status": "ok"
     }
   ]
