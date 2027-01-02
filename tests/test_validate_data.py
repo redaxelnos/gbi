@@ -312,9 +312,9 @@ def test_main_passes_max_workers_to_check_links():
 
 def test_schema_constants_match_validation_common():
     validation_common = importlib.import_module("scripts.validation_common")
-    assert len(validate_data.REQUIRED_COLUMNS) == 29
+    assert len(validate_data.REQUIRED_COLUMNS) == 34
     assert list(validate_data.REQUIRED_COLUMNS) == validation_common.CSV_COLUMNS
-    assert len(validate_data.REQUIRED_NON_EMPTY_FIELDS) == 14
+    assert len(validate_data.REQUIRED_NON_EMPTY_FIELDS) == 17
     assert validate_data.REQUIRED_NON_EMPTY_FIELDS == validation_common.REQUIRED_NON_EMPTY_FIELDS
 
 

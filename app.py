@@ -96,6 +96,7 @@ STALE_THRESHOLD_DAYS = 180
 
 REQUIRED_COLUMNS = (
     "Jurisdiction",
+    "State",
     "Lat",
     "Lon",
     "Status",
@@ -114,6 +115,10 @@ REQUIRED_COLUMNS = (
     "Timeline",
     "Need_Math",
     "Viability_Math",
+    "Preemption_Risk",
+    "Preemption_Penalty",
+    "Waiver_Exposure",
+    "Waiver_Penalty",
     "Rationale",
     "Eval_Link",
     "Last_Verified_Date",
@@ -122,6 +127,7 @@ REQUIRED_COLUMNS = (
 
 FULL_EXPORT_COLUMNS: tuple[str, ...] = (
     "Jurisdiction",
+    "State",
     "Lat",
     "Lon",
     "Status",
@@ -140,6 +146,10 @@ FULL_EXPORT_COLUMNS: tuple[str, ...] = (
     "Timeline",
     "Need_Math",
     "Viability_Math",
+    "Preemption_Risk",
+    "Preemption_Penalty",
+    "Waiver_Exposure",
+    "Waiver_Penalty",
     "Rationale",
     "Deployment_Playbook",
     "Effectiveness_Score",
@@ -363,7 +373,11 @@ def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
             "Ensure gbi_master_database.csv is present before starting the application."
         )
 
-    dataframe = pd.read_csv(csv_path)
+    dataframe = pd.read_csv(
+        csv_path,
+        keep_default_na=False,
+        na_values=["", "NA", "N/A", "#N/A", "NaN", "nan", "null", "NULL"],
+    )
     missing_columns = [col for col in REQUIRED_COLUMNS if col not in dataframe.columns]
     if missing_columns:
         raise ValueError(
@@ -373,6 +387,8 @@ def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
     for num_col in (
         "Need_Index",
         "Viability_Score",
+        "Preemption_Penalty",
+        "Waiver_Penalty",
         "Cohort_Size",
         "Monthly_Amount_Min",
         "Monthly_Amount_Max",
@@ -380,6 +396,10 @@ def load_dataset(csv_path: str = CSV_FILENAME) -> pd.DataFrame:
     ):
         if num_col in dataframe.columns:
             dataframe[num_col] = pd.to_numeric(dataframe[num_col], errors="coerce")
+
+    for str_col in ("State", "Preemption_Risk", "Waiver_Exposure"):
+        if str_col in dataframe.columns:
+            dataframe[str_col] = dataframe[str_col].fillna("").astype(str).str.strip()
 
     dataframe["Opportunity_Score"] = (
         (dataframe["Viability_Score"] * 0.6) + (dataframe["Need_Index"] * 0.4)
@@ -590,13 +610,19 @@ freshness_summary = compute_freshness_summary(df)
 
 DEFAULT_METRIC = "Opportunity_Score"
 ALL_STATUSES = df["Status"].unique().tolist()
+ALL_STATES = sorted(v for v in df["State"].dropna().astype(str).str.strip().unique() if v)
+ALL_PREEMPTION_RISKS = ["None", "Moderate Scrutiny", "Enjoined / Preempted"]
+ALL_WAIVER_EXPOSURES = ["None", "Moderate", "Elevated"]
 ALL_DEMOS = df["Demographic"].unique().tolist()
 ALL_FUNDING = df["Funding_Category"].unique().tolist()
 TOTAL_PROGRAMS = len(df)
 
 TABLE_COLUMNS = [
     "Jurisdiction",
+    "State",
     "Status",
+    "Preemption_Risk",
+    "Waiver_Exposure",
     "Timeline",
     "Disbursement_Monthly",
     "Opportunity_Score",
@@ -655,6 +681,9 @@ ALLOWED_FUNDING = frozenset(str(v) for v in ALL_FUNDING if pd.notna(v) and str(v
 ALLOWED_JURISDICTIONS = frozenset(
     str(v) for v in df["Jurisdiction"].dropna().unique() if str(v).strip() != ""
 )
+ALLOWED_STATES = frozenset(ALL_STATES)
+ALLOWED_PREEMPTION_RISKS = frozenset(ALL_PREEMPTION_RISKS)
+ALLOWED_WAIVER_EXPOSURES = frozenset(ALL_WAIVER_EXPOSURES)
 
 
 def normalize_filter_values(values, allowlist) -> list[str]:
@@ -768,6 +797,9 @@ URL_PARAM_ORDER = (
     "partner",
     "metric",
     "status",
+    "state",
+    "preemption",
+    "waiver",
     "demo",
     "funding",
     "payment",
@@ -822,6 +854,9 @@ def parse_url_state(search: str | None) -> dict:
         "tab": DEFAULT_TAB,
         "metric": DEFAULT_METRIC,
         "statuses": list(ALL_STATUSES),
+        "states": [],
+        "preemption": [],
+        "waiver": [],
         "demos": [],
         "funding": [],
         "evaluated_only": False,
@@ -879,6 +914,18 @@ def parse_url_state(search: str | None) -> dict:
     else:
         statuses = list(ALL_STATUSES)
 
+    states = _order_by_reference(
+        normalize_filter_values(params.get("state", []), ALLOWED_STATES),
+        ALL_STATES,
+    )
+    preemption = _order_by_reference(
+        normalize_filter_values(params.get("preemption", []), ALLOWED_PREEMPTION_RISKS),
+        ALL_PREEMPTION_RISKS,
+    )
+    waiver = _order_by_reference(
+        normalize_filter_values(params.get("waiver", []), ALLOWED_WAIVER_EXPOSURES),
+        ALL_WAIVER_EXPOSURES,
+    )
     demos = _order_by_reference(
         normalize_filter_values(params.get("demo", []), ALLOWED_DEMOS),
         ALL_DEMOS,
@@ -931,6 +978,9 @@ def parse_url_state(search: str | None) -> dict:
         "tab": tab,
         "metric": metric,
         "statuses": statuses,
+        "states": states,
+        "preemption": preemption,
+        "waiver": waiver,
         "demos": demos,
         "funding": funding,
         "evaluated_only": evaluated_only,
@@ -964,6 +1014,9 @@ def serialize_url_state(
     launch_year_range=None,
     primary_view: str | None = DEFAULT_PRIMARY_VIEW,
     partner_layer: str | None = DEFAULT_PARTNER_LAYER,
+    states=None,
+    preemption=None,
+    waiver=None,
 ) -> str:
     """Serialize non-default dashboard state into a canonical ``?key=value`` query string.
 
@@ -993,6 +1046,24 @@ def serialize_url_state(
             ALL_STATUSES,
         )
 
+    valid_states = _order_by_reference(
+        normalize_filter_values(states, ALLOWED_STATES),
+        ALL_STATES,
+    )
+    if set(valid_states) == ALLOWED_STATES:
+        valid_states = []
+    valid_preemption = _order_by_reference(
+        normalize_filter_values(preemption, ALLOWED_PREEMPTION_RISKS),
+        ALL_PREEMPTION_RISKS,
+    )
+    if set(valid_preemption) == ALLOWED_PREEMPTION_RISKS:
+        valid_preemption = []
+    valid_waiver = _order_by_reference(
+        normalize_filter_values(waiver, ALLOWED_WAIVER_EXPOSURES),
+        ALL_WAIVER_EXPOSURES,
+    )
+    if set(valid_waiver) == ALLOWED_WAIVER_EXPOSURES:
+        valid_waiver = []
     valid_demos = _order_by_reference(
         normalize_filter_values(demos, ALLOWED_DEMOS),
         ALL_DEMOS,
@@ -1039,6 +1110,12 @@ def serialize_url_state(
         pairs.append(("status", ""))
     elif set(valid_statuses) != ALLOWED_STATUSES:
         pairs.append(("status", valid_statuses))
+    if valid_states:
+        pairs.append(("state", valid_states))
+    if valid_preemption:
+        pairs.append(("preemption", valid_preemption))
+    if valid_waiver:
+        pairs.append(("waiver", valid_waiver))
     if valid_demos:
         pairs.append(("demo", valid_demos))
     if valid_funding:
@@ -1296,6 +1373,40 @@ def build_comparison_tray_chips(pinned_pilots: list[str] | None):
     ]
 
 
+def _format_penalty_suffix(penalty) -> str:
+    if not _is_populated(penalty):
+        return ""
+    try:
+        val = round(float(penalty))
+    except (TypeError, ValueError):
+        return ""
+    return f" ({val})"
+
+
+def _preemption_risk_badge(risk, penalty=None, *, class_name: str = "px-2 py-1") -> dbc.Badge:
+    text = str(risk).strip() if _is_populated(risk) else "N/A"
+    label = f"{text}{_format_penalty_suffix(penalty)}" if text != "N/A" else "N/A"
+    if text == "None":
+        return dbc.Badge(label, color="success", className=class_name)
+    if text == "Moderate Scrutiny":
+        return dbc.Badge(label, color="warning", className=class_name)
+    if text == "Enjoined / Preempted":
+        return dbc.Badge(label, color="danger", className=class_name)
+    return dbc.Badge(label, color="secondary", className=class_name)
+
+
+def _waiver_exposure_badge(exposure, penalty=None, *, class_name: str = "px-2 py-1") -> dbc.Badge:
+    text = str(exposure).strip() if _is_populated(exposure) else "N/A"
+    label = f"{text}{_format_penalty_suffix(penalty)}" if text != "N/A" else "N/A"
+    if text == "None":
+        return dbc.Badge(label, color="success", className=class_name)
+    if text == "Moderate":
+        return dbc.Badge(label, color="warning", className=class_name)
+    if text == "Elevated":
+        return dbc.Badge(label, color="danger", className=class_name)
+    return dbc.Badge(label, color="secondary", className=class_name)
+
+
 def build_comparison_modal_body(pinned_pilots: list[str] | None):
     """Render the side-by-side comparison table for 2 to 4 pinned pilots."""
     pinned = sanitize_pinned_pilots(pinned_pilots)
@@ -1377,7 +1488,16 @@ def build_comparison_modal_body(pinned_pilots: list[str] | None):
         return date_text
 
     field_specs = [
+        ("State", lambda r: _fmt_text(r.get("State"))),
         ("Status", lambda r: _status_badge(r.get("Status"))),
+        (
+            "Preemption Risk",
+            lambda r: _preemption_risk_badge(r.get("Preemption_Risk"), r.get("Preemption_Penalty")),
+        ),
+        (
+            "Benefits Waiver Exposure",
+            lambda r: _waiver_exposure_badge(r.get("Waiver_Exposure"), r.get("Waiver_Penalty")),
+        ),
         ("Demographic", lambda r: _fmt_text(r.get("Demographic"))),
         ("Cohort Size", lambda r: _fmt_cohort(r.get("Cohort_Size"))),
         ("Monthly Disbursement", lambda r: _fmt_text(r.get("Disbursement_Monthly"))),
@@ -1498,8 +1618,8 @@ def build_cited_comparison_markdown(pinned_pilots: list[str] | None) -> str:
         "",
         "## Side-by-Side Summary",
         "",
-        "| Jurisdiction | Status | Demographic | Cohort Size | Monthly Disbursement | Timeline | Funding Category | Opportunity Score | Effectiveness Score | Last Verified Date |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Jurisdiction | State | Status | Preemption Risk | Benefits Waiver Exposure | Demographic | Cohort Size | Monthly Disbursement | Timeline | Funding Category | Opportunity Score | Effectiveness Score | Last Verified Date |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for _, row in pinned_df.iterrows():
         cohort_str = (
@@ -1515,8 +1635,11 @@ def build_cited_comparison_markdown(pinned_pilots: list[str] | None) -> str:
             if _is_populated(row["Effectiveness_Score"])
             else "Not yet evaluated"
         )
+        preempt_str = f"{_cell(row.get('Preemption_Risk'))}{_format_penalty_suffix(row.get('Preemption_Penalty'))}"
+        waiver_str = f"{_cell(row.get('Waiver_Exposure'))}{_format_penalty_suffix(row.get('Waiver_Penalty'))}"
         lines.append(
-            f"| {_cell(row['Jurisdiction'])} | {_cell(row['Status'])} | {_cell(row['Demographic'])} "
+            f"| {_cell(row['Jurisdiction'])} | {_cell(row.get('State'))} | {_cell(row['Status'])} "
+            f"| {preempt_str} | {waiver_str} | {_cell(row['Demographic'])} "
             f"| {cohort_str} | {_cell(row['Disbursement_Monthly'])} | {_cell(row['Timeline'])} "
             f"| {_cell(row['Funding_Category'])} | {opp_str} | {eff_str} "
             f"| {_cell(row['Last_Verified_Date'], fallback='Unknown')} |"
@@ -1569,7 +1692,7 @@ def _dataframe_to_csv_string(frame: pd.DataFrame, columns: Sequence[str]) -> str
 
 
 def build_cited_comparison_csv(pinned_pilots: list[str] | None) -> str:
-    """Build a UTF-8 cited CSV containing all 29 canonical dataset columns for pinned pilots."""
+    """Build a UTF-8 cited CSV containing all 34 canonical dataset columns for pinned pilots."""
     pinned_df = _get_pinned_dataframe(pinned_pilots)
     if pinned_df.empty:
         return ""
@@ -1715,8 +1838,16 @@ def filter_dataframe(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     statuses = normalize_filter_values(selected_statuses, ALLOWED_STATUSES)
+    states = _resolve_multi_filter(selected_states, ALL_STATES, ALLOWED_STATES)
+    preemption = _resolve_multi_filter(
+        selected_preemption, ALL_PREEMPTION_RISKS, ALLOWED_PREEMPTION_RISKS
+    )
+    waiver = _resolve_multi_filter(selected_waiver, ALL_WAIVER_EXPOSURES, ALLOWED_WAIVER_EXPOSURES)
     demos = _resolve_multi_filter(selected_demos, ALL_DEMOS, ALLOWED_DEMOS)
 
     effective_donut = None
@@ -1767,6 +1898,9 @@ def filter_dataframe(
 
     return df[
         (df["Status"].isin(statuses))
+        & (df["State"].isin(states))
+        & (df["Preemption_Risk"].isin(preemption))
+        & (df["Waiver_Exposure"].isin(waiver))
         & (df["Demographic"].isin(demos))
         & (df["Funding_Category"].isin(funding))
         & payment_mask
@@ -1990,6 +2124,9 @@ def get_active_filter_parts(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     """Return a list of (label, summary_text) pairs for active sidebar filters."""
     parts = []
@@ -1997,6 +2134,18 @@ def get_active_filter_parts(
     if set(statuses) != set(ALL_STATUSES):
         status_text = ", ".join(statuses) if statuses else "None selected"
         parts.append(("Status", status_text))
+
+    states = normalize_filter_values(selected_states, ALLOWED_STATES)
+    if states and set(states) != ALLOWED_STATES:
+        parts.append(("State", ", ".join(states)))
+
+    preemption = normalize_filter_values(selected_preemption, ALLOWED_PREEMPTION_RISKS)
+    if preemption and set(preemption) != ALLOWED_PREEMPTION_RISKS:
+        parts.append(("Preemption", ", ".join(preemption)))
+
+    waiver = normalize_filter_values(selected_waiver, ALLOWED_WAIVER_EXPOSURES)
+    if waiver and set(waiver) != ALLOWED_WAIVER_EXPOSURES:
+        parts.append(("Waiver", ", ".join(waiver)))
 
     demos = normalize_filter_values(selected_demos, ALLOWED_DEMOS)
     if demos and set(demos) != set(ALL_DEMOS):
@@ -2055,6 +2204,9 @@ def build_active_filter_badge(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     parts = get_active_filter_parts(
         selected_statuses,
@@ -2067,6 +2219,9 @@ def build_active_filter_badge(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     active_filters = len(parts)
 
@@ -2096,6 +2251,9 @@ def build_tab2_filter_summary(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     """Render read-only active filter summary content for Tab 2."""
     parts = get_active_filter_parts(
@@ -2109,6 +2267,9 @@ def build_tab2_filter_summary(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     if not parts:
         return (
@@ -3296,6 +3457,62 @@ def build_offcanvas_content(loc_data, today: datetime.date | None = None) -> htm
         ]
     )
 
+    preemption_risk = loc_data.get("Preemption_Risk")
+    preemption_penalty = loc_data.get("Preemption_Penalty")
+    waiver_exposure = loc_data.get("Waiver_Exposure")
+    waiver_penalty = loc_data.get("Waiver_Penalty")
+    content_elements.append(
+        html.Div(
+            [
+                semantic_heading(
+                    [
+                        html.I(
+                            className="bi bi-shield-exclamation me-2", **{"aria-hidden": "true"}
+                        ),
+                        "Legal & Benefits Risk Profile",
+                    ],
+                    level=3,
+                    visual_level=6,
+                    class_name="fw-bold text-dark mb-2",
+                ),
+                html.Div(
+                    [
+                        html.Div(
+                            [
+                                html.Span(
+                                    "Preemption Risk: ",
+                                    className="small fw-semibold text-dark me-1",
+                                ),
+                                _preemption_risk_badge(
+                                    preemption_risk,
+                                    preemption_penalty,
+                                    class_name="px-2 py-1",
+                                ),
+                            ],
+                            className="d-flex align-items-center justify-content-between bg-white p-2 rounded border mb-2",
+                        ),
+                        html.Div(
+                            [
+                                html.Span(
+                                    "Benefits Waiver Exposure: ",
+                                    className="small fw-semibold text-dark me-1",
+                                ),
+                                _waiver_exposure_badge(
+                                    waiver_exposure,
+                                    waiver_penalty,
+                                    class_name="px-2 py-1",
+                                ),
+                            ],
+                            className="d-flex align-items-center justify-content-between bg-white p-2 rounded border mb-0",
+                        ),
+                    ],
+                ),
+            ],
+            className="bg-light p-3 rounded border mb-3",
+            id="offcanvas-policy-risk-profile",
+        )
+    )
+
     need_math = loc_data.get("Need_Math")
     viability_math = loc_data.get("Viability_Math")
     dynamic_opp_math = f"Viability ({loc_data.get('Viability_Score', 0)} \u00d7 0.6) + Need ({loc_data.get('Need_Index', 0)} \u00d7 0.4) = {loc_data.get('Opportunity_Score', 0)}"
@@ -3718,7 +3935,77 @@ app.layout = dbc.Container(
                                                                 className="border-0 p-0 m-0",
                                                             ),
                                                             html.Label(
-                                                                "3. Target Demographic:",
+                                                                f"3. State ({len(ALL_STATES)} tracked):",
+                                                                id="state-filter-label",
+                                                                htmlFor="state-filter",
+                                                                className="fw-bold mb-2 text-dark",
+                                                            ),
+                                                            dcc.Dropdown(
+                                                                id="state-filter",
+                                                                options=[
+                                                                    {"label": s, "value": s}
+                                                                    for s in ALL_STATES
+                                                                ],
+                                                                value=[],
+                                                                placeholder=f"All {len(ALL_STATES)} states",
+                                                                multi=True,
+                                                                className="mb-3",
+                                                            ),
+                                                            html.Fieldset(
+                                                                [
+                                                                    html.Legend(
+                                                                        "4. Preemption Risk:",
+                                                                        id="preemption-filter-legend",
+                                                                        className="fw-bold mb-2 text-dark fs-6",
+                                                                    ),
+                                                                    dcc.Checklist(
+                                                                        id="preemption-filter",
+                                                                        options=[
+                                                                            {
+                                                                                "label": (
+                                                                                    f"{tier} ({int((df['Preemption_Risk'] == tier).sum())})"
+                                                                                ),
+                                                                                "value": tier,
+                                                                            }
+                                                                            for tier in ALL_PREEMPTION_RISKS
+                                                                        ],
+                                                                        value=[],
+                                                                        labelClassName="d-flex align-items-center mb-1 ps-1 text-dark small",
+                                                                        inputClassName="me-2",
+                                                                        className="mb-3",
+                                                                    ),
+                                                                ],
+                                                                className="border-0 p-0 m-0",
+                                                            ),
+                                                            html.Fieldset(
+                                                                [
+                                                                    html.Legend(
+                                                                        "5. Benefits Waiver Exposure:",
+                                                                        id="waiver-filter-legend",
+                                                                        className="fw-bold mb-2 text-dark fs-6",
+                                                                    ),
+                                                                    dcc.Checklist(
+                                                                        id="waiver-filter",
+                                                                        options=[
+                                                                            {
+                                                                                "label": (
+                                                                                    f"{tier} ({int((df['Waiver_Exposure'] == tier).sum())})"
+                                                                                ),
+                                                                                "value": tier,
+                                                                            }
+                                                                            for tier in ALL_WAIVER_EXPOSURES
+                                                                        ],
+                                                                        value=[],
+                                                                        labelClassName="d-flex align-items-center mb-1 ps-1 text-dark small",
+                                                                        inputClassName="me-2",
+                                                                        className="mb-3",
+                                                                    ),
+                                                                ],
+                                                                className="border-0 p-0 m-0",
+                                                            ),
+                                                            html.Hr(className="my-2"),
+                                                            html.Label(
+                                                                "6. Target Demographic:",
                                                                 id="demo-filter-label",
                                                                 htmlFor="demo-filter",
                                                                 className="fw-bold mb-2 text-dark",
@@ -3735,7 +4022,7 @@ app.layout = dbc.Container(
                                                                 className="mb-3",
                                                             ),
                                                             html.Label(
-                                                                "4. Funding Mechanism:",
+                                                                "7. Funding Mechanism:",
                                                                 id="funding-filter-label",
                                                                 htmlFor="funding-filter",
                                                                 className="fw-bold mb-2 text-dark",
@@ -3755,7 +4042,7 @@ app.layout = dbc.Container(
                                                             html.Div(
                                                                 [
                                                                     html.Label(
-                                                                        "5. Monthly Payment ($350 - $1,000):",
+                                                                        "8. Monthly Payment ($350 - $1,000):",
                                                                         id="monthly-payment-filter-label",
                                                                         className="fw-bold mb-1 text-dark small d-block",
                                                                     ),
@@ -3793,7 +4080,7 @@ app.layout = dbc.Container(
                                                             html.Div(
                                                                 [
                                                                     html.Label(
-                                                                        "6. Cohort Size (25 - 5,000):",
+                                                                        "9. Cohort Size (25 - 5,000):",
                                                                         id="cohort-size-filter-label",
                                                                         className="fw-bold mb-1 text-dark small d-block",
                                                                     ),
@@ -3825,7 +4112,7 @@ app.layout = dbc.Container(
                                                             html.Div(
                                                                 [
                                                                     html.Label(
-                                                                        "7. Launch Year (2018 - 2027):",
+                                                                        "10. Launch Year (2018 - 2027):",
                                                                         id="launch-year-filter-label",
                                                                         className="fw-bold mb-1 text-dark small d-block",
                                                                     ),
@@ -3858,7 +4145,7 @@ app.layout = dbc.Container(
                                                             html.Fieldset(
                                                                 [
                                                                     html.Legend(
-                                                                        "8. Evaluation & Outcomes:",
+                                                                        "11. Evaluation & Outcomes:",
                                                                         id="evaluation-outcomes-legend",
                                                                         className="fw-bold mb-2 text-dark small float-none w-auto px-0",
                                                                     ),
@@ -4758,7 +5045,16 @@ app.layout = dbc.Container(
                                                                     "name": "Jurisdiction",
                                                                     "id": "Jurisdiction",
                                                                 },
+                                                                {"name": "State", "id": "State"},
                                                                 {"name": "Status", "id": "Status"},
+                                                                {
+                                                                    "name": "Preemption Risk",
+                                                                    "id": "Preemption_Risk",
+                                                                },
+                                                                {
+                                                                    "name": "Waiver Exposure",
+                                                                    "id": "Waiver_Exposure",
+                                                                },
                                                                 {
                                                                     "name": "Timeline",
                                                                     "id": "Timeline",
@@ -5109,6 +5405,25 @@ def reset_eval_filters(reset_clicks, tab2_reset_clicks=None, directory_reset_cli
 
 @app.callback(
     [
+        Output("state-filter", "value"),
+        Output("preemption-filter", "value"),
+        Output("waiver-filter", "value"),
+    ],
+    [
+        Input("reset-chart-btn", "n_clicks"),
+        Input("tab2-reset-filters-btn", "n_clicks"),
+        Input("directory-reset-btn", "n_clicks"),
+    ],
+    prevent_initial_call=True,
+)
+def reset_policy_filters(reset_clicks, tab2_reset_clicks=None, directory_reset_clicks=None):
+    if not reset_clicks and not tab2_reset_clicks and not directory_reset_clicks:
+        return (dash.no_update,) * 3
+    return [], [], []
+
+
+@app.callback(
+    [
         Output("monthly-payment-range-label", "children"),
         Output("cohort-size-range-label", "children"),
         Output("launch-year-range-label", "children"),
@@ -5163,6 +5478,9 @@ def sync_funding_from_donut(donut_click, current_funding):
         Input("launch-year-filter", "value"),
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
+        Input("state-filter", "value"),
+        Input("preemption-filter", "value"),
+        Input("waiver-filter", "value"),
     ],
 )
 def sync_shared_filter_state(
@@ -5176,6 +5494,9 @@ def sync_shared_filter_state(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     valid_donut = (
         donut_funding
@@ -5184,6 +5505,9 @@ def sync_shared_filter_state(
     )
     return {
         "statuses": normalize_filter_values(selected_statuses, ALLOWED_STATUSES),
+        "states": normalize_filter_values(selected_states, ALLOWED_STATES),
+        "preemption": normalize_filter_values(selected_preemption, ALLOWED_PREEMPTION_RISKS),
+        "waiver": normalize_filter_values(selected_waiver, ALLOWED_WAIVER_EXPOSURES),
         "demos": normalize_filter_values(selected_demos, ALLOWED_DEMOS),
         "funding": normalize_filter_values(selected_funding, ALLOWED_FUNDING),
         "donut_funding": valid_donut,
@@ -5201,10 +5525,13 @@ def sync_shared_filter_state(
 
 
 def _unpack_shared_filter_state(filter_state):
-    """Return all ten shared-filter-store keys with defaults matching the store schema."""
+    """Return all shared-filter-store keys with defaults matching the store schema."""
     state = filter_state if isinstance(filter_state, dict) else {}
     return {
         "statuses": state.get("statuses", ALL_STATUSES),
+        "states": state.get("states", []),
+        "preemption": state.get("preemption", []),
+        "waiver": state.get("waiver", []),
         "demos": state.get("demos", ALL_DEMOS),
         "funding": state.get("funding", ALL_FUNDING),
         "donut_funding": state.get("donut_funding"),
@@ -5236,6 +5563,9 @@ def _unpack_shared_filter_state(filter_state):
         Input("launch-year-filter", "value"),
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
+        Input("state-filter", "value"),
+        Input("preemption-filter", "value"),
+        Input("waiver-filter", "value"),
     ],
 )
 def update_kpi_and_badges_callback(
@@ -5249,6 +5579,9 @@ def update_kpi_and_badges_callback(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     filtered_df = filter_dataframe(
         selected_statuses,
@@ -5261,6 +5594,9 @@ def update_kpi_and_badges_callback(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     kpi_children = build_kpi_cards(filtered_df)
     badge_text, badge_color = build_active_filter_badge(
@@ -5275,6 +5611,9 @@ def update_kpi_and_badges_callback(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     tab2_summary, tab2_color = build_tab2_filter_summary(
         selected_statuses,
@@ -5288,6 +5627,9 @@ def update_kpi_and_badges_callback(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     return (
         kpi_children,
@@ -5311,6 +5653,9 @@ def render_vendor_chart(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     if active_tab != "tab-market":
         return dash.no_update, dash.no_update, dash.no_update
@@ -5329,6 +5674,9 @@ def render_vendor_chart(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     valid_df = filtered_df[
         filtered_df[layer].notna()
@@ -5403,6 +5751,9 @@ def _render_vendor_chart_callback(active_tab, partner_layer, filter_state):
         launch_year_range=filters["launch_year_range"],
         evaluated_only=filters["evaluated_only"],
         selected_themes=filters["outcome_themes"],
+        selected_states=filters["states"],
+        selected_preemption=filters["preemption"],
+        selected_waiver=filters["waiver"],
     )
     return fig, header, subtitle, status_msg, alert_msg
 
@@ -5434,6 +5785,9 @@ def _update_vendor_a11y_summary_callback(active_tab, partner_layer, filter_state
         launch_year_range=filters["launch_year_range"],
         evaluated_only=filters["evaluated_only"],
         selected_themes=filters["outcome_themes"],
+        selected_states=filters["states"],
+        selected_preemption=filters["preemption"],
+        selected_waiver=filters["waiver"],
     )
     return build_vendor_a11y_summary(filtered_df, layer)
 
@@ -5449,6 +5803,9 @@ def update_directory_table(
     launch_year_range=None,
     evaluated_only=False,
     selected_themes=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     filtered_df = filter_dataframe(
         selected_statuses,
@@ -5461,6 +5818,9 @@ def update_directory_table(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     return build_table_records(filtered_df), 0
 
@@ -5492,6 +5852,9 @@ def sync_directory_from_filter_store(filter_state, active_tab="tab-2"):
         launch_year_range=filters["launch_year_range"],
         evaluated_only=filters["evaluated_only"],
         selected_themes=filters["outcome_themes"],
+        selected_states=filters["states"],
+        selected_preemption=filters["preemption"],
+        selected_waiver=filters["waiver"],
     )
     badge_text, badge_color = build_active_filter_badge(
         filters["statuses"],
@@ -5505,6 +5868,9 @@ def sync_directory_from_filter_store(filter_state, active_tab="tab-2"):
         launch_year_range=filters["launch_year_range"],
         evaluated_only=filters["evaluated_only"],
         selected_themes=filters["outcome_themes"],
+        selected_states=filters["states"],
+        selected_preemption=filters["preemption"],
+        selected_waiver=filters["waiver"],
     )
     return records, page, badge_text, badge_color
 
@@ -5660,6 +6026,9 @@ def build_vendor_a11y_summary(filtered_df, partner_column="Intake_Partner"):
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
         Input("primary-view-toggle", "value"),
+        Input("state-filter", "value"),
+        Input("preemption-filter", "value"),
+        Input("waiver-filter", "value"),
     ],
 )
 def update_dashboard_a11y_summaries(
@@ -5676,6 +6045,9 @@ def update_dashboard_a11y_summaries(
     evaluated_only=False,
     selected_themes=None,
     primary_view="map",
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     if active_tab is not None and active_tab != "tab-1":
         return (
@@ -5709,6 +6081,9 @@ def update_dashboard_a11y_summaries(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     if trigger_id in {"metric-toggle", "primary-view-toggle"}:
         map_summary, map_table = _build_map_a11y_summary(filtered_df, safe_metric)
@@ -5953,6 +6328,9 @@ def update_benefits_cliff_simulator(
         Input("outcome-themes-filter", "value"),
         Input("tabs", "active_tab"),
         Input("primary-view-toggle", "value"),
+        Input("state-filter", "value"),
+        Input("preemption-filter", "value"),
+        Input("waiver-filter", "value"),
     ],
 )
 def update_outcomes_synthesis_callback(
@@ -5968,6 +6346,9 @@ def update_outcomes_synthesis_callback(
     selected_themes=None,
     active_tab="tab-1",
     primary_view="outcomes",
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     if active_tab != "tab-1" or primary_view != "outcomes":
         raise PreventUpdate
@@ -5982,6 +6363,9 @@ def update_outcomes_synthesis_callback(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     evaluated_df = _get_evaluated_subset(filtered_df)
     counts_df = _compute_outcome_theme_counts(evaluated_df) if not evaluated_df.empty else None
@@ -6040,6 +6424,9 @@ def update_outcomes_synthesis_callback(
         Input("timeline-economic-overlay-toggle", "value"),
         Input("tabs", "active_tab"),
         Input("primary-view-toggle", "value"),
+        Input("state-filter", "value"),
+        Input("preemption-filter", "value"),
+        Input("waiver-filter", "value"),
     ],
 )
 def update_pilot_timeline_callback(
@@ -6056,6 +6443,9 @@ def update_pilot_timeline_callback(
     economic_overlay_value=None,
     active_tab="tab-1",
     primary_view="timeline",
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
 ):
     if active_tab != "tab-1" or primary_view != "timeline":
         raise PreventUpdate
@@ -6070,6 +6460,9 @@ def update_pilot_timeline_callback(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
     show_economic_context = _is_economic_overlay_enabled(economic_overlay_value)
     fig_timeline = build_pilot_timeline_figure(
@@ -6104,6 +6497,10 @@ def _build_map_figure(filtered_df, selected_metric):
         "Need_Index",
         "Viability_Score",
         "Effectiveness_Score",
+        "Preemption_Risk",
+        "Preemption_Penalty",
+        "Waiver_Exposure",
+        "Waiver_Penalty",
     ]
     map_df = filtered_df.copy()
 
@@ -6124,6 +6521,8 @@ def _build_map_figure(filtered_df, selected_metric):
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
             "Status: %{customdata[0]}<br>"
+            "Preemption: %{customdata[6]} (%{customdata[7]})<br>"
+            "Waiver Gaps: %{customdata[8]} (%{customdata[9]})<br>"
             f"{hover_metric_label}: " + "%{customdata[5]} / 100<br>"
             "Cohort Size: %{customdata[1]:,}<br>"
             "Opportunity Score: %{customdata[2]}<extra></extra>"
@@ -6137,6 +6536,8 @@ def _build_map_figure(filtered_df, selected_metric):
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
             "Status: %{customdata[0]}<br>"
+            "Preemption: %{customdata[6]} (%{customdata[7]})<br>"
+            "Waiver Gaps: %{customdata[8]} (%{customdata[9]})<br>"
             f"{hover_metric_label}: " + "%{customdata[1]:,}<br>"
             "Opportunity Score: %{customdata[2]}<extra></extra>"
         )
@@ -6148,6 +6549,8 @@ def _build_map_figure(filtered_df, selected_metric):
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
             "Status: %{customdata[0]}<br>"
+            "Preemption: %{customdata[6]} (%{customdata[7]})<br>"
+            "Waiver Gaps: %{customdata[8]} (%{customdata[9]})<br>"
             f"{hover_metric_label}: " + "%{customdata[3]}<br>"
             "Cohort Size: %{customdata[1]:,}<br>"
             "Opportunity Score: %{customdata[2]}<extra></extra>"
@@ -6160,6 +6563,8 @@ def _build_map_figure(filtered_df, selected_metric):
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
             "Status: %{customdata[0]}<br>"
+            "Preemption: %{customdata[6]} (%{customdata[7]})<br>"
+            "Waiver Gaps: %{customdata[8]} (%{customdata[9]})<br>"
             f"{hover_metric_label}: " + "%{customdata[4]}<br>"
             "Cohort Size: %{customdata[1]:,}<br>"
             "Opportunity Score: %{customdata[2]}<extra></extra>"
@@ -6172,6 +6577,8 @@ def _build_map_figure(filtered_df, selected_metric):
         map_hovertemplate = (
             "<b>%{hovertext}</b><br>"
             "Status: %{customdata[0]}<br>"
+            "Preemption: %{customdata[6]} (%{customdata[7]})<br>"
+            "Waiver Gaps: %{customdata[8]} (%{customdata[9]})<br>"
             "Cohort Size: %{customdata[1]:,}<br>"
             f"{hover_metric_label}: " + "%{customdata[2]}<extra></extra>"
         )
@@ -6365,6 +6772,9 @@ def _build_dashboard_live_messages(filtered_df, selected_metric):
         Input("evaluated-only-filter", "value"),
         Input("outcome-themes-filter", "value"),
         Input("primary-view-toggle", "value"),
+        Input("state-filter", "value"),
+        Input("preemption-filter", "value"),
+        Input("waiver-filter", "value"),
     ],
 )
 def _update_dashboards_callback(
@@ -6381,6 +6791,9 @@ def _update_dashboards_callback(
     evaluated_only=False,
     selected_themes=None,
     primary_view="map",
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
     donut_funding=None,
 ):
     if isinstance(reset_clicks, (str, dict)):
@@ -6423,6 +6836,9 @@ def _update_dashboards_callback(
         launch_year_range=launch_year_range,
         evaluated_only=evaluated_only,
         selected_themes=selected_themes,
+        selected_states=selected_states,
+        selected_preemption=selected_preemption,
+        selected_waiver=selected_waiver,
     )
 
     if trigger_id == "primary-view-toggle":
@@ -7085,6 +7501,9 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         Output("launch-year-filter", "value", allow_duplicate=True),
         Output("primary-view-toggle", "value", allow_duplicate=True),
         Output("partner-layer-selector", "value", allow_duplicate=True),
+        Output("state-filter", "value", allow_duplicate=True),
+        Output("preemption-filter", "value", allow_duplicate=True),
+        Output("waiver-filter", "value", allow_duplicate=True),
     ],
     [Input("url", "search")],
     [
@@ -7105,6 +7524,9 @@ def sync_copy_pilot_button_disabled(active_jurisdiction):
         State("launch-year-filter", "value"),
         State("primary-view-toggle", "value"),
         State("partner-layer-selector", "value"),
+        State("state-filter", "value"),
+        State("preemption-filter", "value"),
+        State("waiver-filter", "value"),
     ],
     prevent_initial_call="initial_duplicate",
 )
@@ -7127,6 +7549,9 @@ def hydrate_state_from_url(
     current_launch_year_range=None,
     current_primary_view=DEFAULT_PRIMARY_VIEW,
     current_partner_layer=DEFAULT_PARTNER_LAYER,
+    current_states=None,
+    current_preemption=None,
+    current_waiver=None,
 ):
     """Hydrate dashboard controls, drawer, and comparison modal from ``url.search``."""
     parsed = parse_url_state(search)
@@ -7181,6 +7606,17 @@ def hydrate_state_from_url(
         if isinstance(current_partner_layer, str)
         and current_partner_layer in ALLOWED_PARTNER_LAYERS
         else DEFAULT_PARTNER_LAYER
+    )
+    cur_states = _order_by_reference(
+        normalize_filter_values(current_states, ALLOWED_STATES), ALL_STATES
+    )
+    cur_preemption = _order_by_reference(
+        normalize_filter_values(current_preemption, ALLOWED_PREEMPTION_RISKS),
+        ALL_PREEMPTION_RISKS,
+    )
+    cur_waiver = _order_by_reference(
+        normalize_filter_values(current_waiver, ALLOWED_WAIVER_EXPOSURES),
+        ALL_WAIVER_EXPOSURES,
     )
 
     target_funding = list(parsed["funding"])
@@ -7252,6 +7688,11 @@ def hydrate_state_from_url(
     next_partner_layer = (
         parsed["partner_layer"] if parsed["partner_layer"] != cur_partner_layer else dash.no_update
     )
+    next_states = parsed["states"] if parsed["states"] != cur_states else dash.no_update
+    next_preemption = (
+        parsed["preemption"] if parsed["preemption"] != cur_preemption else dash.no_update
+    )
+    next_waiver = parsed["waiver"] if parsed["waiver"] != cur_waiver else dash.no_update
 
     return (
         next_tab,
@@ -7272,6 +7713,9 @@ def hydrate_state_from_url(
         next_launch_year_range,
         next_primary_view,
         next_partner_layer,
+        next_states,
+        next_preemption,
+        next_waiver,
     )
 
 
@@ -7313,6 +7757,9 @@ def hydrate_cliff_preset_from_url(search, current_preset=CLIFF_DEFAULT_PILOT):
         Input("primary-view-toggle", "value"),
         Input("partner-layer-selector", "value"),
         Input("cliff-pilot-preset", "value"),
+        Input("state-filter", "value"),
+        Input("preemption-filter", "value"),
+        Input("waiver-filter", "value"),
     ],
     [State("url", "search")],
     prevent_initial_call=True,
@@ -7336,6 +7783,9 @@ def sync_state_to_url(
     primary_view=DEFAULT_PRIMARY_VIEW,
     partner_layer=DEFAULT_PARTNER_LAYER,
     cliff_pilot=None,
+    selected_states=None,
+    selected_preemption=None,
+    selected_waiver=None,
     current_search="",
 ):
     """Serialize non-default dashboard state to ``url.search`` without callback loops."""
@@ -7365,6 +7815,9 @@ def sync_state_to_url(
         launch_year_range=launch_year_range,
         primary_view=primary_view,
         partner_layer=partner_layer,
+        states=selected_states,
+        preemption=selected_preemption,
+        waiver=selected_waiver,
     )
     if (current_search or "") == next_search:
         return dash.no_update
@@ -7492,9 +7945,12 @@ def download_full_directory_csv(n_clicks, filter_state):
         launch_year_range=filters["launch_year_range"],
         evaluated_only=filters["evaluated_only"],
         selected_themes=filters["outcome_themes"],
+        selected_states=filters["states"],
+        selected_preemption=filters["preemption"],
+        selected_waiver=filters["waiver"],
     )
     csv_text = _dataframe_to_csv_string(filtered_df, FULL_EXPORT_COLUMNS)
-    return dcc.send_string(csv_text, "gbi_full_cited_directory_29cols.csv")
+    return dcc.send_string(csv_text, "gbi_full_cited_directory_34cols.csv")
 
 
 def is_debug_enabled() -> bool:

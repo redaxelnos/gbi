@@ -20,14 +20,21 @@ try:
     from scripts.validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
         ALLOWED_LINK_STATUSES,
+        ALLOWED_PREEMPTION_RISKS,
         ALLOWED_STATUSES,
+        ALLOWED_WAIVER_EXPOSURES,
         CSV_COLUMNS,
         REQUIRED_NON_EMPTY_FIELDS,
+        US_STATE_RE,
         check_disbursement_bounds,
         check_math_expression,
         check_url,
+        classify_preemption_risk,
+        classify_waiver_exposure,
         compute_opportunity_score,
+        extract_state_from_jurisdiction,
         parse_iso_date,
+        parse_viability_penalties,
     )
     from scripts.validation_common import (
         ISO_DATE_RE as ISO_DATE_RE,
@@ -36,14 +43,21 @@ except ImportError:
     from validation_common import (
         ALLOWED_FUNDING_CATEGORIES,
         ALLOWED_LINK_STATUSES,
+        ALLOWED_PREEMPTION_RISKS,
         ALLOWED_STATUSES,
+        ALLOWED_WAIVER_EXPOSURES,
         CSV_COLUMNS,
         REQUIRED_NON_EMPTY_FIELDS,
+        US_STATE_RE,
         check_disbursement_bounds,
         check_math_expression,
         check_url,
+        classify_preemption_risk,
+        classify_waiver_exposure,
         compute_opportunity_score,
+        extract_state_from_jurisdiction,
         parse_iso_date,
+        parse_viability_penalties,
     )
     from validation_common import (
         ISO_DATE_RE as ISO_DATE_RE,
@@ -294,6 +308,86 @@ def validate_csv(
             )
             if math_err:
                 errors.append(math_err)
+
+        # Structured State, Preemption, and Waiver policy attributes
+        state_val = (row.get("State") or "").strip()
+        if state_val:
+            if not US_STATE_RE.match(state_val):
+                errors.append(
+                    f"Line {idx} ({jurisdiction}): 'State' must be a 2-letter uppercase US state code, "
+                    f"got {state_val!r}."
+                )
+            else:
+                expected_state = extract_state_from_jurisdiction(jurisdiction)
+                if expected_state and state_val != expected_state:
+                    errors.append(
+                        f"Line {idx} ({jurisdiction}): 'State' ({state_val!r}) does not match "
+                        f"Jurisdiction state ({expected_state!r})."
+                    )
+
+        preemption_risk = (row.get("Preemption_Risk") or "").strip()
+        if preemption_risk and preemption_risk not in ALLOWED_PREEMPTION_RISKS:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Preemption_Risk' {preemption_risk!r} "
+                f"not in {sorted(ALLOWED_PREEMPTION_RISKS)}."
+            )
+
+        preemption_penalty, err = parse_int(
+            row.get("Preemption_Penalty", ""), "Preemption_Penalty", idx, jurisdiction
+        )
+        if err:
+            errors.append(err)
+        elif preemption_penalty > 0:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Preemption_Penalty' must be <= 0, got {preemption_penalty}."
+            )
+
+        waiver_exposure = (row.get("Waiver_Exposure") or "").strip()
+        if waiver_exposure and waiver_exposure not in ALLOWED_WAIVER_EXPOSURES:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Waiver_Exposure' {waiver_exposure!r} "
+                f"not in {sorted(ALLOWED_WAIVER_EXPOSURES)}."
+            )
+
+        waiver_penalty, err = parse_int(
+            row.get("Waiver_Penalty", ""), "Waiver_Penalty", idx, jurisdiction
+        )
+        if err:
+            errors.append(err)
+        elif waiver_penalty > 0:
+            errors.append(
+                f"Line {idx} ({jurisdiction}): 'Waiver_Penalty' must be <= 0, got {waiver_penalty}."
+            )
+
+        viability_math_text = (row.get("Viability_Math") or "").strip()
+        if viability_math_text and "=" in viability_math_text:
+            expected_preempt, expected_waiver = parse_viability_penalties(viability_math_text)
+            if preemption_penalty is not None and preemption_penalty != expected_preempt:
+                errors.append(
+                    f"Line {idx} ({jurisdiction}): 'Preemption_Penalty' ({preemption_penalty}) "
+                    f"does not match Viability_Math ({expected_preempt})."
+                )
+            if waiver_penalty is not None and waiver_penalty != expected_waiver:
+                errors.append(
+                    f"Line {idx} ({jurisdiction}): 'Waiver_Penalty' ({waiver_penalty}) "
+                    f"does not match Viability_Math ({expected_waiver})."
+                )
+
+        if preemption_penalty is not None and preemption_risk in ALLOWED_PREEMPTION_RISKS:
+            expected_preempt_tier = classify_preemption_risk(preemption_penalty)
+            if preemption_risk != expected_preempt_tier:
+                errors.append(
+                    f"Line {idx} ({jurisdiction}): 'Preemption_Risk' ({preemption_risk!r}) "
+                    f"does not match Preemption_Penalty ({preemption_penalty} -> {expected_preempt_tier!r})."
+                )
+
+        if waiver_penalty is not None and waiver_exposure in ALLOWED_WAIVER_EXPOSURES:
+            expected_waiver_tier = classify_waiver_exposure(waiver_penalty)
+            if waiver_exposure != expected_waiver_tier:
+                errors.append(
+                    f"Line {idx} ({jurisdiction}): 'Waiver_Exposure' ({waiver_exposure!r}) "
+                    f"does not match Waiver_Penalty ({waiver_penalty} -> {expected_waiver_tier!r})."
+                )
 
         opp_raw = (row.get("Opportunity_Score") or "").strip()
         if opp_raw and need_idx is not None and viability is not None:

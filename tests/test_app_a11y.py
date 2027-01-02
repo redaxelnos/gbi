@@ -147,6 +147,7 @@ def test_sidebar_labels_and_status_fieldset():
     expected_labels = {
         "jurisdiction-search-label": "jurisdiction-search",
         "metric-toggle-label": "metric-toggle",
+        "state-filter-label": "state-filter",
         "demo-filter-label": "demo-filter",
         "funding-filter-label": "funding-filter",
         "outcome-themes-filter-label": "outcome-themes-filter",
@@ -158,19 +159,33 @@ def test_sidebar_labels_and_status_fieldset():
         assert _find_by_id(layout, target_id) is not None
 
     fieldsets = [c for c in _walk_components(layout) if isinstance(c, html.Fieldset)]
-    assert len(fieldsets) == 3
+    assert len(fieldsets) == 5
 
     status_fieldset = next(fs for fs in fieldsets if _find_by_id(fs, "status-filter") is not None)
     status_legends = [c for c in _walk_components(status_fieldset) if isinstance(c, html.Legend)]
     assert len(status_legends) == 1
     assert status_legends[0].children == "2. Project Status:"
 
+    preemption_fieldset = next(
+        fs for fs in fieldsets if _find_by_id(fs, "preemption-filter") is not None
+    )
+    preemption_legends = [
+        c for c in _walk_components(preemption_fieldset) if isinstance(c, html.Legend)
+    ]
+    assert len(preemption_legends) == 1
+    assert preemption_legends[0].children == "4. Preemption Risk:"
+
+    waiver_fieldset = next(fs for fs in fieldsets if _find_by_id(fs, "waiver-filter") is not None)
+    waiver_legends = [c for c in _walk_components(waiver_fieldset) if isinstance(c, html.Legend)]
+    assert len(waiver_legends) == 1
+    assert waiver_legends[0].children == "5. Benefits Waiver Exposure:"
+
     eval_fieldset = next(
         fs for fs in fieldsets if _find_by_id(fs, "outcome-themes-filter") is not None
     )
     eval_legends = [c for c in _walk_components(eval_fieldset) if isinstance(c, html.Legend)]
     assert len(eval_legends) == 1
-    assert eval_legends[0].children == "8. Evaluation & Outcomes:"
+    assert eval_legends[0].children == "11. Evaluation & Outcomes:"
 
     partner_fieldset = next(
         fs for fs in fieldsets if _find_by_id(fs, "partner-layer-selector") is not None

@@ -11,9 +11,9 @@ from scripts import build_csv, refresh_data
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_repo_manifest_passes_check_with_all_29_columns_and_economic_context():
+def test_repo_manifest_passes_check_with_all_34_columns_and_economic_context():
     assert refresh_data.REQUIRED_COLUMNS == build_csv.CSV_COLUMNS
-    assert len(refresh_data.REQUIRED_COLUMNS) == 29
+    assert len(refresh_data.REQUIRED_COLUMNS) == 34
 
     rc = refresh_data.main(["--check"])
     assert rc == 0
@@ -25,7 +25,7 @@ def test_repo_manifest_passes_check_with_all_29_columns_and_economic_context():
     dataset = manifest["datasets"][0]
     assert dataset["source"] == "gbi_master_database"
     assert dataset["columns"] == build_csv.CSV_COLUMNS
-    assert len(dataset["columns"]) == 29
+    assert len(dataset["columns"]) == 34
     assert dataset["file_size_bytes"] == (REPO_ROOT / "gbi_master_database.csv").stat().st_size
     assert dataset["record_count"] == 40
 
