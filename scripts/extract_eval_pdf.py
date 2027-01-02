@@ -130,6 +130,13 @@ def extract_candidate_record(
                     break
 
     unique_monthly = sorted(set(monthly_vals))
+    if "RCT" in study_designs:
+        study_design: str | None = "RCT"
+    elif study_designs:
+        study_design = sorted(study_designs)[0]
+    else:
+        study_design = None
+
     return {
         "review_status": "PENDING_HUMAN_AUDIT",
         "extracted_at_utc": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -137,9 +144,7 @@ def extract_candidate_record(
         "candidate_evaluation": {
             "jurisdiction": jurisdiction,
             "evaluator": evaluator,
-            "study_design": "RCT"
-            if "RCT" in study_designs
-            else (sorted(study_designs)[0] if study_designs else None),
+            "study_design": study_design,
             "cohort_treatment": None,
             "cohort_control": None,
             "duration_months": max(set(durations), key=durations.count) if durations else None,
@@ -168,17 +173,27 @@ def extract_candidate_record(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Deterministically stage GBI evaluation metrics from a PDF report."
+        description="Stage GBI evaluation metrics from a PDF report.",
     )
     parser.add_argument(
-        "--jurisdiction", required=True, help="Exact Jurisdiction key matching gbi_programs.json"
-    )
-    parser.add_argument("--source", required=True, help="Local PDF path or direct HTTPS PDF URL")
-    parser.add_argument(
-        "--evaluator", default="Pending Verification", help="Evaluating research institution"
+        "--jurisdiction",
+        required=True,
+        help="Jurisdiction key matching gbi_programs.json",
     )
     parser.add_argument(
-        "--report-url", default="", help="Canonical public URL to store in report_url"
+        "--source",
+        required=True,
+        help="Local PDF path or HTTPS PDF URL",
+    )
+    parser.add_argument(
+        "--evaluator",
+        default="Pending Verification",
+        help="Evaluating research institution",
+    )
+    parser.add_argument(
+        "--report-url",
+        default="",
+        help="Canonical public URL for report_url",
     )
     args = parser.parse_args()
 
@@ -195,7 +210,8 @@ def main() -> int:
 
     print(f"[OK] Staged {len(pages)} pages -> {out_path}")
     print(
-        "[NEXT] Audit verbatim excerpts in evidence_citations, populate verified numeric metrics, and merge into data/pilot_evaluations.json."
+        "[NEXT] Audit excerpts in evidence_citations, add metrics, "
+        "and merge into data/pilot_evaluations.json."
     )
     return 0
 
